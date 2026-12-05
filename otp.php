@@ -23,8 +23,8 @@ function normalizeMobile(string $value): string
 
 function smsSettings(): array
 {
-    $local = __DIR__ . '/config/sms.php';
-    $defaults = require __DIR__ . '/config/sms.example.php';
+    $local = __DIR__ . '/config/sms.local.php';
+    $defaults = require __DIR__ . '/config/sms.php';
     return is_file($local) ? array_replace($defaults, require $local) : $defaults;
 }
 
@@ -75,8 +75,18 @@ function requestPublisherOtp(string $mobile, ?string $name, string $page, array 
     $host = parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
     $test = $settings['sms_test_show_code'] === true && in_array($ip, ['127.0.0.1', '::1'], true)
         && in_array($host, ['localhost', '127.0.0.1', '[::1]'], true);
-    if (!$test && (!$settings['sms_user'] || !$settings['sms_pass'] || !function_exists('curl_init'))) {
-        throw new DomainException('سرویس ارسال کد هنوز تنظیم نشده است.');
+    if (!$test) {
+        $problems = [];
+        if (!$settings['sms_user'] || !$settings['sms_pass']) {
+            $problems[] = 'Missing SMS credentials in config/sms.local.php or XPLAYER_SMS_USER / XPLAYER_SMS_PASS';
+        }
+        if (!function_exists('curl_init')) {
+            $problems[] = 'PHP cURL is unavailable (loaded ini: ' . (php_ini_loaded_file() ?: 'none') . ')';
+        }
+        if ($problems) {
+            error_log('XPlayer SMS setup: ' . implode(' | ', $problems));
+            throw new DomainException('سرویس ارسال کد هنوز تنظیم نشده است.');
+        }
     }
     $digits = max(4, min(8, (int) $settings['code_digits']));
     $code = str_pad((string) random_int(0, (10 ** $digits) - 1), $digits, '0', STR_PAD_LEFT);
