@@ -389,8 +389,18 @@ function playback(int $id): ?array
 function uploadVideo(array $config): string
 {
     $file = $_FILES['video'] ?? [];
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        throw new DomainException('آپلود کامل نشد. فایل و محدودیت حجم PHP را بررسی کنید.');
+    $uploadError = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($uploadError !== UPLOAD_ERR_OK) {
+        $limit = ini_get('upload_max_filesize');
+        $message = match ($uploadError) {
+            UPLOAD_ERR_INI_SIZE => "حجم فایل از سقف آپلود PHP بیشتر است (upload_max_filesize: $limit).",
+            UPLOAD_ERR_FORM_SIZE => 'حجم فایل از سقف مجاز فرم بیشتر است.',
+            UPLOAD_ERR_PARTIAL => 'انتقال فایل کامل نشد. دوباره تلاش کنید.',
+            UPLOAD_ERR_NO_FILE => 'فایل ویدئو را انتخاب کنید.',
+            UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE => 'PHP نتوانست فایل را در مسیر موقت ذخیره کند. دسترسی نوشتن upload_tmp_dir را بررسی کنید.',
+            default => 'PHP آپلود فایل را متوقف کرد.',
+        };
+        throw new DomainException($message);
     }
     if ((new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']) !== 'video/mp4') {
         throw new DomainException('برای آپلود، فایل ویدئویی MP4 انتخاب کنید.');

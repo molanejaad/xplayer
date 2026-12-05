@@ -135,10 +135,12 @@ for (const form of document.querySelectorAll('.lesson-form')) {
                 window.location.assign('?page=courses');
                 return;
             }
-            const tooLarge = request.status === 413 || request.status === 404;
-            failed(request.response?.error || (uploading && tooLarge
-                ? 'سرور آپلود را رد کرد. محدودیت حجم فایل در PHP و IIS را بررسی کنید.'
-                : 'پاسخ ثبت جلسه دریافت نشد. پیش از تلاش دوباره، فهرست جلسه‌ها را بررسی کنید.'));
+            const errors = {
+                404: 'درخواست ثبت جلسه به PHP نرسید (HTTP 404). کد فرعی خطا را در لاگ IIS بررسی کنید.',
+                413: 'حجم درخواست از سقف مجاز سرور بیشتر است (HTTP 413).',
+            };
+            failed(request.response?.error || errors[request.status] ||
+                'پاسخ ثبت جلسه دریافت نشد. پیش از تلاش دوباره، فهرست جلسه‌ها را بررسی کنید.');
         });
         request.addEventListener('error', () => {
             failed('ارتباط با سرور قطع شد. پیش از تلاش دوباره، فهرست جلسه‌ها را بررسی کنید.');

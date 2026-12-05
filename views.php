@@ -181,7 +181,7 @@ $titles = [
                         </details>
                     <?php endforeach; ?>
                     <details><summary>افزودن جلسه</summary>
-                        <form method="post" enctype="multipart/form-data" class="stack lesson-form">
+                        <form method="post" action="index.php?page=courses" enctype="multipart/form-data" class="stack lesson-form">
                             <?php form('lesson', ['chapter' => $chapter['id']]); titleInput(); descriptionInput(); positionInput(); ?>
                             <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="video">لینک مستقیم ویدئو</option><option value="link">لینک عادی</option><option value="text">متن قالب‌بندی‌شده</option></select></label>
                             <label data-file>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>

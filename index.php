@@ -38,7 +38,8 @@ try {
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
-            throw new DomainException('فرم دریافت نشد. برای آپلودهای بزرگ، محدودیت post_max_size را بررسی کنید.');
+            $limit = ini_get('post_max_size');
+            throw new DomainException("PHP فرم را دریافت نکرد. اگر اندازهٔ درخواست از post_max_size ($limit) بیشتر است، این مقدار را افزایش دهید.");
         }
         if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
             throw new DomainException('فرم منقضی شده است. دوباره تلاش کنید.');
