@@ -93,6 +93,74 @@ for (const editor of document.querySelectorAll('[data-editor]')) {
     });
 }
 
+for (const form of document.querySelectorAll('.lesson-form')) {
+    const button = form.querySelector('[data-lesson-submit]');
+    const indicator = form.querySelector('[data-lesson-progress]');
+    const status = form.querySelector('[data-lesson-status]');
+    const percent = form.querySelector('[data-lesson-percent]');
+    const progress = indicator.querySelector('progress');
+    const error = form.querySelector('[data-lesson-error]');
+    const formatPercent = new Intl.NumberFormat('fa-IR', { style: 'percent' });
+    const saving = () => {
+        progress.removeAttribute('value');
+        percent.textContent = '';
+        status.textContent = 'در حال ثبت جلسه…';
+    };
+
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (button.disabled) return;
+
+        const data = new FormData(form);
+        const uploading = data.get('kind') === 'upload';
+        const request = new XMLHttpRequest();
+        const failed = (message) => {
+            indicator.hidden = true;
+            error.textContent = message;
+            error.hidden = false;
+            button.disabled = false;
+        };
+        request.upload.addEventListener('progress', (event) => {
+            if (uploading && event.lengthComputable && event.total > 0) {
+                const value = Math.min(100, Math.floor(event.loaded / event.total * 100));
+                progress.value = value;
+                percent.textContent = formatPercent.format(value / 100);
+            }
+        });
+        request.upload.addEventListener('load', saving);
+        request.addEventListener('load', () => {
+            if (request.status === 201 && request.response?.success === true) {
+                progress.value = 100;
+                status.textContent = 'جلسه ثبت شد.';
+                window.location.assign('?page=courses');
+                return;
+            }
+            const tooLarge = request.status === 413 || request.status === 404;
+            failed(request.response?.error || (uploading && tooLarge
+                ? 'سرور آپلود را رد کرد. محدودیت حجم فایل در PHP و IIS را بررسی کنید.'
+                : 'پاسخ ثبت جلسه دریافت نشد. پیش از تلاش دوباره، فهرست جلسه‌ها را بررسی کنید.'));
+        });
+        request.addEventListener('error', () => {
+            failed('ارتباط با سرور قطع شد. پیش از تلاش دوباره، فهرست جلسه‌ها را بررسی کنید.');
+        });
+
+        error.hidden = true;
+        indicator.hidden = false;
+        button.disabled = true;
+        if (uploading) {
+            progress.value = 0;
+            percent.textContent = formatPercent.format(0);
+            status.textContent = 'در حال آپلود ویدئو…';
+        } else {
+            saving();
+        }
+        request.open('POST', form.action);
+        request.setRequestHeader('Accept', 'application/json');
+        request.responseType = 'json';
+        request.send(data);
+    });
+}
+
 for (const button of document.querySelectorAll('[data-copy]')) {
     button.addEventListener('click', async () => {
         const key = document.getElementById(button.dataset.copy);

@@ -25,6 +25,8 @@ $id = max(0, (int) ($_GET['id'] ?? 0));
 $error = '';
 $signup = $config['publisher_signup'];
 $db = null;
+$lessonRequest = $page === 'courses' && $_SERVER['REQUEST_METHOD'] === 'POST'
+    && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json';
 try {
     if ($page !== 'home' || $_SERVER['REQUEST_METHOD'] === 'POST') {
         $db = new PDO($config['dsn'], $config['username'], $config['password'], [
@@ -91,6 +93,12 @@ try {
             go('courses');
         }
         if (!$publisher) {
+            if ($lessonRequest) {
+                http_response_code(401);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['error' => 'نشست ورود منقضی شده است. دوباره وارد پنل شوید.']);
+                exit;
+            }
             go('login');
         }
         if ($action === 'logout') {
@@ -175,6 +183,12 @@ try {
                     throw $exception;
                 }
             }
+            if ($lessonRequest) {
+                http_response_code(201);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['success' => true]);
+                exit;
+            }
             go('courses');
         }
         if ($action === 'license') {
@@ -200,10 +214,21 @@ try {
         exit;
     }
 } catch (DomainException $exception) {
+    if ($lessonRequest) {
+        http_response_code(422);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['error' => $exception->getMessage()]);
+        exit;
+    }
     $error = $exception->getMessage();
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
     http_response_code(503);
+    if ($lessonRequest) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['error' => 'ثبت جلسه در پایگاه داده انجام نشد. کمی بعد دوباره تلاش کنید.']);
+        exit;
+    }
     $page = 'setup';
 }
 

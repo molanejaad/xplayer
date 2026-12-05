@@ -183,6 +183,11 @@ input, select, textarea { border-width: 2px; }
 .otp-note { margin-top: 12px; }
 .otp-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .otp-actions button:disabled { opacity: .65; cursor: default; }
+.lesson-progress { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #0c1729; }
+.lesson-progress [data-lesson-percent] { color: var(--teal); font-weight: 700; }
+.lesson-progress progress { display: block; width: 100%; height: 12px; margin-top: 8px; accent-color: var(--teal); }
+.lesson-form [data-lesson-submit]:disabled { opacity: .65; cursor: wait; }
+.lesson-form [data-lesson-error] { margin: 0; }
 @media (max-width: 800px) {
     .watch-grid { grid-template-columns: minmax(0, 1fr); }
     .watch-sidebar { position: static; max-height: none; margin-bottom: 0; }

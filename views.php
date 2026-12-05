@@ -187,7 +187,12 @@ $titles = [
                             <label data-file>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
                             <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000"></label>
                             <div data-text hidden><?php textEditor(); ?></div>
-                            <button>ایجاد جلسه</button>
+                            <button data-lesson-submit>ایجاد جلسه</button>
+                            <div class="lesson-progress" data-lesson-progress hidden>
+                                <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
+                                <progress max="100" aria-label="پیشرفت ایجاد جلسه"></progress>
+                            </div>
+                            <p class="notice error" role="alert" data-lesson-error hidden></p>
                         </form>
                     </details>
                 </details>
