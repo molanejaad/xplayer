@@ -1,8 +1,25 @@
 CREATE TABLE publishers (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
-    email VARCHAR(254) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL
+    mobile CHAR(11) CHARACTER SET ascii NOT NULL UNIQUE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS publisher_otps (
+    mobile CHAR(11) CHARACTER SET ascii PRIMARY KEY,
+    challenge CHAR(32) CHARACTER SET ascii NOT NULL,
+    code_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+    requested_at BIGINT UNSIGNED NOT NULL,
+    expires_at BIGINT UNSIGNED NOT NULL,
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    sent BOOLEAN NOT NULL DEFAULT FALSE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS publisher_otp_limits (
+    actor VARBINARY(66) NOT NULL,
+    hour_bucket INT UNSIGNED NOT NULL,
+    requests INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (actor, hour_bucket),
+    INDEX (hour_bucket)
 ) ENGINE=InnoDB;
 
 CREATE TABLE courses (
@@ -28,8 +45,8 @@ CREATE TABLE lessons (
     title VARCHAR(180) NOT NULL,
     description TEXT NOT NULL,
     position INT UNSIGNED NOT NULL DEFAULT 0,
-    kind ENUM('upload','video','link') NOT NULL,
-    source VARCHAR(2000) NOT NULL,
+    kind ENUM('upload','video','link','text') NOT NULL,
+    source MEDIUMTEXT NOT NULL,
     FOREIGN KEY (chapter_id) REFERENCES chapters(id)
 ) ENGINE=InnoDB;
 
@@ -39,6 +56,8 @@ CREATE TABLE licenses (
     label VARCHAR(180) NOT NULL,
     viewer_contact VARCHAR(254) NOT NULL,
     key_hash CHAR(64) CHARACTER SET ascii NOT NULL UNIQUE,
+    public_id CHAR(24) CHARACTER SET ascii NOT NULL UNIQUE,
+    copy_ready BOOLEAN NOT NULL DEFAULT FALSE,
     device_limit TINYINT UNSIGNED NOT NULL CHECK (device_limit BETWEEN 1 AND 9),
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id)

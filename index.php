@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/app.php';
+require __DIR__ . '/otp.php';
 
 $local = __DIR__ . '/config.local.php';
 $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
@@ -17,6 +18,9 @@ session_start([
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $publisher = (int) ($_SESSION['publisher'] ?? 0);
 $page = (string) ($_GET['page'] ?? 'home');
+if ($page === 'dashboard') {
+    go('courses');
+}
 $id = max(0, (int) ($_GET['id'] ?? 0));
 $error = '';
 $signup = $config['publisher_signup'];
@@ -43,26 +47,44 @@ try {
             activate(field('key', 128));
             go('watch');
         }
-        if (in_array($action, ['login', 'signup'], true)) {
-            $email = strtolower(field('email', 254));
-            $password = (string) ($_POST['password'] ?? '');
-            if ($action === 'signup') {
-                if (!$signup || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 10 || strlen($password) > 72) {
-                    throw new DomainException('ثبت‌نام فعال باشد، ایمیل معتبر و رمز عبور بین ۱۰ تا ۷۲ بایت باشد.');
-                }
-                try {
-                    query('INSERT INTO publishers (name,email,password_hash) VALUES (?,?,?)',
-                        [field('name', 120), $email, password_hash($password, PASSWORD_DEFAULT)]);
-                } catch (PDOException $exception) {
-                    if ($exception->getCode() !== '23000') {
-                        throw $exception;
-                    }
-                    throw new DomainException('این ایمیل قبلاً ثبت شده است.');
-                }
+        if (in_array($action, ['otp_request', 'otp_resend', 'otp_verify', 'otp_restart'], true) &&
+            in_array($page, ['login', 'signup'], true)) {
+            if ($page === 'signup' && !$signup) {
+                go('login');
             }
-            $account = row('SELECT * FROM publishers WHERE email=?', [$email]);
-            if (!$account || strlen($password) > 72 || !password_verify($password, $account['password_hash'])) {
-                throw new DomainException('ایمیل یا رمز عبور صحیح نیست.');
+            if ($action === 'otp_restart') {
+                unset($_SESSION['publisher_otp']);
+                go($page);
+            }
+            $settings = smsSettings();
+            $pending = $_SESSION['publisher_otp'] ?? null;
+            if ($action === 'otp_request') {
+                $mobile = normalizeMobile(field('mobile', 32));
+                $name = $page === 'signup' ? field('name', 120) : null;
+                requestPublisherOtp($mobile, $name, $page, $settings);
+                go($page);
+            }
+            if (!$pending || $pending['page'] !== $page) {
+                throw new DomainException('ابتدا کد تأیید را درخواست کنید.');
+            }
+            if ($action === 'otp_resend') {
+                requestPublisherOtp($pending['mobile'], $pending['name'], $page, $settings);
+                go($page);
+            }
+            $code = otpDigits(field('code', 16));
+            if (!preg_match('/\A[0-9]{' . $pending['digits'] . '}\z/', $code) ||
+                !verifyPublisherOtp($pending, $code, $settings)) {
+                throw new DomainException('کد تأیید نامعتبر یا منقضی شده است.');
+            }
+            unset($_SESSION['publisher_otp']);
+            $account = row('SELECT id FROM publishers WHERE mobile=?', [$pending['mobile']]);
+            if (!$account && $page === 'signup') {
+                query('INSERT INTO publishers (name,mobile) VALUES (?,?) ON DUPLICATE KEY UPDATE mobile=mobile',
+                    [$pending['name'], $pending['mobile']]);
+                $account = row('SELECT id FROM publishers WHERE mobile=?', [$pending['mobile']]);
+            }
+            if (!$account) {
+                throw new DomainException('برای این شماره حساب ناشر پیدا نشد.');
             }
             session_regenerate_id(true);
             $_SESSION = ['publisher' => $account['id'], 'csrf' => bin2hex(random_bytes(32))];
@@ -75,6 +97,24 @@ try {
             $_SESSION = [];
             session_regenerate_id(true);
             go('home');
+        }
+        if ($action === 'copy_license') {
+            header('Content-Type: application/json; charset=utf-8');
+            try {
+                echo json_encode(['key' => copyLicense($publisher, $target, isset($_POST['replace_legacy']))], JSON_THROW_ON_ERROR);
+            } catch (DomainException $exception) {
+                http_response_code(422);
+                echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
+            }
+            exit;
+        }
+        if ($action === 'delete_content') {
+            $type = field('type', 10);
+            if (!in_array($type, ['course', 'chapter', 'lesson'], true)) {
+                throw new DomainException('نوع محتوا معتبر نیست.');
+            }
+            deleteContent($type, $target, $publisher, $config);
+            go('courses');
         }
         if ($action === 'course') {
             $contact = field('contact', 2000, false);
@@ -105,23 +145,32 @@ try {
             $description = field('description', 12000, false);
             $position = max(0, min(999999, (int) ($_POST['position'] ?? 0)));
             if ($target) {
-                owned('lesson', $target, $publisher);
-                query('UPDATE lessons SET title=?,description=?,position=? WHERE id=?', [$title, $description, $position, $target]);
+                $lesson = owned('lesson', $target, $publisher);
+                if ($lesson['kind'] === 'text') {
+                    query('UPDATE lessons SET title=?,description=?,position=?,source=? WHERE id=?', [$title, $description, $position, readLessonText(), $target]);
+                } else {
+                    query('UPDATE lessons SET title=?,description=?,position=? WHERE id=?', [$title, $description, $position, $target]);
+                }
             } else {
                 $chapter = (int) ($_POST['chapter'] ?? 0);
                 owned('chapter', $chapter, $publisher);
                 $kind = $_POST['kind'] ?? '';
-                $source = match ($kind) {
-                    'upload' => uploadVideo($config),
-                    'video', 'link' => webUrl(field('source', 2000)),
-                    default => throw new DomainException('نوع محتوا را انتخاب کنید.'),
-                };
-                try {
+                $source = null;
+                $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source) {
+                    $source = match ($kind) {
+                        'upload' => uploadVideo($config),
+                        'video', 'link' => webUrl(field('source', 2000)),
+                        'text' => readLessonText(),
+                        default => throw new DomainException('نوع محتوا را انتخاب کنید.'),
+                    };
                     query('INSERT INTO lessons (chapter_id,title,description,position,kind,source) VALUES (?,?,?,?,?,?)',
                         [$chapter, $title, $description, $position, $kind, $source]);
+                };
+                try {
+                    $create();
                 } catch (Throwable $exception) {
-                    if ($kind === 'upload') {
-                        unlink($config['storage'] . '/' . $source);
+                    if ($kind === 'upload' && $source !== null) {
+                        @unlink($config['storage'] . '/' . $source);
                     }
                     throw $exception;
                 }
@@ -140,7 +189,7 @@ try {
 
     if ($page === 'media') {
         $media = playback($id);
-        if (!$media) {
+        if (!$media || $media['kind'] === 'text') {
             http_response_code(404);
             exit;
         }
@@ -196,6 +245,19 @@ try {
             WHERE a.browser_hash=? AND (lc.full_access=1 OR ch.chapter_id IS NOT NULL OR le.lesson_id IS NOT NULL)', [$browser])->fetchAll(PDO::FETCH_COLUMN);
         $allowed = array_fill_keys($allowedIds, true);
         $playing = $id ? playback($id) : null;
+        $activeCourseId = (int) ($playing['course_id'] ?? $_GET['course'] ?? 0);
+        $activeCourse = null;
+        foreach ($watchCourses as &$course) {
+            $course['chapters'] = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
+            foreach ($course['chapters'] as &$chapter) {
+                $chapter['lessons'] = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$chapter['id']])->fetchAll();
+            }
+            unset($chapter);
+            if ($activeCourseId === (int) $course['id']) {
+                $activeCourse = $course;
+            }
+        }
+        unset($course);
     }
 } catch (DomainException $exception) {
     http_response_code(404);

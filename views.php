@@ -24,6 +24,40 @@ function descriptionInput(string $value = ''): void
     echo '<label>توضیحات<textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
 }
 
+function deleteForm(string $type, int $id, string $label, string $confirmation): void
+{
+    ?>
+    <form method="post" class="delete-form" data-confirm="<?= e($confirmation) ?>">
+        <?php form('delete_content', ['type' => $type, 'id' => $id]); ?>
+        <button class="danger"><?= e($label) ?></button>
+    </form>
+    <?php
+}
+
+function textEditor(string $value = ''): void
+{
+    ?>
+    <div class="editor" data-editor>
+        <div class="toolbar" role="group" aria-label="قالب‌بندی متن">
+            <label>نوع متن<select data-command="formatBlock"><option value="p">پاراگراف</option><option value="h2">تیتر اصلی</option><option value="h3">زیرعنوان</option></select></label>
+            <label>اندازه<select data-command="fontSize"><option value="3">عادی</option><option value="2">کوچک</option><option value="5">بزرگ</option><option value="6">خیلی بزرگ</option></select></label>
+            <label>رنگ<input type="color" value="#81dce5" data-command="foreColor"></label>
+            <div class="toolbar-buttons">
+                <button type="button" data-command="bold">پررنگ</button>
+                <button type="button" data-command="italic">مورب</button>
+                <button type="button" data-command="underline">زیرخط</button>
+                <button type="button" data-command="justifyRight">راست‌چین</button>
+                <button type="button" data-command="justifyCenter">وسط‌چین</button>
+                <button type="button" data-command="justifyLeft">چپ‌چین</button>
+                <button type="button" data-command="insertUnorderedList">فهرست</button>
+            </div>
+        </div>
+        <div class="editor-surface rich-text" contenteditable="true" role="textbox" aria-label="متن جلسه" aria-multiline="true"><?= lessonText($value) ?></div>
+        <textarea name="body" hidden></textarea>
+    </div>
+    <?php
+}
+
 $titles = [
     'home' => 'انتشار و تماشای دوره', 'login' => 'ورود ناشر', 'signup' => 'ثبت‌نام ناشر',
     'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
@@ -79,14 +113,29 @@ $titles = [
     <section class="card narrow">
         <h1><?= e($titles[$page]) ?></h1>
         <?php if ($page !== 'signup' || $signup): ?>
-            <form method="post" class="stack">
-                <?php form($page); ?>
-                <?php if ($page === 'signup'): ?><label>نام ناشر<input name="name" maxlength="120" autocomplete="organization" required></label><?php endif; ?>
-                <label>ایمیل<input type="email" name="email" dir="ltr" autocomplete="username" required></label>
-                <label>رمز عبور<input type="password" name="password" dir="ltr" autocomplete="<?= $page === 'signup' ? 'new-password' : 'current-password' ?>" <?= $page === 'signup' ? 'minlength="10"' : '' ?> required></label>
-                <button><?= $page === 'signup' ? 'ساخت حساب' : 'ورود' ?></button>
-                <?php if ($page === 'login' && $signup): ?><a href="?page=signup">ساخت حساب ناشر</a><?php endif; ?>
-            </form>
+            <?php $pending = $_SESSION['publisher_otp'] ?? null; ?>
+            <?php if ($pending && $pending['page'] === $page): ?>
+                <p class="otp-note">کد تأیید برای <bdi dir="ltr"><?= e($pending['mobile']) ?></bdi> درخواست شد.</p>
+                <?php if ($pending['test_code'] !== null): ?><p>کد آزمایشی محلی <bdi><?= e($pending['test_code']) ?></bdi></p><?php endif; ?>
+                <form method="post" class="stack">
+                    <?php form('otp_verify'); ?>
+                    <label>کد تأیید<input name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="<?= (int) $pending['digits'] ?>" required autofocus></label>
+                    <button><?= $page === 'signup' ? 'تأیید و ساخت حساب' : 'تأیید و ورود' ?></button>
+                </form>
+                <div class="otp-actions">
+                    <form method="post"><?php form('otp_resend'); ?><button class="secondary" data-otp-resend="<?= max(0, $pending['resend_at'] - time()) ?>">ارسال مجدد</button></form>
+                    <form method="post"><?php form('otp_restart'); ?><button class="plain">تغییر شماره</button></form>
+                </div>
+            <?php else: ?>
+                <form method="post" class="stack">
+                    <?php form('otp_request'); ?>
+                    <?php if ($page === 'signup'): ?><label>نام ناشر<input name="name" maxlength="120" autocomplete="organization" required></label><?php endif; ?>
+                    <label>شمارهٔ همراه<input type="tel" name="mobile" dir="ltr" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="09123456789" required></label>
+                    <button>دریافت کد تأیید</button>
+                    <?php if ($page === 'login' && $signup): ?><a href="?page=signup">ساخت حساب ناشر</a><?php endif; ?>
+                    <?php if ($page === 'signup'): ?><a href="?page=login">قبلاً حساب ساخته‌ام</a><?php endif; ?>
+                </form>
+            <?php endif; ?>
         <?php else: ?><p>ثبت‌نام ناشر بسته است.</p><?php endif; ?>
     </section>
 <?php elseif ($page === 'courses'): ?>
@@ -109,6 +158,7 @@ $titles = [
                     <label>راه ارتباط با ناشر<input name="contact" maxlength="2000" value="<?= e($course['contact']) ?>"></label>
                     <button>ذخیرهٔ دوره</button>
                 </form>
+                <?php deleteForm('course', (int) $course['id'], 'حذف دوره', 'دوره به همراه همهٔ فصل‌ها، جلسه‌ها و دسترسی‌های مربوط حذف شود؟'); ?>
             </details>
             <?php foreach ($course['chapters'] as $chapter): ?>
                 <details class="chapter">
@@ -118,21 +168,25 @@ $titles = [
                             <?php form('chapter', ['id' => $chapter['id']]); titleInput($chapter['title']); positionInput((int) $chapter['position']); ?>
                             <button>ذخیرهٔ فصل</button>
                         </form>
+                        <?php deleteForm('chapter', (int) $chapter['id'], 'حذف فصل', 'این فصل و همهٔ جلسه‌های آن حذف شوند؟'); ?>
                     </details>
                     <?php foreach ($chapter['lessons'] as $lesson): ?>
                         <details class="lesson"><summary><?= e($lesson['title']) ?></summary>
                             <form method="post" class="stack">
                                 <?php form('lesson', ['id' => $lesson['id']]); titleInput($lesson['title']); descriptionInput($lesson['description']); positionInput((int) $lesson['position']); ?>
+                                <?php if ($lesson['kind'] === 'text') textEditor($lesson['body'] ?? ''); ?>
                                 <button>ذخیرهٔ جلسه</button>
                             </form>
+                            <?php deleteForm('lesson', (int) $lesson['id'], 'حذف جلسه', 'این جلسه حذف شود؟'); ?>
                         </details>
                     <?php endforeach; ?>
                     <details><summary>افزودن جلسه</summary>
                         <form method="post" enctype="multipart/form-data" class="stack lesson-form">
                             <?php form('lesson', ['chapter' => $chapter['id']]); titleInput(); descriptionInput(); positionInput(); ?>
-                            <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="video">لینک مستقیم ویدئو</option><option value="link">لینک عادی</option></select></label>
+                            <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="video">لینک مستقیم ویدئو</option><option value="link">لینک عادی</option><option value="text">متن قالب‌بندی‌شده</option></select></label>
                             <label data-file>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
                             <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000"></label>
+                            <div data-text hidden><?php textEditor(); ?></div>
                             <button>ایجاد جلسه</button>
                         </form>
                     </details>
@@ -150,7 +204,7 @@ $titles = [
     <div class="heading"><h1>لایسنس‌ها</h1><a href="?page=license" class="button">ساخت لایسنس</a></div>
     <?php if ($newKey): ?>
         <section class="notice stack">
-            <label>کلید جدید را الآن کپی کنید. این کلید فقط یک بار در پنل نمایش داده می‌شود.
+            <label>کلید لایسنس ساخته شد.
                 <input id="issued-key" dir="ltr" readonly value="<?= e($newKey) ?>">
             </label>
             <button type="button" data-copy="issued-key">کپی کلید</button>
@@ -159,12 +213,22 @@ $titles = [
     <?php endif; ?>
     <?php if (!$licenses): ?><p class="card">هنوز لایسنسی نساخته‌اید.</p><?php endif; ?>
     <?php foreach ($licenses as $item): ?>
-        <article class="card row">
+        <article class="card license-card">
             <div><h2><?= e($item['label']) ?></h2>
                 <?php if ($item['viewer_contact']): ?><p><?= e($item['viewer_contact']) ?></p><?php endif; ?>
-                <p><?= (int) $item['used'] ?> از <?= (int) $item['device_limit'] ?> فعال‌سازی · <?= $item['enabled'] ? 'فعال' : 'غیرفعال' ?></p>
+                <div class="license-meta"><span class="badge<?= $item['enabled'] ? ' live' : '' ?>"><?= $item['enabled'] ? 'فعال' : 'غیرفعال' ?></span>
+                    <span><?= (int) $item['used'] ?> از <?= (int) $item['device_limit'] ?> فعال‌سازی</span>
+                    <span>شناسه <code dir="ltr"><?= e($item['public_id']) ?></code></span>
+                </div>
             </div>
-            <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="button secondary">ویرایش</a>
+            <div class="actions">
+                <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="button secondary">ویرایش</a>
+                <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
+                    <?php form('copy_license', ['id' => $item['id']]); ?>
+                    <button class="secondary">کپی کلید</button>
+                </form>
+            </div>
+            <div class="copy-feedback" aria-live="polite"></div>
         </article>
     <?php endforeach; ?>
 <?php elseif ($page === 'license'): ?>
@@ -201,54 +265,72 @@ $titles = [
     <?php endif; ?>
 <?php elseif ($page === 'watch'): ?>
     <div class="heading"><h1>پلیر وب</h1></div>
-    <?php if ($playing && $playing['kind'] !== 'link'): ?>
-        <section class="card player">
-            <h2><?= e($playing['title']) ?></h2>
-            <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
-        </section>
-    <?php elseif ($id): ?>
-        <p class="notice">این جلسه برای مرورگر شما قابل پخش نیست.</p>
-    <?php endif; ?>
     <div class="watch-grid">
-        <section class="card activation">
-            <h2>فعال‌سازی دوره</h2>
-            <form method="post" class="stack">
-                <?php form('activate'); ?>
-                <label>کلید لایسنس<input name="key" dir="ltr" required maxlength="128" spellcheck="false" autocomplete="off"></label>
-                <button>فعال‌سازی</button>
-            </form>
-        </section>
-        <section>
-            <?php if (!$watchCourses): ?><p class="card">دوره‌های فعال این مرورگر اینجا نمایش داده می‌شوند.</p><?php endif; ?>
+        <aside class="card watch-sidebar" aria-label="فهرست دوره‌ها">
+            <h2>دوره‌های من</h2>
+            <?php if (!$watchCourses): ?><p>پس از فعال‌سازی، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
             <?php foreach ($watchCourses as $course): ?>
-                <article class="card">
-                    <h2><?= e($course['title']) ?></h2>
-                    <p><?= e($course['description']) ?></p>
-                    <?php if ($course['contact']): ?>
-                        <p class="muted">ارتباط با ناشر
-                            <?php if (filter_var($course['contact'], FILTER_VALIDATE_URL) && in_array(strtolower(parse_url($course['contact'], PHP_URL_SCHEME) ?? ''), ['https', 'http'], true)): ?>
-                                <a href="<?= e($course['contact']) ?>" target="_blank" rel="noopener noreferrer">صفحهٔ تماس</a>
-                            <?php else: ?><bdi><?= e($course['contact']) ?></bdi><?php endif; ?>
-                        </p>
-                    <?php endif; ?>
-                    <?php foreach (query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']]) as $chapter): ?>
-                        <details class="chapter" open><summary><?= e($chapter['title']) ?></summary>
-                            <?php foreach (query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$chapter['id']]) as $lesson): ?>
-                                <div class="lesson row">
-                                    <div><strong><?= e($lesson['title']) ?></strong><p><?= e($lesson['description']) ?></p></div>
-                                    <?php if (isset($allowed[$lesson['id']])): ?>
-                                        <?php if ($lesson['kind'] === 'link'): ?>
-                                            <a href="?page=media&amp;id=<?= (int) $lesson['id'] ?>" target="_blank" rel="noopener noreferrer">باز کردن لینک</a>
-                                        <?php else: ?>
-                                            <a href="?page=watch&amp;id=<?= (int) $lesson['id'] ?>">پخش</a>
-                                        <?php endif; ?>
-                                    <?php else: ?><span class="locked">قفل‌شده</span><?php endif; ?>
-                                </div>
+                <details class="watch-course"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
+                    <summary><?= e($course['title']) ?></summary>
+                    <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره و ارتباط با ناشر</a>
+                    <?php foreach ($course['chapters'] as $chapter): ?>
+                        <details class="watch-chapter"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
+                            <summary><?= e($chapter['title']) ?></summary>
+                            <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
+                                <?php if (isset($allowed[$lessonId])): ?>
+                                    <a class="watch-item" href="<?= $lesson['kind'] === 'link' ? "?page=media&amp;id=$lessonId" : "?page=watch&amp;id=$lessonId#lesson" ?>"
+                                        <?= $lesson['kind'] === 'link' ? 'target="_blank" rel="noopener noreferrer"' : '' ?><?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
+                                        <span><?= e($lesson['title']) ?></span><small><?= $lesson['kind'] === 'link' ? '↗' : ($lesson['kind'] === 'text' ? 'متن' : 'پخش') ?></small>
+                                    </a>
+                                <?php else: ?>
+                                    <details class="watch-locked">
+                                        <summary><?= e($lesson['title']) ?> <small>قفل‌شده</small></summary>
+                                        <p><?= e($lesson['description']) ?></p>
+                                    </details>
+                                <?php endif; ?>
                             <?php endforeach; ?>
                         </details>
                     <?php endforeach; ?>
-                </article>
+                </details>
             <?php endforeach; ?>
+            <details class="activation"<?= !$watchCourses || $error ? ' open' : '' ?>>
+                <summary>فعال‌سازی کلید</summary>
+                <form method="post" action="?page=watch" class="stack">
+                    <?php form('activate'); ?>
+                    <label>کلید لایسنس<input name="key" dir="ltr" required maxlength="128" spellcheck="false" autocomplete="off"></label>
+                    <button>فعال‌سازی</button>
+                </form>
+            </details>
+        </aside>
+        <section id="lesson" class="card player">
+            <?php if ($playing && $playing['kind'] !== 'link'): ?>
+                <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
+                <h2><?= e($playing['title']) ?></h2>
+                <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                <?php if ($playing['kind'] === 'text'): ?>
+                    <article class="rich-text lesson-reading"><?= lessonText($playing['source']) ?></article>
+                <?php else: ?>
+                    <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
+                <?php endif; ?>
+            <?php elseif ($id): ?>
+                <h2>جلسه در دسترس نیست</h2><p>برای مشاهدهٔ محتوای قفل‌شده با ناشر دوره تماس بگیرید.</p>
+            <?php elseif ($activeCourse): ?>
+                <h2><?= e($activeCourse['title']) ?></h2><p><?= e($activeCourse['description']) ?></p>
+            <?php else: ?>
+                <div class="player-placeholder">
+                    <span class="mark" aria-hidden="true">▶</span>
+                    <h2><?= $watchCourses ? 'جلسه‌ای انتخاب کنید' : 'دوره‌ات را فعال کن' ?></h2>
+                    <p><?= $watchCourses ? 'فصل و جلسه را از فهرست دوره‌ها باز کنید.' : 'کلیدی را که از ناشر گرفته‌اید وارد کنید.' ?></p>
+                </div>
+            <?php endif; ?>
+            <?php if (!empty($activeCourse['contact'])): $contact = $activeCourse['contact']; ?>
+                <div class="publisher-contact">
+                    <strong>ارتباط با ناشر</strong>
+                    <?php if (filter_var($contact, FILTER_VALIDATE_URL) && in_array(strtolower(parse_url($contact, PHP_URL_SCHEME) ?? ''), ['https', 'http'], true)): ?>
+                        <a href="<?= e($contact) ?>" target="_blank" rel="noopener noreferrer">صفحهٔ تماس</a>
+                    <?php else: ?><bdi><?= e($contact) ?></bdi><?php endif; ?>
+                </div>
+            <?php endif; ?>
         </section>
     </div>
 <?php elseif ($page === 'setup'): ?>

@@ -1,0 +1,126 @@
+<?php
+declare(strict_types=1);
+
+function otpDigits(string $value): string
+{
+    return strtr($value, array_combine(
+        mb_str_split('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'),
+        str_split('01234567890123456789')
+    ));
+}
+
+function normalizeMobile(string $value): string
+{
+    $mobile = preg_replace('/[\s\x{200e}\x{200f}-]+/u', '', otpDigits(trim($value)));
+    $mobile = preg_replace('/\A(?:\+98|0098|98)(?=9\d{9}\z)/', '0', $mobile ?? '');
+    if (!preg_match('/\A09\d{9}\z/', $mobile)) {
+        throw new DomainException('شمارهٔ همراه ایران را وارد کنید.');
+    }
+    return $mobile;
+}
+
+function smsSettings(): array
+{
+    $local = __DIR__ . '/config/sms.php';
+    $defaults = require __DIR__ . '/config/sms.example.php';
+    return is_file($local) ? array_replace($defaults, require $local) : $defaults;
+}
+
+function sendPublisherSms(string $mobile, string $code, array $settings): void
+{
+    $curl = curl_init($settings['sms_url']);
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => http_build_query([
+            'username' => $settings['sms_user'],
+            'password' => $settings['sms_pass'],
+            'to' => $mobile,
+            'bodyId' => $settings['sms_body_id'],
+            'text' => $code,
+        ]),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 12,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+    ]);
+    $body = curl_exec($curl);
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $errorNumber = curl_errno($curl);
+    curl_close($curl);
+    $result = is_string($body) ? json_decode($body, true, 16, JSON_BIGINT_AS_STRING) : null;
+    $providerStatus = filter_var($result['RetStatus'] ?? null, FILTER_VALIDATE_INT);
+    $receipt = (string) ($result['Value'] ?? '');
+    if ($status < 200 || $status >= 300 || $providerStatus !== 1 || !preg_match('/\A[1-9]\d*\z/', $receipt)) {
+        error_log("XPlayer SMS rejected: HTTP $status, cURL $errorNumber, API " . ($providerStatus === false ? 'unknown' : $providerStatus));
+        throw new DomainException('ارسال پیامک انجام نشد. کمی بعد دوباره تلاش کنید.');
+    }
+}
+
+function useOtpAllowance(string $actor, int $bucket, int $limit): void
+{
+    query('INSERT INTO publisher_otp_limits (actor,hour_bucket,requests) VALUES (?,?,0)
+        ON DUPLICATE KEY UPDATE requests=requests', [$actor, $bucket]);
+    $updated = query('UPDATE publisher_otp_limits SET requests=requests+1
+        WHERE actor=? AND hour_bucket=? AND requests<?', [$actor, $bucket, $limit]);
+    if ($updated->rowCount() !== 1) {
+        throw new DomainException('سقف ارسال کد در این ساعت تکمیل شده است.');
+    }
+}
+
+function requestPublisherOtp(string $mobile, ?string $name, string $page, array $settings): void
+{
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    $host = parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
+    $test = $settings['sms_test_show_code'] === true && in_array($ip, ['127.0.0.1', '::1'], true)
+        && in_array($host, ['localhost', '127.0.0.1', '[::1]'], true);
+    if (!$test && (!$settings['sms_user'] || !$settings['sms_pass'] || !function_exists('curl_init'))) {
+        throw new DomainException('سرویس ارسال کد هنوز تنظیم نشده است.');
+    }
+    $digits = max(4, min(8, (int) $settings['code_digits']));
+    $code = str_pad((string) random_int(0, (10 ** $digits) - 1), $digits, '0', STR_PAD_LEFT);
+    $challenge = bin2hex(random_bytes(16));
+    $hash = hash_hmac('sha256', $challenge . $code, $_SESSION['csrf']);
+    $now = time();
+    $ttl = max(1, (int) $settings['code_ttl']);
+    transaction(function () use ($mobile, $ip, $challenge, $hash, $now, $settings) {
+        query("INSERT INTO publisher_otps (mobile,challenge,code_hash,requested_at,expires_at) VALUES (?,'','',0,0)
+            ON DUPLICATE KEY UPDATE mobile=mobile", [$mobile]);
+        $previous = row('SELECT requested_at FROM publisher_otps WHERE mobile=? FOR UPDATE', [$mobile]);
+        if ($now - (int) $previous['requested_at'] < (int) $settings['resend_after']) {
+            throw new DomainException('برای ارسال مجدد کد کمی صبر کنید.');
+        }
+        $bucket = intdiv($now, 3600);
+        useOtpAllowance('m:' . $mobile, $bucket, (int) $settings['max_per_mobile_hour']);
+        useOtpAllowance('i:' . hash('sha256', $ip), $bucket, (int) $settings['max_per_ip_hour']);
+        query('UPDATE publisher_otps SET challenge=?,code_hash=?,requested_at=?,expires_at=0,attempts=0,sent=0 WHERE mobile=?',
+            [$challenge, $hash, $now, $mobile]);
+    });
+    if (!$test) {
+        sendPublisherSms($mobile, $code, $settings);
+    }
+    query('UPDATE publisher_otps SET sent=1,expires_at=? WHERE mobile=? AND challenge=?',
+        [time() + $ttl, $mobile, $challenge]);
+    $_SESSION['publisher_otp'] = [
+        'mobile' => $mobile, 'name' => $name, 'page' => $page, 'challenge' => $challenge,
+        'digits' => $digits, 'resend_at' => $now + (int) $settings['resend_after'],
+        'test_code' => $test ? $code : null,
+    ];
+}
+
+function verifyPublisherOtp(array $pending, string $code, array $settings): bool
+{
+    return transaction(function () use ($pending, $code, $settings) {
+        $otp = row('SELECT * FROM publisher_otps WHERE mobile=? FOR UPDATE', [$pending['mobile']]);
+        if (!$otp || !$otp['sent'] || $otp['challenge'] !== $pending['challenge'] ||
+            (int) $otp['expires_at'] <= time() || (int) $otp['attempts'] >= (int) $settings['max_attempts']) {
+            return false;
+        }
+        $hash = hash_hmac('sha256', $pending['challenge'] . $code, $_SESSION['csrf']);
+        if (!hash_equals($otp['code_hash'], $hash)) {
+            query('UPDATE publisher_otps SET attempts=attempts+1 WHERE mobile=?', [$pending['mobile']]);
+            return false;
+        }
+        query("UPDATE publisher_otps SET sent=0,code_hash='' WHERE mobile=?", [$pending['mobile']]);
+        return true;
+    });
+}

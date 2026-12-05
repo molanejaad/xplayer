@@ -76,7 +76,8 @@ function catalog(int $publisher): array
     foreach ($courses as &$course) {
         $course['chapters'] = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($course['chapters'] as &$chapter) {
-            $chapter['lessons'] = query('SELECT id,title,description,kind,position FROM lessons WHERE chapter_id=? ORDER BY position,id', [$chapter['id']])->fetchAll();
+            $chapter['lessons'] = query("SELECT id,title,description,kind,position,CASE WHEN kind='text' THEN source END AS body
+                FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
         }
         unset($chapter);
     }
@@ -92,6 +93,191 @@ function owned(string $type, int $id, int $publisher): array
         'license' => 'SELECT * FROM licenses WHERE id=? AND publisher_id=?',
     };
     return row($sql, [$id, $publisher]) ?? throw new DomainException('مورد انتخاب‌شده یافت نشد.');
+}
+
+function privateStorage(array $config): string
+{
+    $path = $config['storage'];
+    if ((!is_dir($path) && !@mkdir($path, 0750, true) && !is_dir($path)) ||
+        (!is_file($path . '/.htaccess') && file_put_contents($path . '/.htaccess', "Require all denied\n", LOCK_EX) === false)) {
+        throw new DomainException('مسیر ذخیره‌سازی در دسترس نیست.');
+    }
+    return $path;
+}
+
+function licenseKey(string $reference, bool $initialize = false): string
+{
+    global $config;
+    $secret = $config['key_secret'] ?? null;
+    if ($secret === null) {
+        $path = privateStorage($config) . '/.license-secret.php';
+        $file = @fopen($path, $initialize ? 'c+b' : 'rb');
+        if (!$file) {
+            throw new DomainException('راز صدور کلید در دسترس نیست.');
+        }
+        try {
+            if (!flock($file, $initialize ? LOCK_EX : LOCK_SH)) {
+                throw new DomainException('خواندن راز صدور کلید ممکن نیست.');
+            }
+            $stored = stream_get_contents($file);
+            $prefix = '<?php http_response_code(404); exit; ?>' . "\n";
+            if ($stored === '' && $initialize) {
+                $secret = bin2hex(random_bytes(32));
+                $contents = $prefix . $secret;
+                if (fwrite($file, $contents) !== strlen($contents) || !fflush($file)) {
+                    throw new DomainException('ذخیرهٔ راز صدور کلید ممکن نیست.');
+                }
+            } elseif (is_string($stored) && str_starts_with($stored, $prefix)) {
+                $secret = substr($stored, strlen($prefix));
+            }
+        } finally {
+            fclose($file);
+        }
+    }
+    if (!is_string($secret) || !preg_match('/\A[a-f0-9]{64}\z/i', $secret)) {
+        throw new DomainException('راز صدور کلید معتبر نیست.');
+    }
+    return 'XP-' . substr(hash_hmac('sha256', 'xplayer-license:' . $reference, hex2bin($secret)), 0, 48);
+}
+
+function copyLicense(int $publisher, int $id, bool $replaceLegacy): string
+{
+    return transaction(function () use ($publisher, $id, $replaceLegacy) {
+        $license = row('SELECT * FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE', [$id, $publisher]);
+        if (!$license) {
+            throw new DomainException('لایسنس یافت نشد.');
+        }
+        if (!$license['copy_ready'] && !$replaceLegacy) {
+            throw new DomainException('برای لایسنس قدیمی ابتدا کلید قابل کپی صادر کنید.');
+        }
+        $key = licenseKey($license['public_id'], !$license['copy_ready']);
+        $hash = hash('sha256', $key);
+        if (!$license['copy_ready']) {
+            query('UPDATE licenses SET key_hash=?,copy_ready=1 WHERE id=?', [$hash, $id]);
+        } elseif (!hash_equals($license['key_hash'], $hash)) {
+            throw new DomainException('راز صدور کلید با تنظیمات زمان ساخت لایسنس مطابقت ندارد.');
+        }
+        return $key;
+    });
+}
+
+function deleteContent(string $type, int $id, int $publisher, array $config): void
+{
+    $files = transaction(function () use ($type, $id, $publisher) {
+        $content = owned($type, $id, $publisher);
+        $courseId = match ($type) {
+            'course' => $id,
+            'chapter' => $content['course_id'],
+            'lesson' => query('SELECT course_id FROM chapters WHERE id=?', [$content['chapter_id']])->fetchColumn(),
+        };
+        row('SELECT id FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$courseId, $publisher]);
+        $content = owned($type, $id, $publisher);
+        $chapters = match ($type) {
+            'course' => query('SELECT id FROM chapters WHERE course_id=? FOR UPDATE', [$id])->fetchAll(PDO::FETCH_COLUMN),
+            'chapter' => [$id],
+            'lesson' => [$content['chapter_id']],
+        };
+        $files = [];
+        foreach ($chapters as $chapterId) {
+            row('SELECT id FROM chapters WHERE id=? FOR UPDATE', [$chapterId]);
+            $lessons = $type === 'lesson'
+                ? query('SELECT * FROM lessons WHERE id=? FOR UPDATE', [$id])->fetchAll()
+                : query('SELECT * FROM lessons WHERE chapter_id=? FOR UPDATE', [$chapterId])->fetchAll();
+            foreach ($lessons as $lesson) {
+                query('DELETE FROM license_lessons WHERE lesson_id=?', [$lesson['id']]);
+                query('DELETE FROM lessons WHERE id=?', [$lesson['id']]);
+                if ($lesson['kind'] === 'upload') {
+                    $files[] = $lesson['source'];
+                }
+            }
+            if ($type !== 'lesson') {
+                query('DELETE FROM license_chapters WHERE chapter_id=?', [$chapterId]);
+                query('DELETE FROM chapters WHERE id=?', [$chapterId]);
+            }
+        }
+        if ($type === 'course') {
+            query('DELETE FROM license_courses WHERE course_id=?', [$id]);
+            query('DELETE FROM courses WHERE id=?', [$id]);
+        }
+        return $files;
+    });
+    foreach ($files as $file) {
+        $path = $config['storage'] . '/' . basename($file);
+        if (is_file($path) && !@unlink($path)) {
+            error_log('XPlayer could not remove a deleted lesson file: ' . $path);
+        }
+    }
+}
+
+function lessonText(string $html): string
+{
+    $document = new DOMDocument();
+    $document->loadHTML('<?xml encoding="UTF-8"><html><body>' . $html . '</body></html>', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    $body = $document->getElementsByTagName('body')->item(0);
+    $render = static function (DOMNode $node) use (&$render): string {
+        if ($node instanceof DOMText) {
+            return e($node->nodeValue);
+        }
+        if (!$node instanceof DOMElement || in_array($node->tagName, ['script', 'style', 'iframe', 'object', 'template', 'svg', 'math'], true)) {
+            return '';
+        }
+        $content = '';
+        foreach ($node->childNodes as $child) {
+            $content .= $render($child);
+        }
+        $tag = $node->tagName;
+        if ($tag === 'br') {
+            return '<br>';
+        }
+        if (!in_array($tag, ['body', 'div', 'p', 'span', 'font', 'h2', 'h3', 'h4', 'b', 'strong', 'i', 'em', 'u', 'ol', 'ul', 'li', 'blockquote'], true)) {
+            return $content;
+        }
+        $style = [];
+        $direction = strtolower($node->getAttribute('dir'));
+        $align = strtolower($node->getAttribute('align'));
+        $color = $node->getAttribute('color');
+        $size = ['', '12px', '14px', '16px', '18px', '22px', '28px', '36px'][(int) $node->getAttribute('size')] ?? '';
+        foreach (explode(';', $node->getAttribute('style')) as $declaration) {
+            [$property, $value] = array_pad(explode(':', $declaration, 2), 2, '');
+            $value = strtolower(trim($value));
+            switch (strtolower(trim($property))) {
+                case 'text-align': $align = $value; break;
+                case 'direction': $direction = $value; break;
+                case 'color': $color = $value; break;
+                case 'font-size': $size = $value; break;
+                case 'font-weight':
+                    if (in_array($value, ['bold', '700'], true)) $style[] = 'font-weight:bold';
+                    break;
+                case 'font-style':
+                    if ($value === 'italic') $style[] = 'font-style:italic';
+                    break;
+                case 'text-decoration':
+                case 'text-decoration-line':
+                    if ($value === 'underline') $style[] = 'text-decoration:underline';
+                    break;
+            }
+        }
+        if (in_array($align, ['left', 'right', 'center', 'justify'], true)) $style[] = 'text-align:' . $align;
+        if (in_array($direction, ['rtl', 'ltr'], true)) $style[] = 'direction:' . $direction;
+        if (preg_match('/\A(?:#[a-f0-9]{6}|rgb\(\d{1,3},\s*\d{1,3},\s*\d{1,3}\))\z/i', $color)) $style[] = 'color:' . $color;
+        if (preg_match('/\A(?:1[2-9]|[23][0-9]|4[0-8])px\z/', $size)) $style[] = 'font-size:' . $size;
+        if ($tag === 'body') {
+            return $content;
+        }
+        $tag = $tag === 'font' ? 'span' : $tag;
+        $attributes = $style ? ' style="' . e(implode(';', $style)) . '"' : '';
+        return "<$tag$attributes>$content</$tag>";
+    };
+    return $body ? $render($body) : '';
+}
+
+function readLessonText(): string
+{
+    $text = lessonText(field('body', 40000));
+    if (trim(html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'), " \t\r\n\xc2\xa0") === '') {
+        throw new DomainException('متن جلسه را وارد کنید.');
+    }
+    return $text;
 }
 
 function browserHash(): string
@@ -156,9 +342,10 @@ function saveLicense(int $publisher, int $id, array $courses): void
             query('DELETE FROM license_lessons WHERE license_id=?', [$id]);
         } else {
             global $db;
-            $key = 'XP-' . bin2hex(random_bytes(24));
-            query('INSERT INTO licenses (publisher_id,label,viewer_contact,key_hash,device_limit,enabled) VALUES (?,?,?,?,?,?)',
-                [$publisher, $label, $contact, hash('sha256', $key), $limit, $enabled]);
+            $reference = bin2hex(random_bytes(12));
+            $key = licenseKey($reference, true);
+            query('INSERT INTO licenses (publisher_id,label,viewer_contact,key_hash,device_limit,enabled,public_id,copy_ready) VALUES (?,?,?,?,?,?,?,1)',
+                [$publisher, $label, $contact, hash('sha256', $key), $limit, $enabled, $reference]);
             $id = (int) $db->lastInsertId();
         }
         foreach ($courses as $course) {
@@ -187,7 +374,7 @@ function saveLicense(int $publisher, int $id, array $courses): void
 
 function playback(int $id): ?array
 {
-    return row('SELECT l.* FROM lessons l JOIN chapters h ON h.id=l.chapter_id
+    return row('SELECT l.*,h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id
         JOIN license_courses lc ON lc.course_id=h.course_id
         JOIN licenses n ON n.id=lc.license_id AND n.enabled=1
         JOIN activations a ON a.license_id=n.id
@@ -206,11 +393,7 @@ function uploadVideo(array $config): string
     if ((new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']) !== 'video/mp4') {
         throw new DomainException('برای آپلود، فایل ویدئویی MP4 انتخاب کنید.');
     }
-    $storage = $config['storage'];
-    if ((!is_dir($storage) && !mkdir($storage, 0750, true)) ||
-        file_put_contents($storage . '/.htaccess', "Require all denied\n", LOCK_EX) === false) {
-        throw new DomainException('مسیر ذخیره‌سازی در دسترس نیست.');
-    }
+    $storage = privateStorage($config);
     $key = bin2hex(random_bytes(24)) . '.mp4';
     if (!move_uploaded_file($file['tmp_name'], $storage . '/' . $key)) {
         throw new DomainException('ذخیرهٔ ویدئو انجام نشد.');
