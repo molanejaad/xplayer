@@ -40,8 +40,10 @@ function e(mixed $value): string
 
 function field(string $name, int $max = 180, bool $required = true): string
 {
-    $value = trim((string) ($_POST[$name] ?? ''));
-    if (($required && $value === '') || mb_strlen($value) > $max) {
+    $input = $_POST[$name] ?? '';
+    $value = is_string($input) ? trim($input) : '';
+    $length = strlen($value) <= $max * 4 ? preg_match_all('/./us', $value) : false;
+    if (!is_string($input) || ($required && $value === '') || $length === false || $length > $max) {
         throw new DomainException('فیلدهای فرم را بررسی کنید.');
     }
     return $value;
