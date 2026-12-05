@@ -181,7 +181,10 @@ $titles = [
                         </details>
                     <?php endforeach; ?>
                     <details><summary>افزودن جلسه</summary>
-                        <form method="post" action="index.php?page=courses" enctype="multipart/form-data" class="stack lesson-form">
+                        <form method="post" enctype="multipart/form-data" class="stack lesson-form">
+                            <?php if (ini_get('session.upload_progress.enabled')): ?>
+                                <input type="hidden" name="<?= e(ini_get('session.upload_progress.name')) ?>" value="<?= bin2hex(random_bytes(16)) ?>" data-upload-token>
+                            <?php endif; ?>
                             <?php form('lesson', ['chapter' => $chapter['id']]); titleInput(); descriptionInput(); positionInput(); ?>
                             <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="video">لینک مستقیم ویدئو</option><option value="link">لینک عادی</option><option value="text">متن قالب‌بندی‌شده</option></select></label>
                             <label data-file>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
@@ -192,7 +195,6 @@ $titles = [
                                 <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
                                 <progress max="100" aria-label="پیشرفت ایجاد جلسه"></progress>
                             </div>
-                            <p class="notice error" role="alert" data-lesson-error hidden></p>
                         </form>
                     </details>
                 </details>

@@ -18,6 +18,23 @@ session_start([
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $publisher = (int) ($_SESSION['publisher'] ?? 0);
 $page = (string) ($_GET['page'] ?? 'home');
+if ($page === 'lesson-progress') {
+    $token = $_GET['token'] ?? '';
+    if (!$publisher || $_SERVER['REQUEST_METHOD'] !== 'GET' ||
+        !is_string($token) || !preg_match('/\A[a-f0-9]{32}\z/', $token)) {
+        http_response_code(404);
+        exit;
+    }
+    $upload = $_SESSION[ini_get('session.upload_progress.prefix') . $token] ?? null;
+    session_write_close();
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($upload ? [
+        'total' => (int) $upload['content_length'],
+        'uploaded' => (int) $upload['bytes_processed'],
+        'done' => (bool) $upload['done'],
+    ] : null);
+    exit;
+}
 if ($page === 'dashboard') {
     go('courses');
 }
@@ -25,8 +42,6 @@ $id = max(0, (int) ($_GET['id'] ?? 0));
 $error = '';
 $signup = $config['publisher_signup'];
 $db = null;
-$lessonRequest = $page === 'courses' && $_SERVER['REQUEST_METHOD'] === 'POST'
-    && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json';
 try {
     if ($page !== 'home' || $_SERVER['REQUEST_METHOD'] === 'POST') {
         $db = new PDO($config['dsn'], $config['username'], $config['password'], [
@@ -94,12 +109,6 @@ try {
             go('courses');
         }
         if (!$publisher) {
-            if ($lessonRequest) {
-                http_response_code(401);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['error' => 'نشست ورود منقضی شده است. دوباره وارد پنل شوید.']);
-                exit;
-            }
             go('login');
         }
         if ($action === 'logout') {
@@ -184,12 +193,6 @@ try {
                     throw $exception;
                 }
             }
-            if ($lessonRequest) {
-                http_response_code(201);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => true]);
-                exit;
-            }
             go('courses');
         }
         if ($action === 'license') {
@@ -215,21 +218,10 @@ try {
         exit;
     }
 } catch (DomainException $exception) {
-    if ($lessonRequest) {
-        http_response_code(422);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['error' => $exception->getMessage()]);
-        exit;
-    }
     $error = $exception->getMessage();
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
     http_response_code(503);
-    if ($lessonRequest) {
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['error' => 'ثبت جلسه در پایگاه داده انجام نشد. کمی بعد دوباره تلاش کنید.']);
-        exit;
-    }
     $page = 'setup';
 }
 

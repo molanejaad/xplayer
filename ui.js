@@ -99,8 +99,10 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     const status = form.querySelector('[data-lesson-status]');
     const percent = form.querySelector('[data-lesson-percent]');
     const progress = indicator.querySelector('progress');
-    const error = form.querySelector('[data-lesson-error]');
+    const token = form.querySelector('[data-upload-token]');
     const formatPercent = new Intl.NumberFormat('fa-IR', { style: 'percent' });
+    let polling;
+
     const saving = () => {
         progress.removeAttribute('value');
         percent.textContent = '';
@@ -108,58 +110,54 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     };
 
     form.addEventListener('submit', (event) => {
-        event.preventDefault();
-        if (button.disabled) return;
-
-        const data = new FormData(form);
-        const uploading = data.get('kind') === 'upload';
-        const request = new XMLHttpRequest();
-        const failed = (message) => {
-            indicator.hidden = true;
-            error.textContent = message;
-            error.hidden = false;
-            button.disabled = false;
-        };
-        request.upload.addEventListener('progress', (event) => {
-            if (uploading && event.lengthComputable && event.total > 0) {
-                const value = Math.min(100, Math.floor(event.loaded / event.total * 100));
-                progress.value = value;
-                percent.textContent = formatPercent.format(value / 100);
-            }
-        });
-        request.upload.addEventListener('load', saving);
-        request.addEventListener('load', () => {
-            if (request.status === 201 && request.response?.success === true) {
-                progress.value = 100;
-                status.textContent = 'جلسه ثبت شد.';
-                window.location.assign('?page=courses');
-                return;
-            }
-            const errors = {
-                404: 'درخواست ثبت جلسه به PHP نرسید (HTTP 404). کد فرعی خطا را در لاگ IIS بررسی کنید.',
-                413: 'حجم درخواست از سقف مجاز سرور بیشتر است (HTTP 413).',
-            };
-            failed(request.response?.error || errors[request.status] ||
-                'پاسخ ثبت جلسه دریافت نشد. پیش از تلاش دوباره، فهرست جلسه‌ها را بررسی کنید.');
-        });
-        request.addEventListener('error', () => {
-            failed('ارتباط با سرور قطع شد. پیش از تلاش دوباره، فهرست جلسه‌ها را بررسی کنید.');
-        });
-
-        error.hidden = true;
-        indicator.hidden = false;
-        button.disabled = true;
-        if (uploading) {
-            progress.value = 0;
-            percent.textContent = formatPercent.format(0);
-            status.textContent = 'در حال آپلود ویدئو…';
-        } else {
-            saving();
+        if (button.disabled) {
+            event.preventDefault();
+            return;
         }
-        request.open('POST', form.action);
-        request.setRequestHeader('Accept', 'application/json');
-        request.responseType = 'json';
-        request.send(data);
+        button.disabled = true;
+        indicator.hidden = false;
+        if (form.elements.kind.value !== 'upload') {
+            saving();
+            return;
+        }
+        status.textContent = 'در حال آپلود ویدئو…';
+        if (!token) return;
+
+        let observed = false;
+        polling = new AbortController();
+        const signal = polling.signal;
+        const poll = async () => {
+            if (signal.aborted) return;
+            try {
+                const response = await fetch('?page=lesson-progress&token=' + encodeURIComponent(token.value), { signal });
+                if (!response.ok) return;
+                const upload = await response.json();
+                if (upload?.done || (observed && upload === null)) {
+                    saving();
+                    return;
+                }
+                if (upload?.total > 0) {
+                    observed = true;
+                    const value = Math.min(100, Math.floor(upload.uploaded / upload.total * 100));
+                    progress.value = value;
+                    percent.textContent = formatPercent.format(value / 100);
+                }
+            } catch {
+                if (signal.aborted) return;
+            }
+            setTimeout(poll, 750);
+        };
+        setTimeout(poll, 750);
+    });
+
+    window.addEventListener('pagehide', () => polling?.abort());
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            button.disabled = false;
+            indicator.hidden = true;
+            progress.removeAttribute('value');
+            percent.textContent = '';
+        }
     });
 }
 
