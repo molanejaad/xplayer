@@ -4,6 +4,7 @@ return [
     'username' => 'root',
     'password' => '',
     'storage' => __DIR__ . '/storage',
+    'media_ftps' => null, // See README for configuring private remote video storage.
     'secure_cookies' => false,
     'publisher_signup' => true,
     'key_secret' => null, // Optional 64-character hexadecimal deployment secret.

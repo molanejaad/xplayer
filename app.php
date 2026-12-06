@@ -204,10 +204,7 @@ function deleteContent(string $type, int $id, int $publisher, array $config): vo
         return $files;
     });
     foreach ($files as $file) {
-        $path = $config['storage'] . '/' . basename($file);
-        if (is_file($path) && !@unlink($path)) {
-            error_log('XPlayer could not remove a deleted lesson file: ' . $path);
-        }
+        removeVideo($file, $config);
     }
 }
 
@@ -405,8 +402,11 @@ function uploadVideo(array $config): string
     if ((new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']) !== 'video/mp4') {
         throw new DomainException('برای آپلود، فایل ویدئویی MP4 انتخاب کنید.');
     }
-    $storage = privateStorage($config);
     $key = bin2hex(random_bytes(24)) . '.mp4';
+    if (!empty($config['media_ftps'])) {
+        return storeFtpsVideo($file['tmp_name'], $key, $config);
+    }
+    $storage = privateStorage($config);
     if (!move_uploaded_file($file['tmp_name'], $storage . '/' . $key)) {
         throw new DomainException('ذخیرهٔ ویدئو انجام نشد.');
     }
@@ -422,6 +422,25 @@ function streamVideo(string $path): never
     }
     session_write_close();
     $size = fstat($file)['size'];
+    [$start, $end] = videoRange($size);
+    $remaining = $end - $start + 1;
+    if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') {
+        fseek($file, $start);
+        while ($remaining > 0 && !connection_aborted()) {
+            $chunk = fread($file, min(65536, $remaining));
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            echo $chunk;
+            $remaining -= strlen($chunk);
+        }
+    }
+    fclose($file);
+    exit;
+}
+
+function videoRange(int $size): array
+{
     $start = 0;
     $end = $size - 1;
     $range = $_SERVER['HTTP_RANGE'] ?? '';
@@ -444,19 +463,6 @@ function streamVideo(string $path): never
     }
     header('Content-Type: video/mp4');
     header('Accept-Ranges: bytes');
-    $remaining = $end - $start + 1;
-    header('Content-Length: ' . $remaining);
-    if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') {
-        fseek($file, $start);
-        while ($remaining > 0 && !connection_aborted()) {
-            $chunk = fread($file, min(65536, $remaining));
-            if ($chunk === false || $chunk === '') {
-                break;
-            }
-            echo $chunk;
-            $remaining -= strlen($chunk);
-        }
-    }
-    fclose($file);
-    exit;
+    header('Content-Length: ' . ($end - $start + 1));
+    return [$start, $end];
 }

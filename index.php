@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/app.php';
 require __DIR__ . '/otp.php';
+require __DIR__ . '/media-ftps.php';
 
 $local = __DIR__ . '/config.local.php';
 $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
@@ -188,7 +189,7 @@ try {
                     $create();
                 } catch (Throwable $exception) {
                     if ($kind === 'upload' && $source !== null) {
-                        @unlink($config['storage'] . '/' . $source);
+                        removeVideo($source, $config);
                     }
                     throw $exception;
                 }
@@ -212,6 +213,15 @@ try {
             exit;
         }
         if ($media['kind'] === 'upload') {
+            if (str_starts_with($media['source'], 'ftps:')) {
+                try {
+                    streamFtpsVideo(substr($media['source'], 5), $config);
+                } catch (DomainException $exception) {
+                    error_log('XPlayer FTPS playback unavailable: ' . $exception->getMessage());
+                    http_response_code(502);
+                    exit;
+                }
+            }
             streamVideo($config['storage'] . '/' . $media['source']);
         }
         header('Location: ' . $media['source'], true, 302);
