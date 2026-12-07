@@ -67,7 +67,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
         <?php foreach ($watchCourses as $course): ?>
             <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
                 <summary><?= e($course['title']) ?></summary>
-                <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره و ارتباط با ناشر</a>
+                <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره</a>
                 <?php foreach ($course['chapters'] as $chapter): ?>
                     <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
                         <summary><?= e($chapter['title']) ?></summary>
@@ -110,6 +110,7 @@ $titles = [
     'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'watch' => 'پلیر وب', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
+$playerOnly = $playerHost && $page === 'watch';
 ?>
 <!doctype html>
 <html lang="fa" dir="rtl">
@@ -129,18 +130,20 @@ $titles = [
 <header class="top">
     <div class="shell nav">
         <a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><img class="brand-icon" src="assets/xplayer-icon.svg" alt="" width="42" height="42"><b dir="ltr">XPlayer</b></a>
-        <nav aria-label="منوی اصلی">
-            <?php if ($publisher): ?>
-                <a href="?page=courses"<?= $page === 'courses' ? ' aria-current="page"' : '' ?>>دوره‌ها</a>
-                <a href="?page=licenses"<?= in_array($page, ['licenses', 'license'], true) ? ' aria-current="page"' : '' ?>>لایسنس‌ها</a>
-            <?php else: ?>
-                <a href="?page=login">پنل ناشر</a>
-            <?php endif; ?>
-            <a href="?page=watch"<?= $page === 'watch' ? ' aria-current="page"' : '' ?>>پلیر وب</a>
-            <?php if ($publisher): ?>
-                <form method="post"><?php form('logout'); ?><button class="plain">خروج</button></form>
-            <?php endif; ?>
-        </nav>
+        <?php if (!$playerOnly): ?>
+            <nav aria-label="منوی اصلی">
+                <?php if ($publisher): ?>
+                    <a href="?page=courses"<?= $page === 'courses' ? ' aria-current="page"' : '' ?>>دوره‌ها</a>
+                    <a href="?page=licenses"<?= in_array($page, ['licenses', 'license'], true) ? ' aria-current="page"' : '' ?>>لایسنس‌ها</a>
+                <?php else: ?>
+                    <a href="?page=login">پنل ناشر</a>
+                <?php endif; ?>
+                <a href="?page=watch"<?= $page === 'watch' ? ' aria-current="page"' : '' ?>>پلیر وب</a>
+                <?php if ($publisher): ?>
+                    <form method="post"><?php form('logout'); ?><button class="plain">خروج</button></form>
+                <?php endif; ?>
+            </nav>
+        <?php endif; ?>
     </div>
 </header>
 <main class="shell">
@@ -351,19 +354,19 @@ $titles = [
                     <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
                 <?php endif; ?>
             <?php elseif ($id): ?>
-                <h2>جلسه در دسترس نیست</h2><p>برای مشاهدهٔ محتوای قفل‌شده با ناشر دوره تماس بگیرید.</p>
+                <h2>جلسه در دسترس نیست</h2><p>برای باز شدن این جلسه باید دسترسی آن در لایسنس شما فعال شود.</p>
             <?php elseif ($activeCourse): ?>
                 <h2><?= e($activeCourse['title']) ?></h2><p><?= e($activeCourse['description']) ?></p>
             <?php else: ?>
                 <div class="player-placeholder">
                     <img class="brand-icon" src="assets/xplayer-icon.svg" alt="" width="52" height="52">
                     <h2><?= $watchCourses ? 'جلسه‌ای انتخاب کنید' : 'دوره‌ات را فعال کن' ?></h2>
-                    <p><?= $watchCourses ? 'فصل و جلسه را از فهرست دوره‌ها باز کنید.' : 'کلیدی را که از ناشر گرفته‌اید وارد کنید.' ?></p>
+                    <p><?= $watchCourses ? 'فصل و جلسه را از فهرست دوره‌ها باز کنید.' : 'کلید لایسنس خود را وارد کنید.' ?></p>
                 </div>
             <?php endif; ?>
             <?php if (!empty($activeCourse['contact'])): $contact = $activeCourse['contact']; ?>
                 <div class="publisher-contact">
-                    <strong>ارتباط با ناشر</strong>
+                    <strong>پشتیبانی دوره</strong>
                     <?php if (filter_var($contact, FILTER_VALIDATE_URL) && in_array(strtolower(parse_url($contact, PHP_URL_SCHEME) ?? ''), ['https', 'http'], true)): ?>
                         <a href="<?= e($contact) ?>" target="_blank" rel="noopener noreferrer">صفحهٔ تماس</a>
                     <?php else: ?><bdi><?= e($contact) ?></bdi><?php endif; ?>
@@ -377,6 +380,8 @@ $titles = [
     <section class="card narrow"><h1>صفحه یافت نشد</h1><a href="?page=home">بازگشت به خانه</a></section>
 <?php endif; ?>
 </main>
-<footer class="shell footer"><bdi>XPlayer</bdi><a href="?page=watch">پلیر وب</a></footer>
+<?php if (!$playerOnly): ?>
+    <footer class="shell footer"><bdi>XPlayer</bdi><a href="?page=watch">پلیر وب</a></footer>
+<?php endif; ?>
 </body>
 </html>
