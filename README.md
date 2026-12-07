@@ -103,3 +103,71 @@ curl.cainfo = "C:/PHP/certs/cacert.pem"
 - **پرداخت و تعرفه.** زرین‌پال برای شارژ کیف پول به گردش اعتبار متصل شود. برگشت وجه، تمدید دوره‌ای و تعرفهٔ صدور لایسنس پس از تعیین سیاست مالی اضافه شوند.
 - **API ناشر.** کلید مستقل، قابل تعویض و محدود به دوره‌های همان ناشر باشد. سرور سایت ناشر پس از رویداد تعیین‌شده، مثل ثبت‌نام یا پرداخت موفق، درخواست صدور لایسنس را به سرور XPlayer بفرستد. شناسهٔ یکتای رویداد از صدور یا کسر اعتبار تکراری در تلاش مجدد جلوگیری کند.
 - **پس از تکمیل وب.** اپ‌های اندروید و ویندوز از مجوز مشترک و پخش رمزگذاری‌شده استفاده کنند. برای محتوای ویژه، ناشر بتواند پخش را به اپ‌ها محدود کند. محافظت از ضبط با کنترل سیستم‌عامل، DRM و واترمارک اختصاصی ارزیابی شود. فیلم‌برداری با دوربین بیرونی همچنان ممکن است.
+## میزبانی خصوصی ویدئو روی Ubuntu
+
+در این حالت مرورگر ناشر فایل MP4 را به فرم فعلی سایت می‌فرستد. PHP فایل موقت را از IIS با HTTPS به Ubuntu منتقل می‌کند و MySQL در `lessons.source` مرجع `hls:<asset>` و در `lessons.video_status` وضعیت پردازش را نگه می‌دارد. وضعیت از Ubuntu هنگام مشاهدهٔ جلسه به‌روز می‌شود. در Ubuntu یک کارگر صف، ویدئوها را یکی‌یکی به HLS با حداکثر ارتفاع ۴۸۰ پیکسل تبدیل می‌کند. پس از تبدیل موفق، قطعه‌های HLS باقی می‌مانند و فایل MP4 ورودی حذف می‌شود. برای نگهداری نسخهٔ اصلی، فایل ورودی را جداگانه بایگانی کنید.
+
+وقتی بیننده جلسه را باز می‌کند، PHP لایسنس را بررسی می‌کند. سرور ویدئو برای همان فایل یک کوکی امن ده‌دقیقه‌ای صادر می‌کند و دسترسی به فهرست پخش و هر قطعه را بررسی می‌کند. پلیر در طول تماشا مجوز را تمدید می‌کند. بعد از غیرفعال‌کردن لایسنس، مجوز جدید صادر نمی‌شود و کوکی قبلی حداکثر تا انقضا معتبر است. حذف جلسه، فصل یا دوره فایل ویدئو را هم از صف و ذخیره‌سازی پاک می‌کند.
+
+### نصب سرویس در Ubuntu 22.04
+
+۱. چهار فایل پوشهٔ `deploy/video` را با SCP به یک مسیر موقت روی سرور ویدئو منتقل کنید. داخل آن مسیر، با حساب root اجرا کنید:
+
+```bash
+apt update && apt install -y python3 ffmpeg nginx
+id xplayer-video >/dev/null 2>&1 || useradd --system --no-create-home --gid www-data --shell /usr/sbin/nologin xplayer-video
+install -d -m 0755 /opt/xplayer-video
+install -d -o xplayer-video -g www-data -m 0750 /srv/xplayer-video
+install -m 0644 worker.py /opt/xplayer-video/worker.py
+install -m 0644 xplayer-video.service /etc/systemd/system/xplayer-video.service
+install -m 0644 nginx.conf /etc/nginx/snippets/xplayer-video-hls.conf
+install -m 0600 xplayer-video.env.example /etc/xplayer-video.env
+openssl rand -hex 32
+openssl rand -hex 32
+```
+
+۲. دو خروجی آخر را به‌ترتیب در `VIDEO_API_KEY` و `VIDEO_SIGNING_KEY` در فایل `/etc/xplayer-video.env` بگذارید. فایل تنظیمات را فقط در اختیار مدیر سرور بگذارید. بعد سرویس را راه بیندازید:
+
+```bash
+systemctl daemon-reload
+systemctl enable --now xplayer-video
+systemctl is-active xplayer-video
+```
+
+۳. در سایت Nginx مربوط به `video.xplayer.ir`، این خط را داخل بلوک `server` دارای `listen 443 ssl` بگذارید، مثلاً در `/etc/nginx/sites-available/xplayer-video`:
+
+```nginx
+include /etc/nginx/snippets/xplayer-video-hls.conf;
+```
+
+پوشهٔ آزمایشی `/var/www/html/xplayer-test` عمومی است. مسیر واقعی ویدئوها `/srv/xplayer-video` است و نباید `root` سایت Nginx باشد. برای تغییر دامنه، دو مقدار `Access-Control-Allow-Origin` را در فایل snippet برابر نشانی دقیق وب‌پلیر بگذارید. وب‌پلیر و سرور ویدئو باید زیر یک دامنهٔ اصلی و روی HTTPS باشند تا کوکی پخش کار کند. سپس `nginx -t && systemctl reload nginx` را اجرا کنید. خطاهای کارگر در `journalctl -u xplayer-video -n 50` دیده می‌شوند.
+
+### استقرار در IIS و MySQL
+
+۱. برای دیتابیس فعلی `upgrade-hls.sql` را روی پایگاه دادهٔ XPlayer اجرا کنید. برای نصب تازه، `schema.sql` کافی است.
+
+۲. فایل‌های جدید برنامه را در IIS منتشر کنید. نسخهٔ ثابت hls.js را برای مرورگرهای بدون پشتیبانی بومی HLS، یک‌بار در `assets/hls.min.js` و فایل مجوزش را در `assets/hls.LICENSE` کنار پروژه قرار دهید. این نمونه در PowerShell و از ریشهٔ پروژه اجرا می‌شود:
+
+```powershell
+New-Item -ItemType Directory -Force assets | Out-Null
+curl.exe -fL https://cdn.jsdelivr.net/npm/hls.js@1.6.19/dist/hls.min.js -o assets/hls.min.js
+curl.exe -fL https://cdn.jsdelivr.net/npm/hls.js@1.6.19/LICENSE -o assets/hls.LICENSE
+```
+
+۳. این بخش را به آرایهٔ فعلی `config.local.php` اضافه کنید. کلیدها همان دو مقدار فایل محیطی Ubuntu هستند:
+
+```php
+'media_hls' => [
+    'origin' => 'https://video.xplayer.ir',
+    'api_key' => 'VIDEO_API_KEY',
+    'signing_key' => 'VIDEO_SIGNING_KEY',
+    'ca_file' => 'C:/php/certs/cacert.pem',
+    'upload_timeout' => 900,
+],
+```
+
+اگر PHP زنجیرهٔ CA را از تنظیمات خودش می‌خواند، `ca_file` اختیاری است. سقف IIS و `post_max_size` باید سربار فرم را هم پوشش بدهند. همچنین `upload_max_filesize`، زمان اجرای FastCGI و فضای مسیر موقت PHP را با اندازهٔ فایل‌ها هماهنگ کنید. سقف پیش‌فرض Ubuntu برای هر فایل ۱ گیگابایت و مدت هر ویدئو حداکثر ۴ ساعت است. بعد از فعال‌سازی، آپلودهای جدید به Ubuntu می‌روند. فایل‌های قبلی IIS و FTPS با مرجع قبلی خودشان خوانده می‌شوند.
+
+۴. برای تلاش دوبارهٔ حذف در صورت قطع ارتباط با Ubuntu، در Task Scheduler ویندوز اجرای هر پنج دقیقهٔ `php.exe C:\inetpub\wwwroot\xplayer\hls-cleanup.php` را تعریف کنید. مسیرهای واقعی PHP و سایت را وارد کنید.
+
+۵. یک MP4 کوتاه در پنل ناشر آپلود کنید. در همان فصل، جزئیات جلسه را باز کنید و منتظر «آمادهٔ پخش» بمانید. بعد با مرورگر دارای لایسنس، جلسه و جابه‌جایی داخل ویدئو را آزمایش کنید. نشانی فهرست پخش و یکی از قطعه‌ها را از تب Network مرورگر بردارید و در پنجرهٔ خصوصی امتحان کنید. پاسخ هر دو برای درخواست بدون کوکی باید `403` باشد.

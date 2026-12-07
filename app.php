@@ -78,7 +78,8 @@ function catalog(int $publisher): array
     foreach ($courses as &$course) {
         $course['chapters'] = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($course['chapters'] as &$chapter) {
-            $chapter['lessons'] = query("SELECT id,title,description,kind,position,CASE WHEN kind='text' THEN source END AS body
+            $chapter['lessons'] = query("SELECT id,title,description,kind,position,CASE WHEN kind='text' THEN source END AS body,
+                (kind='upload' AND source LIKE 'hls:%') AS is_hls
                 FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
         }
         unset($chapter);
@@ -190,6 +191,9 @@ function deleteContent(string $type, int $id, int $publisher, array $config): vo
                 query('DELETE FROM lessons WHERE id=?', [$lesson['id']]);
                 if ($lesson['kind'] === 'upload') {
                     $files[] = $lesson['source'];
+                    if ($asset = hlsAsset($lesson['source'])) {
+                        queueHlsDeletion($asset);
+                    }
                 }
             }
             if ($type !== 'lesson') {
@@ -204,7 +208,11 @@ function deleteContent(string $type, int $id, int $publisher, array $config): vo
         return $files;
     });
     foreach ($files as $file) {
-        removeVideo($file, $config);
+        if ($asset = hlsAsset($file)) {
+            finishHlsDeletion($config, $asset);
+        } else {
+            removeVideo($file, $config);
+        }
     }
 }
 
@@ -383,7 +391,7 @@ function playback(int $id): ?array
         LIMIT 1', [$id, browserHash()]);
 }
 
-function uploadVideo(array $config): string
+function uploadVideo(array $config, ?string &$source): string
 {
     $file = $_FILES['video'] ?? [];
     $uploadError = $file['error'] ?? UPLOAD_ERR_NO_FILE;
@@ -403,6 +411,12 @@ function uploadVideo(array $config): string
         throw new DomainException('برای آپلود، فایل ویدئویی MP4 انتخاب کنید.');
     }
     $key = bin2hex(random_bytes(24)) . '.mp4';
+    if (!empty($config['media_hls'])) {
+        $asset = substr($key, 0, -4);
+        $source = 'hls:' . $asset;
+        hlsRequest($config, 'PUT', $asset, $file['tmp_name']);
+        return $source;
+    }
     if (!empty($config['media_ftps'])) {
         return storeFtpsVideo($file['tmp_name'], $key, $config);
     }

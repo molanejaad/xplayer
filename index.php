@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/app.php';
 require __DIR__ . '/otp.php';
 require __DIR__ . '/media-ftps.php';
+require __DIR__ . '/media-hls.php';
 
 $local = __DIR__ . '/config.local.php';
 $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
@@ -177,19 +178,38 @@ try {
                 $source = null;
                 $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source) {
                     $source = match ($kind) {
-                        'upload' => uploadVideo($config),
+                        'upload' => uploadVideo($config, $source),
                         'video', 'link' => webUrl(field('source', 2000)),
                         'text' => readLessonText(),
                         default => throw new DomainException('نوع محتوا را انتخاب کنید.'),
                     };
-                    query('INSERT INTO lessons (chapter_id,title,description,position,kind,source) VALUES (?,?,?,?,?,?)',
-                        [$chapter, $title, $description, $position, $kind, $source]);
+                    if ($kind === 'upload' && hlsAsset($source)) {
+                        query("INSERT INTO lessons (chapter_id,title,description,position,kind,source,video_status) VALUES (?,?,?,?,?,?,'processing')",
+                            [$chapter, $title, $description, $position, $kind, $source]);
+                    } else {
+                        query('INSERT INTO lessons (chapter_id,title,description,position,kind,source) VALUES (?,?,?,?,?,?)',
+                            [$chapter, $title, $description, $position, $kind, $source]);
+                    }
                 };
                 try {
                     $create();
                 } catch (Throwable $exception) {
                     if ($kind === 'upload' && $source !== null) {
-                        removeVideo($source, $config);
+                        if ($asset = hlsAsset($source)) {
+                            try {
+                                queueHlsDeletion($asset);
+                                finishHlsDeletion($config, $asset);
+                            } catch (Throwable $cleanupError) {
+                                error_log('XPlayer HLS cleanup failed for ' . $asset);
+                                try {
+                                    hlsRequest($config, 'DELETE', $asset);
+                                } catch (DomainException $remoteError) {
+                                    error_log('XPlayer HLS remote deletion failed for ' . $asset);
+                                }
+                            }
+                        } else {
+                            removeVideo($source, $config);
+                        }
                     }
                     throw $exception;
                 }
@@ -206,6 +226,35 @@ try {
         throw new DomainException('درخواست ناشناخته است.');
     }
 
+    if ($page === 'hls-session' || $page === 'hls-status') {
+        header('Content-Type: application/json; charset=utf-8');
+        try {
+            $media = $page === 'hls-status' && $publisher ? owned('lesson', $id, $publisher) : playback($id);
+            $asset = $media && $media['kind'] === 'upload' ? hlsAsset($media['source']) : null;
+            if ($asset === null) {
+                http_response_code(404);
+                exit;
+            }
+            session_write_close();
+            $state = hlsRequest($config, 'GET', $asset)['state'] ?? '';
+            if (!in_array($state, ['ready', 'processing', 'failed'], true)) {
+                throw new DomainException('وضعیت پردازش ویدئو در دسترس نیست.');
+            }
+            if ($state !== $media['video_status']) {
+                query('UPDATE lessons SET video_status=? WHERE id=? AND source=?', [$state, $id, $media['source']]);
+            }
+            $result = ['state' => $state];
+            if ($state === 'ready' && $page === 'hls-session') {
+                $result += hlsPlaybackSession($config, $asset);
+            }
+            echo json_encode($result, JSON_THROW_ON_ERROR);
+        } catch (DomainException $exception) {
+            http_response_code(503);
+            echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
+        }
+        exit;
+    }
+
     if ($page === 'media') {
         $media = playback($id);
         if (!$media || $media['kind'] === 'text') {
@@ -213,6 +262,10 @@ try {
             exit;
         }
         if ($media['kind'] === 'upload') {
+            if (hlsAsset($media['source'])) {
+                http_response_code(404);
+                exit;
+            }
             if (str_starts_with($media['source'], 'ftps:')) {
                 try {
                     streamFtpsVideo(substr($media['source'], 5), $config);

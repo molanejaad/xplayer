@@ -71,6 +71,9 @@ $titles = [
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | XPlayer</title>
     <link rel="stylesheet" href="style.css">
+    <?php if (!empty($playing) && $playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
+        <script defer src="assets/hls.min.js"></script>
+    <?php endif; ?>
     <script defer src="ui.js"></script>
 </head>
 <body>
@@ -172,6 +175,9 @@ $titles = [
                     </details>
                     <?php foreach ($chapter['lessons'] as $lesson): ?>
                         <details class="lesson"><summary><?= e($lesson['title']) ?></summary>
+                            <?php if ($lesson['is_hls']): ?>
+                                <p role="status" data-hls-status="<?= (int) $lesson['id'] ?>"></p>
+                            <?php endif; ?>
                             <form method="post" class="stack">
                                 <?php form('lesson', ['id' => $lesson['id']]); titleInput($lesson['title']); descriptionInput($lesson['description']); positionInput((int) $lesson['position']); ?>
                                 <?php if ($lesson['kind'] === 'text') textEditor($lesson['body'] ?? ''); ?>
@@ -316,6 +322,9 @@ $titles = [
                 <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
                 <?php if ($playing['kind'] === 'text'): ?>
                     <article class="rich-text lesson-reading"><?= lessonText($playing['source']) ?></article>
+                <?php elseif ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
+                    <video controls playsinline crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
+                    <p role="status" data-hls-message></p>
                 <?php else: ?>
                     <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
                 <?php endif; ?>

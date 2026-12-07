@@ -47,7 +47,12 @@ CREATE TABLE lessons (
     position INT UNSIGNED NOT NULL DEFAULT 0,
     kind ENUM('upload','video','link','text') NOT NULL,
     source MEDIUMTEXT NOT NULL,
+    video_status ENUM('processing','ready','failed') DEFAULT NULL,
     FOREIGN KEY (chapter_id) REFERENCES chapters(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE hls_deletions (
+    asset CHAR(48) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY
 ) ENGINE=InnoDB;
 
 CREATE TABLE licenses (

@@ -175,6 +175,113 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     });
 }
 
+const hlsStateLabels = {
+    processing: 'ویدئو در سرور در حال آماده‌سازی است…',
+    failed: 'آماده‌سازی ویدئو ناموفق بود. فایل را بررسی کنید و دوباره آپلود کنید.',
+    ready: 'آمادهٔ پخش'
+};
+
+for (const label of document.querySelectorAll('[data-hls-status]')) {
+    const lesson = label.closest('details');
+    let timer;
+    let controller;
+    lesson.addEventListener('toggle', async () => {
+        clearTimeout(timer);
+        controller?.abort();
+        if (!lesson.open) return;
+        controller = new AbortController();
+        const { signal } = controller;
+        const update = async () => {
+            try {
+                const response = await fetch('?page=hls-status&id=' + label.dataset.hlsStatus, { signal });
+                if (!response.ok) throw new Error();
+                const { state } = await response.json();
+                label.textContent = hlsStateLabels[state];
+                if (state === 'processing' && !signal.aborted) timer = setTimeout(update, 5000);
+            } catch {
+                if (!signal.aborted) label.textContent = 'وضعیت ویدئو در دسترس نیست.';
+            }
+        };
+        label.textContent = 'در حال بررسی وضعیت ویدئو…';
+        await update();
+    });
+}
+
+for (const video of document.querySelectorAll('[data-hls-lesson]')) {
+    const message = video.parentElement.querySelector('[data-hls-message]');
+    let timer;
+    let pending = false;
+    let started = false;
+    let player;
+    let expiresAt = 0;
+    let denied = false;
+
+    const refresh = async () => {
+        if (pending || denied) return;
+        pending = true;
+        clearTimeout(timer);
+        try {
+            const response = await fetch('?page=hls-session&id=' + video.dataset.hlsLesson);
+            if (response.status === 404) {
+                denied = true;
+                video.pause();
+                player?.destroy();
+                video.removeAttribute('src');
+                video.load();
+                video.hidden = true;
+                message.textContent = 'دسترسی به این جلسه فعال نیست.';
+                return;
+            }
+            if (!response.ok) throw new Error();
+            const grant = await response.json();
+            if (grant.state !== 'ready') {
+                message.textContent = grant.state === 'failed' ? 'ویدئو آمادهٔ پخش نیست. با ناشر تماس بگیرید.' : hlsStateLabels.processing;
+                if (grant.state === 'processing') timer = setTimeout(refresh, 5000);
+                return;
+            }
+            const cookie = await fetch(grant.session, {
+                method: 'POST',
+                credentials: 'include',
+                body: grant.token
+            });
+            if (!cookie.ok) throw new Error();
+            expiresAt = Number(grant.token.split('.')[0]) * 1000;
+            if (!started) {
+                if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                    video.src = grant.playlist;
+                } else if (window.Hls?.isSupported()) {
+                    player = new window.Hls({ xhrSetup: xhr => { xhr.withCredentials = true; } });
+                    player.on(window.Hls.Events.ERROR, (_event, error) => {
+                        if (error.fatal) message.textContent = 'پخش متوقف شد. صفحه را دوباره باز کنید.';
+                    });
+                    player.loadSource(grant.playlist);
+                    player.attachMedia(video);
+                } else {
+                    message.textContent = 'پخش HLS در این مرورگر در دسترس نیست.';
+                    return;
+                }
+                video.hidden = false;
+                started = true;
+            }
+            message.textContent = '';
+            timer = setTimeout(refresh, 240000);
+        } catch {
+            message.textContent = 'ارتباط با سرور پخش برقرار نشد. در حال تلاش مجدد…';
+            timer = setTimeout(refresh, 15000);
+        } finally {
+            pending = false;
+        }
+    };
+
+    video.addEventListener('error', () => {
+        if (!denied) message.textContent = 'پخش متوقف شد. صفحه را دوباره باز کنید.';
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && Date.now() >= expiresAt - 60000) refresh();
+    });
+    refresh();
+}
+
 for (const group of document.querySelectorAll('.grant')) {
     const course = group.querySelector('input[name^="courses["]');
     group.addEventListener('change', (event) => {
