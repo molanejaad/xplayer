@@ -4,6 +4,7 @@ require __DIR__ . '/app.php';
 require __DIR__ . '/otp.php';
 require __DIR__ . '/media-ftps.php';
 require __DIR__ . '/media-hls.php';
+require __DIR__ . '/access.php';
 
 $local = __DIR__ . '/config.local.php';
 $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
@@ -18,25 +19,9 @@ session_start([
     'cookie_samesite' => 'Lax',
 ]);
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-$publisher = (int) ($_SESSION['publisher'] ?? 0);
-$page = (string) ($_GET['page'] ?? 'home');
-if ($page === 'lesson-progress') {
-    $token = $_GET['token'] ?? '';
-    if (!$publisher || $_SERVER['REQUEST_METHOD'] !== 'GET' ||
-        !is_string($token) || !preg_match('/\A[a-f0-9]{32}\z/', $token)) {
-        http_response_code(404);
-        exit;
-    }
-    $upload = $_SESSION[ini_get('session.upload_progress.prefix') . $token] ?? null;
-    session_write_close();
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($upload ? [
-        'total' => (int) $upload['content_length'],
-        'uploaded' => (int) $upload['bytes_processed'],
-        'done' => (bool) $upload['done'],
-    ] : null);
-    exit;
-}
+$publisher = 0;
+$playerHost = onPlayerHost($config);
+$page = (string) ($_GET['page'] ?? ($playerHost ? 'watch' : 'home'));
 if ($page === 'dashboard') {
     go('courses');
 }
@@ -45,12 +30,34 @@ $error = '';
 $signup = $config['publisher_signup'];
 $db = null;
 try {
-    if ($page !== 'home' || $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if ($page !== 'home' || $_SERVER['REQUEST_METHOD'] === 'POST' ||
+        isset($_SESSION['publisher']) || isset($_COOKIE['xp_publisher'])) {
         $db = new PDO($config['dsn'], $config['username'], $config['password'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
+        $publisher = currentPublisher($config);
+    }
+    if ($page === 'watch') {
+        redirectPlayer($config, $playerHost);
+    }
+    if ($page === 'lesson-progress') {
+        $token = $_GET['token'] ?? '';
+        if (!$publisher || $_SERVER['REQUEST_METHOD'] !== 'GET' ||
+            !is_string($token) || !preg_match('/\A[a-f0-9]{32}\z/', $token)) {
+            http_response_code(404);
+            exit;
+        }
+        $upload = $_SESSION[ini_get('session.upload_progress.prefix') . $token] ?? null;
+        session_write_close();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($upload ? [
+            'total' => (int) $upload['content_length'],
+            'uploaded' => (int) $upload['bytes_processed'],
+            'done' => (bool) $upload['done'],
+        ] : null);
+        exit;
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -106,17 +113,15 @@ try {
             if (!$account) {
                 throw new DomainException('برای این شماره حساب ناشر پیدا نشد.');
             }
-            session_regenerate_id(true);
-            $_SESSION = ['publisher' => $account['id'], 'csrf' => bin2hex(random_bytes(32))];
+            rememberPublisher((int) $account['id'], $config);
             go('courses');
         }
         if (!$publisher) {
             go('login');
         }
         if ($action === 'logout') {
-            $_SESSION = [];
-            session_regenerate_id(true);
-            go('home');
+            forgetPublisher($config);
+            go($playerHost ? 'watch' : 'home');
         }
         if ($action === 'copy_license') {
             header('Content-Type: application/json; charset=utf-8');
@@ -292,10 +297,7 @@ if (in_array($page, ['courses', 'licenses', 'license'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
-    setcookie('xp_browser', bin2hex(random_bytes(32)), [
-        'expires' => time() + 400 * 86400, 'path' => '/', 'secure' => $config['secure_cookies'],
-        'httponly' => true, 'samesite' => 'Lax',
-    ]);
+    accessCookie('xp_browser', bin2hex(random_bytes(32)), time() + 400 * 86400, $config);
 }
 try {
     if ($page === 'courses' || $page === 'license') {

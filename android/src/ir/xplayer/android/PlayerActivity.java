@@ -18,8 +18,9 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 public final class PlayerActivity extends Activity {
-    private static final String SITE = "xplayer.ir";
-    private static final String PLAYER = "https://" + SITE + "/?page=watch";
+    private static final String SITE = "app.xplayer.ir";
+    private static final String PLAYER = "https://" + SITE + "/";
+    private static final String LEGACY = "https://xplayer.ir/?page=watch";
 
     private FrameLayout root;
     private WebView web;
@@ -48,7 +49,9 @@ public final class PlayerActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(web, false);
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -74,6 +77,14 @@ public final class PlayerActivity extends Activity {
                             .show();
                 }
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (isTrusted(Uri.parse(url))) {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("visited_app_host", true).apply();
+                    cookies.flush();
+                }
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -96,9 +107,15 @@ public final class PlayerActivity extends Activity {
         });
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        if (state == null || web.restoreState(state) == null) {
-            web.loadUrl(PLAYER);
+        if (state != null && web.restoreState(state) != null && web.getUrl() != null
+                && isTrusted(Uri.parse(web.getUrl()))) {
+            return;
         }
+        String oldCookies = cookies.getCookie(LEGACY);
+        boolean hasLegacyActivation = oldCookies != null
+                && java.util.regex.Pattern.compile("(?:^|;\\s*)xp_browser=").matcher(oldCookies).find();
+        boolean migrate = hasLegacyActivation && !getPreferences(MODE_PRIVATE).getBoolean("visited_app_host", false);
+        web.loadUrl(migrate ? LEGACY : PLAYER);
     }
 
     static boolean isTrusted(Uri uri) {
@@ -139,6 +156,7 @@ public final class PlayerActivity extends Activity {
 
     @Override
     protected void onPause() {
+        CookieManager.getInstance().flush();
         web.onPause();
         super.onPause();
     }

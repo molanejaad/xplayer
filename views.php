@@ -41,7 +41,7 @@ function textEditor(string $value = ''): void
         <div class="toolbar" role="group" aria-label="قالب‌بندی متن">
             <label>نوع متن<select data-command="formatBlock"><option value="p">پاراگراف</option><option value="h2">تیتر اصلی</option><option value="h3">زیرعنوان</option></select></label>
             <label>اندازه<select data-command="fontSize"><option value="3">عادی</option><option value="2">کوچک</option><option value="5">بزرگ</option><option value="6">خیلی بزرگ</option></select></label>
-            <label>رنگ<input type="color" value="#81dce5" data-command="foreColor"></label>
+            <label>رنگ<input type="color" value="#ffad75" data-command="foreColor"></label>
             <div class="toolbar-buttons">
                 <button type="button" data-command="bold">پررنگ</button>
                 <button type="button" data-command="italic">مورب</button>
@@ -58,6 +58,53 @@ function textEditor(string $value = ''): void
     <?php
 }
 
+function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error): void
+{
+    ?>
+    <aside class="card watch-sidebar" aria-label="فهرست دوره‌ها" data-watch-catalog data-can-watch="<?= !$id || $playing ? '1' : '0' ?>">
+        <h2>دوره‌های من</h2>
+        <?php if (!$watchCourses): ?><p>پس از فعال‌سازی، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
+        <?php foreach ($watchCourses as $course): ?>
+            <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
+                <summary><?= e($course['title']) ?></summary>
+                <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره و ارتباط با ناشر</a>
+                <?php foreach ($course['chapters'] as $chapter): ?>
+                    <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
+                        <summary><?= e($chapter['title']) ?></summary>
+                        <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
+                            <?php if (isset($allowed[$lessonId])): ?>
+                                <a class="watch-item" href="<?= $lesson['kind'] === 'link' ? "?page=media&amp;id=$lessonId" : "?page=watch&amp;id=$lessonId#lesson" ?>"
+                                    <?= $lesson['kind'] === 'link' ? 'target="_blank" rel="noopener noreferrer"' : '' ?><?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
+                                    <span><?= e($lesson['title']) ?></span><small><?= $lesson['kind'] === 'link' ? '↗' : ($lesson['kind'] === 'text' ? 'متن' : 'پخش') ?></small>
+                                </a>
+                            <?php else: ?>
+                                <details class="watch-locked" data-locked="<?= $lessonId ?>">
+                                    <summary><?= e($lesson['title']) ?> <small>قفل‌شده</small></summary>
+                                    <p><?= e($lesson['description']) ?></p>
+                                </details>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </details>
+                <?php endforeach; ?>
+            </details>
+        <?php endforeach; ?>
+        <details class="activation"<?= !$watchCourses || $error ? ' open' : '' ?>>
+            <summary>فعال‌سازی کلید</summary>
+            <form method="post" action="?page=watch" class="stack">
+                <?php form('activate'); ?>
+                <label>کلید لایسنس<input name="key" dir="ltr" required maxlength="128" spellcheck="false" autocomplete="off"></label>
+                <button>فعال‌سازی</button>
+            </form>
+        </details>
+    </aside>
+    <?php
+}
+
+if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error);
+    return;
+}
+
 $titles = [
     'home' => 'انتشار و تماشای دوره', 'login' => 'ورود ناشر', 'signup' => 'ثبت‌نام ناشر',
     'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
@@ -69,17 +116,19 @@ $titles = [
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#14100e">
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | XPlayer</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/svg+xml" href="assets/xplayer-icon.svg">
+    <link rel="stylesheet" href="style.css?v=<?= (int) filemtime(__DIR__ . '/style.css') ?>">
     <?php if (!empty($playing) && $playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
         <script defer src="assets/hls.min.js"></script>
     <?php endif; ?>
-    <script defer src="ui.js"></script>
+    <script defer src="ui.js?v=<?= (int) filemtime(__DIR__ . '/ui.js') ?>"></script>
 </head>
 <body>
 <header class="top">
     <div class="shell nav">
-        <a class="brand" href="?page=home"><span class="mark" aria-hidden="true">▶</span><b dir="ltr">XPlayer</b></a>
+        <a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><img class="brand-icon" src="assets/xplayer-icon.svg" alt="" width="42" height="42"><b dir="ltr">XPlayer</b></a>
         <nav aria-label="منوی اصلی">
             <?php if ($publisher): ?>
                 <a href="?page=courses"<?= $page === 'courses' ? ' aria-current="page"' : '' ?>>دوره‌ها</a>
@@ -277,44 +326,17 @@ $titles = [
         </form>
     <?php endif; ?>
 <?php elseif ($page === 'watch'): ?>
-    <div class="heading"><h1>پلیر وب</h1></div>
+    <div class="heading watch-heading">
+        <h1>پلیر وب</h1>
+        <div class="watch-sync">
+            <span class="sync-status" data-sync-status role="status"></span>
+            <button type="button" class="secondary sync-button" data-sync-catalog>
+                <span aria-hidden="true">↻</span> همگام‌سازی
+            </button>
+        </div>
+    </div>
     <div class="watch-grid">
-        <aside class="card watch-sidebar" aria-label="فهرست دوره‌ها">
-            <h2>دوره‌های من</h2>
-            <?php if (!$watchCourses): ?><p>پس از فعال‌سازی، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
-            <?php foreach ($watchCourses as $course): ?>
-                <details class="watch-course"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
-                    <summary><?= e($course['title']) ?></summary>
-                    <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره و ارتباط با ناشر</a>
-                    <?php foreach ($course['chapters'] as $chapter): ?>
-                        <details class="watch-chapter"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
-                            <summary><?= e($chapter['title']) ?></summary>
-                            <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
-                                <?php if (isset($allowed[$lessonId])): ?>
-                                    <a class="watch-item" href="<?= $lesson['kind'] === 'link' ? "?page=media&amp;id=$lessonId" : "?page=watch&amp;id=$lessonId#lesson" ?>"
-                                        <?= $lesson['kind'] === 'link' ? 'target="_blank" rel="noopener noreferrer"' : '' ?><?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
-                                        <span><?= e($lesson['title']) ?></span><small><?= $lesson['kind'] === 'link' ? '↗' : ($lesson['kind'] === 'text' ? 'متن' : 'پخش') ?></small>
-                                    </a>
-                                <?php else: ?>
-                                    <details class="watch-locked">
-                                        <summary><?= e($lesson['title']) ?> <small>قفل‌شده</small></summary>
-                                        <p><?= e($lesson['description']) ?></p>
-                                    </details>
-                                <?php endif; ?>
-                            <?php endforeach; ?>
-                        </details>
-                    <?php endforeach; ?>
-                </details>
-            <?php endforeach; ?>
-            <details class="activation"<?= !$watchCourses || $error ? ' open' : '' ?>>
-                <summary>فعال‌سازی کلید</summary>
-                <form method="post" action="?page=watch" class="stack">
-                    <?php form('activate'); ?>
-                    <label>کلید لایسنس<input name="key" dir="ltr" required maxlength="128" spellcheck="false" autocomplete="off"></label>
-                    <button>فعال‌سازی</button>
-                </form>
-            </details>
-        </aside>
+        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error); ?>
         <section id="lesson" class="card player">
             <?php if ($playing && $playing['kind'] !== 'link'): ?>
                 <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
@@ -334,7 +356,7 @@ $titles = [
                 <h2><?= e($activeCourse['title']) ?></h2><p><?= e($activeCourse['description']) ?></p>
             <?php else: ?>
                 <div class="player-placeholder">
-                    <span class="mark" aria-hidden="true">▶</span>
+                    <img class="brand-icon" src="assets/xplayer-icon.svg" alt="" width="52" height="52">
                     <h2><?= $watchCourses ? 'جلسه‌ای انتخاب کنید' : 'دوره‌ات را فعال کن' ?></h2>
                     <p><?= $watchCourses ? 'فصل و جلسه را از فهرست دوره‌ها باز کنید.' : 'کلیدی را که از ناشر گرفته‌اید وارد کنید.' ?></p>
                 </div>

@@ -181,6 +181,47 @@ const hlsStateLabels = {
     ready: 'آمادهٔ پخش'
 };
 
+const syncCatalog = document.querySelector('[data-sync-catalog]');
+if (syncCatalog) {
+    syncCatalog.addEventListener('click', async () => {
+        const status = document.querySelector('[data-sync-status]');
+        const current = document.querySelector('[data-watch-catalog]');
+        const url = new URL(window.location.href);
+        url.searchParams.set('page', 'watch');
+        url.searchParams.set('fragment', 'catalog');
+        syncCatalog.disabled = true;
+        status.textContent = 'در حال همگام‌سازی…';
+        try {
+            const response = await fetch(url, { cache: 'no-store' });
+            if (!response.ok) throw new Error();
+            const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const fresh = html.querySelector('[data-watch-catalog]');
+            if (!fresh) throw new Error();
+            if (current.dataset.canWatch === '1' && fresh.dataset.canWatch === '0') {
+                window.location.reload();
+                return;
+            }
+            for (const name of ['course', 'chapter', 'locked']) {
+                const states = new Map(Array.from(current.querySelectorAll(`details[data-${name}]`),
+                    details => [details.dataset[name], details.open]));
+                for (const details of fresh.querySelectorAll(`details[data-${name}]`)) {
+                    if (states.has(details.dataset[name])) details.open = states.get(details.dataset[name]);
+                }
+            }
+            fresh.querySelector('.activation').open = current.querySelector('.activation').open;
+            fresh.querySelector('input[name="key"]').value = current.querySelector('input[name="key"]').value;
+            const scroll = current.scrollTop;
+            current.replaceWith(fresh);
+            fresh.scrollTop = scroll;
+            status.textContent = 'فهرست به‌روز شد.';
+        } catch {
+            status.textContent = 'همگام‌سازی انجام نشد. دوباره تلاش کنید.';
+        } finally {
+            syncCatalog.disabled = false;
+        }
+    });
+}
+
 for (const label of document.querySelectorAll('[data-hls-status]')) {
     const lesson = label.closest('details');
     let timer;

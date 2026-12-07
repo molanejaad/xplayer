@@ -31,6 +31,8 @@ Copy-Item -LiteralPath $platform -Destination $buildPlatform -Force
 $source = Join-Path $PSScriptRoot 'src/ir/xplayer/android/PlayerActivity.java'
 $manifest = Join-Path $PSScriptRoot 'AndroidManifest.xml'
 $classesJar = Join-Path $work 'classes.jar'
+$resources = Join-Path $work 'resources.zip'
+$resourceDirectory = Join-Path $PSScriptRoot 'res'
 $unsigned = Join-Path $work 'unsigned.apk'
 $aligned = Join-Path $work 'aligned.apk'
 $keystore = Join-Path $work 'debug.keystore'
@@ -39,7 +41,8 @@ $apk = Join-Path $dist 'XPlayer-Android-test.apk'
 Invoke-Tool 'javac' @('--release', '8', '-encoding', 'UTF-8', '-classpath', $buildPlatform, '-d', $classes, $source)
 Invoke-Tool 'jar' @('cf', $classesJar, '-C', $classes, '.')
 Invoke-Tool (Join-Path $tools 'd8.bat') @('--lib', $buildPlatform, '--min-api', '26', '--output', $dex, $classesJar)
-Invoke-Tool (Join-Path $tools 'aapt2.exe') @('link', '-I', $buildPlatform, '--manifest', $manifest, '-o', $unsigned)
+Invoke-Tool (Join-Path $tools 'aapt2.exe') @('compile', '--dir', $resourceDirectory, '-o', $resources)
+Invoke-Tool (Join-Path $tools 'aapt2.exe') @('link', '-I', $buildPlatform, '--manifest', $manifest, '-o', $unsigned, $resources)
 Invoke-Tool 'jar' @('uf', $unsigned, '-C', $dex, 'classes.dex')
 Invoke-Tool (Join-Path $tools 'zipalign.exe') @('-f', '4', $unsigned, $aligned)
 if (-not (Test-Path -LiteralPath $keystore -PathType Leaf)) {
