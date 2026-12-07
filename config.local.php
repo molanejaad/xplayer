@@ -1,0 +1,31 @@
+<?php
+
+return [
+    'dsn' => 'mysql:host=127.0.0.1;dbname=xplayer;charset=utf8mb4',
+    'username' => 'root',
+    'password' => 'ho8521tel',
+
+    'storage' => __DIR__ . '/storage',
+    'secure_cookies' => true,
+    'publisher_signup' => true,
+    'key_secret' => null,
+    'player_origin' => 'https://app.xplayer.ir',
+
+    'media_ftps' => [
+        'host' => 'https://video.xplayer.ir',
+        'port' => 21,
+        'directory' => 'xplayer-private',
+        'username' => 'pz26144',
+        'password' => 'Ho8521tel@',
+        'ca_file' => null,
+    ],
+
+    'media_hls' => [
+        'origin' => 'https://video.xplayer.ir',
+        'api_key' => '147c164b01a5b0b03d3f655df5b1b6d750dc1d9043ccc7c11080c5917603b2ee',
+        'signing_key' => 'c6da702be40b095ae1edcb7cb1ee64e7d83ea3df74db76d383a5dff233ba777c',
+        'ca_file' => 'C:/php/certs/cacert.pem',
+        'upload_timeout' => 900,
+    ],
+
+];
