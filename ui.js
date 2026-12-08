@@ -164,13 +164,14 @@ for (const form of document.querySelectorAll('.lesson-form')) {
 for (const button of document.querySelectorAll('[data-copy]')) {
     button.addEventListener('click', async () => {
         const key = document.getElementById(button.dataset.copy);
-        const status = document.getElementById('copy-status');
+        const status = document.getElementById(button.dataset.copyStatus || 'copy-status');
+        const name = button.dataset.copyStatus ? 'شناسه' : 'کلید';
         key.select();
         try {
             await navigator.clipboard.writeText(key.value);
-            status.textContent = 'کلید کپی شد.';
+            status.textContent = name + ' کپی شد.';
         } catch {
-            status.textContent = 'کلید انتخاب شد. برای کپی Ctrl+C بزنید.';
+            status.textContent = name + ' انتخاب شد. برای کپی Ctrl+C بزنید.';
         }
     });
 }
@@ -226,7 +227,7 @@ for (const label of document.querySelectorAll('[data-hls-status]')) {
     const lesson = label.closest('details');
     let timer;
     let controller;
-    lesson.addEventListener('toggle', async () => {
+    const refresh = async () => {
         clearTimeout(timer);
         controller?.abort();
         if (!lesson.open) return;
@@ -245,7 +246,9 @@ for (const label of document.querySelectorAll('[data-hls-status]')) {
         };
         label.textContent = 'در حال بررسی وضعیت ویدئو…';
         await update();
-    });
+    };
+    lesson.addEventListener('toggle', refresh);
+    if (lesson.open) refresh();
 }
 
 for (const video of document.querySelectorAll('[data-hls-lesson]')) {
@@ -324,11 +327,25 @@ for (const video of document.querySelectorAll('[data-hls-lesson]')) {
 }
 
 for (const group of document.querySelectorAll('.grant')) {
-    const course = group.querySelector('input[name^="courses["]');
+    const course = group.querySelector('[data-grant-enabled]');
+    const mode = group.querySelector('[data-grant-mode]');
+    const selection = group.querySelector('[data-grant-selection]');
+    const updateMode = () => {
+        mode.disabled = !course.checked;
+        selection.hidden = mode.disabled || mode.value === 'full';
+        for (const input of selection.querySelectorAll('input, select')) input.disabled = selection.hidden;
+    };
+    updateMode();
     group.addEventListener('change', (event) => {
-        if (event.target !== course && event.target.checked) {
-            course.checked = true;
+        const changed = event.target;
+        if (changed === course || changed === mode) {
+            updateMode();
+            return;
         }
+        if (!changed.checked) return;
+        const other = changed.matches('[data-grant-allow]') ? '[data-grant-exclude]' :
+            (changed.matches('[data-grant-exclude]') ? '[data-grant-allow]' : null);
+        if (other) changed.closest('.grant-lesson').querySelector(other).checked = false;
     });
 }
 for (const button of document.querySelectorAll('[data-otp-resend]')) {

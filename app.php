@@ -14,6 +14,15 @@ function query(string $sql, array $params = []): PDOStatement
     return $statement;
 }
 
+function openDatabase(array $config): PDO
+{
+    return new PDO($config['dsn'], $config['username'], $config['password'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+}
+
 function row(string $sql, array $params = []): ?array
 {
     return query($sql, $params)->fetch() ?: null;
@@ -313,82 +322,6 @@ function activate(string $key): void
             query('INSERT INTO activations (license_id,browser_hash) VALUES (?,?)', [$id, $browser]);
         }
     });
-}
-
-function saveLicense(int $publisher, int $id, array $courses): void
-{
-    $label = field('label');
-    $contact = field('viewer_contact', 254, false);
-    $limit = filter_var($_POST['device_limit'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 9]]);
-    if ($limit === false) {
-        throw new DomainException('سقف فعال‌سازی باید بین ۱ تا ۹ باشد.');
-    }
-    $flags = static fn(string $name): array => is_array($_POST[$name] ?? null) ? $_POST[$name] : [];
-    $selected = $flags('courses');
-    $fullCourses = $flags('full');
-    $chapters = $flags('chapters');
-    $lessons = $flags('lessons');
-    if (!array_filter($courses, static fn(array $course): bool => isset($selected[$course['id']]))) {
-        throw new DomainException('حداقل یک دوره انتخاب کنید.');
-    }
-    $enabled = isset($_POST['enabled']) ? 1 : 0;
-    $newKey = transaction(function () use ($publisher, $id, $courses, $label, $contact, $limit, $enabled, $selected, $fullCourses, $chapters, $lessons) {
-        $key = null;
-        if ($id) {
-            $license = row('SELECT id FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE', [$id, $publisher]);
-            if (!$license) {
-                throw new DomainException('لایسنس یافت نشد.');
-            }
-            $count = query('SELECT COUNT(*) FROM activations WHERE license_id=?', [$id])->fetchColumn();
-            if ($limit < $count) {
-                throw new DomainException('سقف جدید از تعداد فعال‌سازی‌های ثبت‌شده کمتر است.');
-            }
-            query('UPDATE licenses SET label=?, viewer_contact=?, device_limit=?, enabled=? WHERE id=?', [$label, $contact, $limit, $enabled, $id]);
-            query('DELETE FROM license_courses WHERE license_id=?', [$id]);
-            query('DELETE FROM license_chapters WHERE license_id=?', [$id]);
-            query('DELETE FROM license_lessons WHERE license_id=?', [$id]);
-        } else {
-            global $db;
-            $reference = bin2hex(random_bytes(12));
-            $key = licenseKey($reference, true);
-            query('INSERT INTO licenses (publisher_id,label,viewer_contact,key_hash,device_limit,enabled,public_id,copy_ready) VALUES (?,?,?,?,?,?,?,1)',
-                [$publisher, $label, $contact, hash('sha256', $key), $limit, $enabled, $reference]);
-            $id = (int) $db->lastInsertId();
-        }
-        foreach ($courses as $course) {
-            $courseId = $course['id'];
-            if (!isset($selected[$courseId])) {
-                continue;
-            }
-            query('INSERT INTO license_courses VALUES (?,?,?)', [$id, $courseId, (int) isset($fullCourses[$courseId])]);
-            foreach ($course['chapters'] as $chapter) {
-                if (isset($chapters[$chapter['id']])) {
-                    query('INSERT INTO license_chapters VALUES (?,?)', [$id, $chapter['id']]);
-                }
-                foreach ($chapter['lessons'] as $lesson) {
-                    if (isset($lessons[$lesson['id']])) {
-                        query('INSERT INTO license_lessons VALUES (?,?)', [$id, $lesson['id']]);
-                    }
-                }
-            }
-        }
-        return $key;
-    });
-    if ($newKey !== null) {
-        $_SESSION['new_key'] = $newKey;
-    }
-}
-
-function playback(int $id): ?array
-{
-    return row('SELECT l.*,h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id
-        JOIN license_courses lc ON lc.course_id=h.course_id
-        JOIN licenses n ON n.id=lc.license_id AND n.enabled=1
-        JOIN activations a ON a.license_id=n.id
-        LEFT JOIN license_chapters ch ON ch.license_id=n.id AND ch.chapter_id=h.id
-        LEFT JOIN license_lessons le ON le.license_id=n.id AND le.lesson_id=l.id
-        WHERE l.id=? AND a.browser_hash=? AND (lc.full_access=1 OR ch.chapter_id IS NOT NULL OR le.lesson_id IS NOT NULL)
-        LIMIT 1', [$id, browserHash()]);
 }
 
 function uploadVideo(array $config, ?string &$source): string

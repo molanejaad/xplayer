@@ -1,0 +1,170 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/app.php';
+require __DIR__ . '/licenses.php';
+
+function apiResponse(array $body, int $status = 200): never
+{
+    http_response_code($status);
+    echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+    exit;
+}
+
+function apiLicense(int $publisher, mixed $reference): array
+{
+    if (!is_string($reference) || !preg_match('/\A[a-f0-9]{24}\z/', $reference)) {
+        apiResponse(['error' => 'license_not_found'], 404);
+    }
+    return row('SELECT * FROM licenses WHERE publisher_id=? AND public_id=?', [$publisher, $reference])
+        ?? apiResponse(['error' => 'license_not_found'], 404);
+}
+
+function apiLicenseKey(array $license): ?string
+{
+    if (!$license['copy_ready']) {
+        return null;
+    }
+    $key = licenseKey($license['public_id']);
+    if (!hash_equals($license['key_hash'], hash('sha256', $key))) {
+        throw new RuntimeException('License key hash mismatch');
+    }
+    return $key;
+}
+
+function apiCourses(int $publisher): array
+{
+    $courses = query('SELECT id,title FROM courses WHERE publisher_id=? ORDER BY id', [$publisher])->fetchAll(PDO::FETCH_UNIQUE);
+    foreach ($courses as $id => &$course) {
+        $course['id'] = (int) $id;
+        $course['chapters'] = [];
+    }
+    unset($course);
+    $chapters = query('SELECT h.id,h.course_id,h.title FROM chapters h JOIN courses c ON c.id=h.course_id
+        WHERE c.publisher_id=? ORDER BY h.position,h.id', [$publisher])->fetchAll(PDO::FETCH_UNIQUE);
+    foreach ($chapters as $id => &$chapter) {
+        $chapter['id'] = (int) $id;
+        $chapter['lessons'] = [];
+    }
+    unset($chapter);
+    $lessons = query('SELECT l.id,l.chapter_id,l.title FROM lessons l JOIN chapters h ON h.id=l.chapter_id
+        JOIN courses c ON c.id=h.course_id WHERE c.publisher_id=? ORDER BY l.position,l.id', [$publisher]);
+    foreach ($lessons as $lesson) {
+        $chapterId = $lesson['chapter_id'];
+        if (isset($chapters[$chapterId])) {
+            $chapters[$chapterId]['lessons'][] = ['id' => (int) $lesson['id'], 'title' => $lesson['title']];
+        }
+    }
+    foreach ($chapters as $chapter) {
+        $courseId = $chapter['course_id'];
+        if (isset($courses[$courseId])) {
+            unset($chapter['course_id']);
+            $courses[$courseId]['chapters'][] = $chapter;
+        }
+    }
+    return array_values($courses);
+}
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+$authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? null;
+$token = $_SERVER['HTTP_X_XPLAYER_KEY'] ?? '';
+if ($authorization !== null) {
+    $token = preg_match('/\ABearer (xpa_[a-f0-9]{64})\z/i', $authorization, $matches) ? $matches[1] : '';
+}
+if (!preg_match('/\Axpa_[a-f0-9]{64}\z/', $token)) {
+    header('WWW-Authenticate: Bearer');
+    apiResponse(['error' => 'invalid_api_key'], 401);
+}
+
+try {
+    $local = __DIR__ . '/config.local.php';
+    $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
+    $db = openDatabase($config);
+    $hash = hash('sha256', $token);
+    $publisher = (int) query('SELECT publisher_id FROM publisher_api_keys WHERE token_hash=?', [$hash])->fetchColumn();
+    if (!$publisher) {
+        header('WWW-Authenticate: Bearer');
+        apiResponse(['error' => 'invalid_api_key'], 401);
+    }
+    $method = $_SERVER['REQUEST_METHOD'];
+    $resource = $_GET['resource'] ?? '';
+    $reference = $_GET['id'] ?? null;
+    if ($resource === 'courses' && $method === 'GET') {
+        apiResponse(['courses' => apiCourses($publisher)]);
+    }
+    if ($resource !== 'licenses' && $resource !== 'courses') {
+        apiResponse(['error' => 'resource_not_found'], 404);
+    }
+    if ($resource === 'licenses' && $method === 'GET') {
+        $license = apiLicense($publisher, $reference);
+        apiResponse([
+            'id' => $license['public_id'],
+            'key' => apiLicenseKey($license),
+            'label' => $license['label'],
+            'viewer_contact' => $license['viewer_contact'],
+            'device_limit' => (int) $license['device_limit'],
+            'enabled' => (bool) $license['enabled'],
+            'courses' => array_values(licensePolicy((int) $license['id'])),
+        ]);
+    }
+    if ($resource !== 'licenses' || !in_array($method, ['POST', 'PUT'], true)) {
+        header('Allow: ' . ($resource === 'courses' ? 'GET' : 'GET, POST, PUT'));
+        apiResponse(['error' => 'method_not_allowed'], 405);
+    }
+    if ($method === 'PUT' && $reference === null) {
+        apiResponse(['error' => 'license_id_required'], 400);
+    }
+    if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+        apiResponse(['error' => 'expected_json'], 415);
+    }
+    $body = file_get_contents('php://input', false, null, 0, 1048577);
+    if ($body === false || strlen($body) > 1048576) {
+        apiResponse(['error' => 'body_too_large'], 413);
+    }
+    $payload = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
+    if (!is_array($payload)) {
+        apiResponse(['error' => 'invalid_json'], 400);
+    }
+    $input = normalizeLicense($payload);
+    $id = $reference === null ? 0 : (int) apiLicense($publisher, $reference)['id'];
+    $order = $payload['order_id'] ?? null;
+    if ((!$id && (!is_string($order) || trim($order) === '' || strlen($order) > 128))
+        || ($id && $order !== null)) {
+        throw new DomainException('برای صدور لایسنس شمارهٔ سفارش ثابت وارد کنید. برای ویرایش آن را حذف کنید.');
+    }
+    $fingerprint = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+    $result = transaction(function () use ($publisher, $hash, $id, $order, $fingerprint, $input) {
+        if (!row('SELECT publisher_id FROM publisher_api_keys WHERE publisher_id=? AND token_hash=? FOR UPDATE', [$publisher, $hash])) {
+            return ['status' => 401, 'body' => ['error' => 'invalid_api_key']];
+        }
+        if (!$id) {
+            $previous = row('SELECT o.request_hash,n.public_id,n.key_hash,n.copy_ready FROM api_license_orders o
+                JOIN licenses n ON n.id=o.license_id WHERE o.publisher_id=? AND o.order_id=?', [$publisher, $order]);
+            if ($previous) {
+                if (!hash_equals($previous['request_hash'], $fingerprint)) {
+                    return ['status' => 409, 'body' => ['error' => 'order_already_used']];
+                }
+                return ['status' => 200, 'body' => [
+                    'id' => $previous['public_id'], 'key' => apiLicenseKey($previous), 'replayed' => true,
+                ]];
+            }
+        }
+        $issued = writeLicense($publisher, $id, $input);
+        if (!$id) {
+            query('INSERT INTO api_license_orders (publisher_id,order_id,request_hash,license_id) VALUES (?,?,?,?)',
+                [$publisher, $order, $fingerprint, $issued['id']]);
+        }
+        $key = $issued['key'] ?? apiLicenseKey(row('SELECT public_id,key_hash,copy_ready FROM licenses WHERE id=?', [$issued['id']]));
+        return ['status' => $id ? 200 : 201, 'body' => ['id' => $issued['public_id'], 'key' => $key, 'replayed' => false]];
+    });
+    apiResponse($result['body'], $result['status']);
+} catch (JsonException $exception) {
+    apiResponse(['error' => 'invalid_json'], 400);
+} catch (DomainException $exception) {
+    apiResponse(['error' => 'validation_error', 'message' => $exception->getMessage()], 422);
+} catch (Throwable $exception) {
+    error_log('XPlayer API: ' . get_class($exception) . ' (' . $exception->getCode() . ')');
+    apiResponse(['error' => 'service_error'], 500);
+}

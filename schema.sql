@@ -87,6 +87,7 @@ CREATE TABLE license_courses (
     license_id INT UNSIGNED NOT NULL,
     course_id INT UNSIGNED NOT NULL,
     full_access BOOLEAN NOT NULL,
+    locked_visibility ENUM('show','hide') NOT NULL DEFAULT 'show',
     PRIMARY KEY (license_id, course_id),
     FOREIGN KEY (license_id) REFERENCES licenses(id),
     FOREIGN KEY (course_id) REFERENCES courses(id)
@@ -114,4 +115,30 @@ CREATE TABLE activations (
     activated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (license_id, browser_hash),
     FOREIGN KEY (license_id) REFERENCES licenses(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE license_exclusions (
+    license_id INT UNSIGNED NOT NULL,
+    lesson_id INT UNSIGNED NOT NULL,
+    PRIMARY KEY (license_id, lesson_id),
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE,
+    FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE publisher_api_keys (
+    publisher_id INT UNSIGNED PRIMARY KEY,
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    prefix VARCHAR(16) CHARACTER SET ascii NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE api_license_orders (
+    publisher_id INT UNSIGNED NOT NULL,
+    order_id VARBINARY(128) NOT NULL,
+    request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    license_id INT UNSIGNED NOT NULL,
+    PRIMARY KEY (publisher_id, order_id),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE,
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

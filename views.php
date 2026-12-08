@@ -107,7 +107,7 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 
 $titles = [
     'home' => 'انتشار و تماشای دوره', 'login' => 'ورود ناشر', 'signup' => 'ثبت‌نام ناشر',
-    'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
+    'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی', 'publisher-api' => 'اتصال API',
     'watch' => 'پلیر وب', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
 $playerOnly = $playerHost && $page === 'watch';
@@ -135,6 +135,7 @@ $playerOnly = $playerHost && $page === 'watch';
                 <?php if ($publisher): ?>
                     <a href="?page=courses"<?= $page === 'courses' ? ' aria-current="page"' : '' ?>>دوره‌ها</a>
                     <a href="?page=licenses"<?= in_array($page, ['licenses', 'license'], true) ? ' aria-current="page"' : '' ?>>لایسنس‌ها</a>
+                    <a href="?page=publisher-api"<?= $page === 'publisher-api' ? ' aria-current="page"' : '' ?>>اتصال API</a>
                 <?php else: ?>
                     <a href="?page=login">پنل ناشر</a>
                 <?php endif; ?>
@@ -195,6 +196,16 @@ $playerOnly = $playerHost && $page === 'watch';
     </section>
 <?php elseif ($page === 'courses'): ?>
     <div class="heading"><h1>دوره‌ها</h1><a class="button secondary" href="?page=licenses">مدیریت لایسنس‌ها</a></div>
+    <?php if ($uploadResult): ?>
+        <section class="notice upload-result" id="upload-result" role="status">
+            <h2>آپلود موفق بود و جلسه ایجاد شد.</h2>
+            <?php if ($uploadResult['processing']): ?><p>ویدئو در سرور در حال آماده‌سازی برای پخش است.</p><?php endif; ?>
+            <div class="actions">
+                <a class="button secondary" href="?page=courses&amp;chapter=<?= (int) $uploadResult['chapter'] ?>#chapter-<?= (int) $uploadResult['chapter'] ?>">بازگشت به فصل</a>
+                <a class="button secondary" href="?page=courses&amp;chapter=<?= (int) $uploadResult['chapter'] ?>&amp;lesson=<?= (int) $uploadResult['lesson'] ?>#lesson-<?= (int) $uploadResult['lesson'] ?>">به‌روزرسانی وضعیت</a>
+            </div>
+        </section>
+    <?php endif; ?>
     <details class="card"<?= !$courses ? ' open' : '' ?>>
         <summary>ساخت دوره</summary>
         <form method="post" class="stack">
@@ -207,6 +218,12 @@ $playerOnly = $playerHost && $page === 'watch';
         <article class="card">
             <h2><?= e($course['title']) ?></h2>
             <p><?= e($course['description']) ?></p>
+            <div class="course-id">
+                <label for="course-id-<?= (int) $course['id'] ?>">شناسهٔ دوره</label>
+                <input id="course-id-<?= (int) $course['id'] ?>" dir="ltr" readonly value="<?= (int) $course['id'] ?>">
+                <button type="button" class="plain" data-copy="course-id-<?= (int) $course['id'] ?>" data-copy-status="course-copy-<?= (int) $course['id'] ?>">کپی شناسه</button>
+                <span id="course-copy-<?= (int) $course['id'] ?>" class="muted" role="status"></span>
+            </div>
             <details><summary>تنظیمات دوره</summary>
                 <form method="post" class="stack">
                     <?php form('course', ['id' => $course['id']]); titleInput($course['title']); descriptionInput($course['description']); ?>
@@ -216,7 +233,7 @@ $playerOnly = $playerHost && $page === 'watch';
                 <?php deleteForm('course', (int) $course['id'], 'حذف دوره', 'دوره به همراه همهٔ فصل‌ها، جلسه‌ها و دسترسی‌های مربوط حذف شود؟'); ?>
             </details>
             <?php foreach ($course['chapters'] as $chapter): ?>
-                <details class="chapter">
+                <details class="chapter" id="chapter-<?= (int) $chapter['id'] ?>"<?= (int) $chapter['id'] === $openChapter ? ' open' : '' ?>>
                     <summary><?= e($chapter['title']) ?> <small><?= count($chapter['lessons']) ?> جلسه</small></summary>
                     <details><summary>ویرایش فصل</summary>
                         <form method="post" class="stack">
@@ -226,7 +243,7 @@ $playerOnly = $playerHost && $page === 'watch';
                         <?php deleteForm('chapter', (int) $chapter['id'], 'حذف فصل', 'این فصل و همهٔ جلسه‌های آن حذف شوند؟'); ?>
                     </details>
                     <?php foreach ($chapter['lessons'] as $lesson): ?>
-                        <details class="lesson"><summary><?= e($lesson['title']) ?></summary>
+                        <details class="lesson" id="lesson-<?= (int) $lesson['id'] ?>"<?= (int) $lesson['id'] === $openLesson ? ' open' : '' ?>><summary><?= e($lesson['title']) ?></summary>
                             <?php if ($lesson['is_hls']): ?>
                                 <p role="status" data-hls-status="<?= (int) $lesson['id'] ?>"></p>
                             <?php endif; ?>
@@ -265,6 +282,34 @@ $playerOnly = $playerHost && $page === 'watch';
             </details>
         </article>
     <?php endforeach; ?>
+<?php elseif ($page === 'publisher-api'): ?>
+    <div class="heading"><h1>اتصال API</h1></div>
+    <?php if ($newApiKey): ?>
+        <section class="notice stack">
+            <label>کلید جدید API<input id="publisher-api-token" dir="ltr" readonly value="<?= e($newApiKey) ?>"></label>
+            <p>کلید کامل فقط همین‌جا نمایش داده می‌شود. آن را در تنظیمات سرور فروشگاه ذخیره کنید.</p>
+            <button type="button" class="secondary" data-copy="publisher-api-token">کپی کلید API</button>
+            <span id="copy-status" role="status"></span>
+        </section>
+    <?php endif; ?>
+    <section class="card stack">
+        <h2><?= $apiKey ? 'کلید API فعال است' : 'کلید API فعال ندارید' ?></h2>
+        <?php if ($apiKey): ?><p>ابتدای کلید <bdi><?= e($apiKey['prefix']) ?>…</bdi></p><?php endif; ?>
+        <p>فروشگاه می‌تواند شناسهٔ دوره‌ها، فصل‌ها و قسمت‌ها را بخواند و برای هر سفارش لایسنس صادر کند.</p>
+        <div class="actions">
+            <form method="post"<?= $apiKey ? ' data-confirm="کلید فعلی باطل شود و کلید تازه صادر شود؟"' : '' ?>>
+                <?php form('rotate_api_key'); ?>
+                <button><?= $apiKey ? 'جایگزینی کلید' : 'ساخت کلید API' ?></button>
+            </form>
+            <?php if ($apiKey): ?>
+                <form method="post" data-confirm="کلید API فعلی باطل شود؟">
+                    <?php form('revoke_api_key'); ?><button class="danger">ابطال کلید</button>
+                </form>
+            <?php endif; ?>
+        </div>
+        <p>مسیر فهرست محتوا <bdi><code>/api.php?resource=courses</code></bdi></p>
+        <p>مسیر صدور لایسنس <bdi><code>/api.php?resource=licenses</code></bdi></p>
+    </section>
 <?php elseif ($page === 'licenses'): ?>
     <div class="heading"><h1>لایسنس‌ها</h1><a href="?page=license" class="button">ساخت لایسنس</a></div>
     <?php if ($newKey): ?>
@@ -282,6 +327,7 @@ $playerOnly = $playerHost && $page === 'watch';
             <div><h2><?= e($item['label']) ?></h2>
                 <?php if ($item['viewer_contact']): ?><p><?= e($item['viewer_contact']) ?></p><?php endif; ?>
                 <div class="license-meta"><span class="badge<?= $item['enabled'] ? ' live' : '' ?>"><?= $item['enabled'] ? 'فعال' : 'غیرفعال' ?></span>
+                    <?php if ($item['course_count'] > 1): ?><span class="badge">Full Package · <?= (int) $item['course_count'] ?> دوره</span><?php endif; ?>
                     <span><?= (int) $item['used'] ?> از <?= (int) $item['device_limit'] ?> فعال‌سازی</span>
                     <span>شناسه <code dir="ltr"><?= e($item['public_id']) ?></code></span>
                 </div>
@@ -307,21 +353,43 @@ $playerOnly = $playerHost && $page === 'watch';
             <label>مشخصات یا راه تماس بیننده<input name="viewer_contact" maxlength="254" value="<?= e($license['viewer_contact'] ?? '') ?>"></label>
             <label>سقف فعال‌سازی<input type="number" name="device_limit" min="1" max="9" value="<?= (int) ($license['device_limit'] ?? 1) ?>" required></label>
             <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>> لایسنس فعال است</label>
-            <p class="muted">دوره را به لایسنس اضافه کنید و دسترسی پخش را برای کل دوره، فصل یا جلسه‌های دلخواه انتخاب کنید.</p>
-            <?php foreach ($courses as $course): $courseId = (int) $course['id']; ?>
-                <fieldset class="grant">
-                    <legend><?= e($course['title']) ?></legend>
-                    <label class="check"><input type="checkbox" name="courses[<?= $courseId ?>]"<?= checked(isset($courseGrants[$courseId])) ?>> افزودن دوره به پلیر</label>
-                    <label class="check"><input type="checkbox" name="full[<?= $courseId ?>]"<?= checked((bool) ($courseGrants[$courseId] ?? false)) ?>> همهٔ فصل‌ها و جلسه‌های این دوره</label>
-                    <?php foreach ($course['chapters'] as $chapter): ?>
-                        <details class="chapter" open>
-                            <summary><?= e($chapter['title']) ?></summary>
-                            <label class="check"><input type="checkbox" name="chapters[<?= (int) $chapter['id'] ?>]"<?= checked(in_array($chapter['id'], $chapterGrants)) ?>> همهٔ جلسه‌های این فصل</label>
-                            <?php foreach ($chapter['lessons'] as $lesson): ?>
-                                <label class="check inset"><input type="checkbox" name="lessons[<?= (int) $lesson['id'] ?>]"<?= checked(in_array($lesson['id'], $lessonGrants)) ?>> <?= e($lesson['title']) ?></label>
-                            <?php endforeach; ?>
-                        </details>
-                    <?php endforeach; ?>
+            <p class="muted">برای Full Package، چند دوره را به همین لایسنس اضافه کنید و دسترسی هرکدام را جدا تنظیم کنید.</p>
+            <?php foreach ($courses as $course):
+                $courseId = (int) $course['id'];
+                $policy = $courseGrants[$courseId] ?? null;
+                $mode = $policy['mode'] ?? 'full';
+                $name = 'courses[' . $courseId . ']';
+            ?>
+                <fieldset class="grant stack">
+                    <legend><?= e($course['title']) ?> <small>شناسه <?= $courseId ?></small></legend>
+                    <label class="check"><input type="checkbox" name="<?= $name ?>[enabled]" data-grant-enabled<?= checked($policy !== null) ?>> افزودن این دوره به لایسنس</label>
+                    <label>دسترسی به دوره
+                        <select name="<?= $name ?>[mode]" data-grant-mode>
+                            <option value="full"<?= $mode === 'full' ? ' selected' : '' ?>>کامل</option>
+                            <option value="selected"<?= $mode === 'selected' ? ' selected' : '' ?>>انتخابی</option>
+                        </select>
+                    </label>
+                    <div class="stack" data-grant-selection<?= $mode === 'full' ? ' hidden' : '' ?>>
+                        <label>قسمت‌های بدون دسترسی
+                            <select name="<?= $name ?>[locked_visibility]">
+                                <option value="show">نمایش عنوان و توضیح به‌صورت قفل‌شده</option>
+                                <option value="hide"<?= ($policy['locked_visibility'] ?? '') === 'hide' ? ' selected' : '' ?>>پنهان از پلیر بیننده</option>
+                            </select>
+                        </label>
+                        <?php foreach ($course['chapters'] as $chapter): $chapterId = (int) $chapter['id']; ?>
+                            <details class="chapter">
+                                <summary><?= e($chapter['title']) ?></summary>
+                                <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]"<?= checked(in_array($chapterId, $policy['chapters'] ?? [], true)) ?>> همهٔ قسمت‌های فعلی و آیندهٔ فصل</label>
+                                <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
+                                    <div class="grant-lesson">
+                                        <span><?= e($lesson['title']) ?></span>
+                                        <label class="check"><input type="checkbox" name="<?= $name ?>[lessons][<?= $lessonId ?>]" data-grant-allow<?= checked(in_array($lessonId, $policy['lessons'] ?? [], true)) ?>> اجازهٔ پخش</label>
+                                        <label class="check"><input type="checkbox" name="<?= $name ?>[excluded_lessons][<?= $lessonId ?>]" data-grant-exclude<?= checked(in_array($lessonId, $policy['excluded_lessons'] ?? [], true)) ?>> استثنا از دسترسی فصل</label>
+                                    </div>
+                                <?php endforeach; ?>
+                            </details>
+                        <?php endforeach; ?>
+                    </div>
                 </fieldset>
             <?php endforeach; ?>
             <input type="hidden" name="complete" value="1">

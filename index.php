@@ -5,6 +5,7 @@ require __DIR__ . '/otp.php';
 require __DIR__ . '/media-ftps.php';
 require __DIR__ . '/media-hls.php';
 require __DIR__ . '/access.php';
+require __DIR__ . '/licenses.php';
 
 $local = __DIR__ . '/config.local.php';
 $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
@@ -32,11 +33,7 @@ $db = null;
 try {
     if ($page !== 'home' || $_SERVER['REQUEST_METHOD'] === 'POST' ||
         isset($_SESSION['publisher']) || isset($_COOKIE['xp_publisher'])) {
-        $db = new PDO($config['dsn'], $config['username'], $config['password'], [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]);
+        $db = openDatabase($config);
         $publisher = currentPublisher($config);
     }
     if ($page === 'watch') {
@@ -123,6 +120,18 @@ try {
             forgetPublisher($config);
             go($playerHost ? 'watch' : 'home');
         }
+        if ($page === 'publisher-api' && in_array($action, ['rotate_api_key', 'revoke_api_key'], true)) {
+            $token = $action === 'rotate_api_key' ? 'xpa_' . bin2hex(random_bytes(32)) : null;
+            if ($token === null) {
+                query('DELETE FROM publisher_api_keys WHERE publisher_id=?', [$publisher]);
+            } else {
+                query('INSERT INTO publisher_api_keys (publisher_id,token_hash,prefix) VALUES (?,?,?)
+                    ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),prefix=VALUES(prefix),created_at=CURRENT_TIMESTAMP',
+                    [$publisher, hash('sha256', $token), substr($token, 0, 12)]);
+            }
+            $_SESSION['new_api_key'] = $token;
+            go('publisher-api');
+        }
         if ($action === 'copy_license') {
             header('Content-Type: application/json; charset=utf-8');
             try {
@@ -181,7 +190,7 @@ try {
                 owned('chapter', $chapter, $publisher);
                 $kind = $_POST['kind'] ?? '';
                 $source = null;
-                $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source) {
+                $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source, $db): int {
                     $source = match ($kind) {
                         'upload' => uploadVideo($config, $source),
                         'video', 'link' => webUrl(field('source', 2000)),
@@ -195,9 +204,10 @@ try {
                         query('INSERT INTO lessons (chapter_id,title,description,position,kind,source) VALUES (?,?,?,?,?,?)',
                             [$chapter, $title, $description, $position, $kind, $source]);
                     }
+                    return (int) $db->lastInsertId();
                 };
                 try {
-                    $create();
+                    $lessonId = $create();
                 } catch (Throwable $exception) {
                     if ($kind === 'upload' && $source !== null) {
                         if ($asset = hlsAsset($source)) {
@@ -218,6 +228,14 @@ try {
                     }
                     throw $exception;
                 }
+                if ($kind === 'upload') {
+                    $_SESSION['upload_result'] = [
+                        'chapter' => $chapter, 'lesson' => $lessonId,
+                        'processing' => hlsAsset($source) !== null,
+                    ];
+                    header("Location: ?page=courses&chapter=$chapter&lesson=$lessonId#upload-result", true, 303);
+                    exit;
+                }
             }
             go('courses');
         }
@@ -225,7 +243,11 @@ try {
             if (($_POST['complete'] ?? '') !== '1') {
                 throw new DomainException('فرم کامل دریافت نشد. محدودیت max_input_vars را در PHP بررسی کنید.');
             }
-            saveLicense($publisher, $target, catalog($publisher));
+            $input = licenseForm();
+            $licenseResult = transaction(fn(): array => writeLicense($publisher, $target, $input));
+            if ($licenseResult['key'] !== null) {
+                $_SESSION['new_key'] = $licenseResult['key'];
+            }
             go('licenses');
         }
         throw new DomainException('درخواست ناشناخته است.');
@@ -293,7 +315,7 @@ try {
     $page = 'setup';
 }
 
-if (in_array($page, ['courses', 'licenses', 'license'], true) && !$publisher) {
+if (in_array($page, ['courses', 'licenses', 'license', 'publisher-api'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
@@ -303,39 +325,51 @@ try {
     if ($page === 'courses' || $page === 'license') {
         $courses = catalog($publisher);
     }
+    if ($page === 'courses') {
+        $uploadResult = $_SESSION['upload_result'] ?? null;
+        unset($_SESSION['upload_result']);
+        $openChapter = max(0, (int) ($_GET['chapter'] ?? 0));
+        $openLesson = max(0, (int) ($_GET['lesson'] ?? 0));
+    }
+    if ($page === 'publisher-api') {
+        $apiKey = row('SELECT prefix,created_at FROM publisher_api_keys WHERE publisher_id=?', [$publisher]);
+        $newApiKey = $_SESSION['new_api_key'] ?? null;
+        unset($_SESSION['new_api_key']);
+    }
     if ($page === 'license') {
         $license = $id ? owned('license', $id, $publisher) : null;
-        $courseGrants = $id ? query('SELECT course_id,full_access FROM license_courses WHERE license_id=?', [$id])->fetchAll(PDO::FETCH_KEY_PAIR) : [];
-        $chapterGrants = $id ? query('SELECT chapter_id FROM license_chapters WHERE license_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN) : [];
-        $lessonGrants = $id ? query('SELECT lesson_id FROM license_lessons WHERE license_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN) : [];
+        $courseGrants = $id ? licensePolicy($id) : [];
     }
     if ($page === 'licenses') {
-        $licenses = query('SELECT n.*, (SELECT COUNT(*) FROM activations a WHERE a.license_id=n.id) AS used
+        $licenses = query('SELECT n.*, (SELECT COUNT(*) FROM activations a WHERE a.license_id=n.id) AS used,
+            (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
             FROM licenses n WHERE publisher_id=? ORDER BY id DESC', [$publisher])->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
         unset($_SESSION['new_key']);
     }
     if ($page === 'watch') {
         $browser = browserHash();
-        $watchCourses = query('SELECT DISTINCT c.* FROM courses c JOIN license_courses lc ON lc.course_id=c.id
+        $watchCourses = query("SELECT c.*,g.show_locked FROM courses c JOIN (
+            SELECT lc.course_id, MAX(lc.locked_visibility='show') AS show_locked FROM license_courses lc
             JOIN licenses n ON n.id=lc.license_id AND n.enabled=1 JOIN activations a ON a.license_id=n.id
-            WHERE a.browser_hash=? ORDER BY c.id DESC', [$browser])->fetchAll();
-        $allowedIds = query('SELECT DISTINCT l.id FROM lessons l JOIN chapters h ON h.id=l.chapter_id
-            JOIN license_courses lc ON lc.course_id=h.course_id
-            JOIN licenses n ON n.id=lc.license_id AND n.enabled=1 JOIN activations a ON a.license_id=n.id
-            LEFT JOIN license_chapters ch ON ch.license_id=n.id AND ch.chapter_id=h.id
-            LEFT JOIN license_lessons le ON le.license_id=n.id AND le.lesson_id=l.id
-            WHERE a.browser_hash=? AND (lc.full_access=1 OR ch.chapter_id IS NOT NULL OR le.lesson_id IS NOT NULL)', [$browser])->fetchAll(PDO::FETCH_COLUMN);
-        $allowed = array_fill_keys($allowedIds, true);
+            WHERE a.browser_hash=? GROUP BY lc.course_id
+        ) g ON g.course_id=c.id ORDER BY c.id DESC", [$browser])->fetchAll();
+        $access = viewerLessonAccess($browser);
+        $allowed = array_filter($access, static fn(array $grant): bool => (bool) $grant['can_play']);
         $playing = $id ? playback($id) : null;
         $activeCourseId = (int) ($playing['course_id'] ?? $_GET['course'] ?? 0);
         $activeCourse = null;
         foreach ($watchCourses as &$course) {
             $course['chapters'] = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
             foreach ($course['chapters'] as &$chapter) {
-                $chapter['lessons'] = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$chapter['id']])->fetchAll();
+                $lessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$chapter['id']])->fetchAll();
+                $chapter['lessons'] = array_filter($lessons, static fn(array $lesson): bool =>
+                    isset($allowed[$lesson['id']]) || !empty($access[$lesson['id']]['show_locked']));
             }
             unset($chapter);
+            if (!$course['show_locked']) {
+                $course['chapters'] = array_filter($course['chapters'], static fn(array $chapter): bool => (bool) $chapter['lessons']);
+            }
             if ($activeCourseId === (int) $course['id']) {
                 $activeCourse = $course;
             }
