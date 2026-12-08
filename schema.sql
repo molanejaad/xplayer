@@ -125,6 +125,15 @@ CREATE TABLE license_exclusions (
     FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE license_lesson_visibility (
+    license_id INT UNSIGNED NOT NULL,
+    lesson_id INT UNSIGNED NOT NULL,
+    visibility ENUM('locked','hidden') NOT NULL,
+    PRIMARY KEY (license_id, lesson_id),
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE,
+    FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE publisher_api_keys (
     publisher_id INT UNSIGNED PRIMARY KEY,
     token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,

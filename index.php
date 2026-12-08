@@ -23,6 +23,10 @@ $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $publisher = 0;
 $playerHost = onPlayerHost($config);
 $page = (string) ($_GET['page'] ?? ($playerHost ? 'watch' : 'home'));
+if ($page === 'license-test' && !is_file(__DIR__ . '/licenceTest.php')) {
+    http_response_code(404);
+    exit;
+}
 if ($page === 'dashboard') {
     go('courses');
 }
@@ -315,7 +319,7 @@ try {
     $page = 'setup';
 }
 
-if (in_array($page, ['courses', 'licenses', 'license', 'publisher-api'], true) && !$publisher) {
+if (in_array($page, ['courses', 'licenses', 'license', 'publisher-api', 'license-test'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
@@ -335,6 +339,10 @@ try {
         $apiKey = row('SELECT prefix,created_at FROM publisher_api_keys WHERE publisher_id=?', [$publisher]);
         $newApiKey = $_SESSION['new_api_key'] ?? null;
         unset($_SESSION['new_api_key']);
+    }
+    if ($page === 'license-test') {
+        $testCourses = query('SELECT id,title FROM courses WHERE publisher_id=? ORDER BY title,id', [$publisher])->fetchAll();
+        $testOrder = 'api-test-' . bin2hex(random_bytes(12));
     }
     if ($page === 'license') {
         $license = $id ? owned('license', $id, $publisher) : null;
@@ -365,11 +373,10 @@ try {
                 $lessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$chapter['id']])->fetchAll();
                 $chapter['lessons'] = array_filter($lessons, static fn(array $lesson): bool =>
                     isset($allowed[$lesson['id']]) || !empty($access[$lesson['id']]['show_locked']));
+                $chapter['visible'] = $chapter['lessons'] || (!$lessons && $course['show_locked']);
             }
             unset($chapter);
-            if (!$course['show_locked']) {
-                $course['chapters'] = array_filter($course['chapters'], static fn(array $chapter): bool => (bool) $chapter['lessons']);
-            }
+            $course['chapters'] = array_filter($course['chapters'], static fn(array $chapter): bool => $chapter['visible']);
             if ($activeCourseId === (int) $course['id']) {
                 $activeCourse = $course;
             }

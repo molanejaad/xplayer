@@ -107,7 +107,8 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 
 $titles = [
     'home' => 'انتشار و تماشای دوره', 'login' => 'ورود ناشر', 'signup' => 'ثبت‌نام ناشر',
-    'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی', 'publisher-api' => 'اتصال API',
+    'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
+    'publisher-api' => 'اتصال API', 'license-test' => 'تست صدور لایسنس',
     'watch' => 'پلیر وب', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
 $playerOnly = $playerHost && $page === 'watch';
@@ -310,6 +311,34 @@ $playerOnly = $playerHost && $page === 'watch';
         <p>مسیر فهرست محتوا <bdi><code>/api.php?resource=courses</code></bdi></p>
         <p>مسیر صدور لایسنس <bdi><code>/api.php?resource=licenses</code></bdi></p>
     </section>
+<?php elseif ($page === 'license-test'): ?>
+    <div class="heading"><h1>تست صدور لایسنس با API</h1></div>
+    <?php if (!$testCourses): ?>
+        <p class="card">برای تست، اول در <a href="./?page=courses">پنل یک دوره بسازید</a>.</p>
+    <?php else: ?>
+        <section class="card narrow">
+            <p>این درخواست در صورت موفقیت یک لایسنس واقعی ثبت می‌کند. برای امتحان پاسخ تکراری، همان شمارهٔ سفارش را دوباره بفرستید.</p>
+            <form method="post" class="stack" data-license-test>
+                <label>کلید API<input dir="ltr" type="password" data-test-api-key autocomplete="off" spellcheck="false" required></label>
+                <label>دوره
+                    <select name="course_id" required>
+                        <?php foreach ($testCourses as $course): ?>
+                            <option value="<?= (int) $course['id'] ?>"><?= e($course['title']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label>شمارهٔ سفارش آزمایشی<input name="order_id" dir="ltr" maxlength="128" required value="<?= e($testOrder) ?>"></label>
+                <button>تست صدور لایسنس</button>
+                <p role="status" data-license-test-status></p>
+                <div class="stack" data-license-test-result hidden>
+                    <label>شناسهٔ لایسنس<input dir="ltr" data-test-license-id readonly></label>
+                    <label>کلید لایسنس<input dir="ltr" id="test-issued-license" data-test-license-key readonly></label>
+                    <button type="button" class="plain" data-copy="test-issued-license">کپی کلید لایسنس</button>
+                    <span id="copy-status" role="status"></span>
+                </div>
+            </form>
+        </section>
+    <?php endif; ?>
 <?php elseif ($page === 'licenses'): ?>
     <div class="heading"><h1>لایسنس‌ها</h1><a href="?page=license" class="button">ساخت لایسنس</a></div>
     <?php if ($newKey): ?>
@@ -370,22 +399,37 @@ $playerOnly = $playerHost && $page === 'watch';
                         </select>
                     </label>
                     <div class="stack" data-grant-selection<?= $mode === 'full' ? ' hidden' : '' ?>>
-                        <label>قسمت‌های بدون دسترسی
-                            <select name="<?= $name ?>[locked_visibility]">
-                                <option value="show">نمایش عنوان و توضیح به‌صورت قفل‌شده</option>
-                                <option value="hide"<?= ($policy['locked_visibility'] ?? '') === 'hide' ? ' selected' : '' ?>>پنهان از پلیر بیننده</option>
-                            </select>
-                        </label>
-                        <?php foreach ($course['chapters'] as $chapter): $chapterId = (int) $chapter['id']; ?>
-                            <details class="chapter">
+                        <?php
+                        $defaultVisibility = $policy['locked_visibility'] ?? 'show';
+                        $defaultState = $defaultVisibility === 'hide' ? 'hidden' : 'locked';
+                        ?>
+                        <input type="hidden" name="<?= $name ?>[locked_visibility]" value="<?= e($defaultVisibility) ?>">
+                        <?php foreach ($course['chapters'] as $chapter):
+                            $chapterId = (int) $chapter['id'];
+                            $inherited = in_array($chapterId, $policy['chapters'] ?? [], true);
+                            $hasLegacyExceptions = $inherited && array_intersect(
+                                array_column($chapter['lessons'], 'id'), $policy['excluded_lessons'] ?? []
+                            );
+                            $fullChapter = $inherited && !$hasLegacyExceptions;
+                        ?>
+                            <details class="chapter" data-grant-chapter>
                                 <summary><?= e($chapter['title']) ?></summary>
-                                <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]"<?= checked(in_array($chapterId, $policy['chapters'] ?? [], true)) ?>> همهٔ قسمت‌های فعلی و آیندهٔ فصل</label>
-                                <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
-                                    <div class="grant-lesson">
+                                <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]" data-grant-chapter-all<?= checked($fullChapter) ?>> همهٔ قسمت‌های فعلی و آیندهٔ فصل</label>
+                                <?php if ($hasLegacyExceptions): ?><p>این فصل قبلاً استثنا داشت. هنگام ذخیره، دسترسی قسمت‌های فعلی طبق انتخاب‌های زیر اعمال می‌شود.</p><?php endif; ?>
+                                <?php foreach ($chapter['lessons'] as $lesson):
+                                    $lessonId = (int) $lesson['id'];
+                                    $canPlay = !in_array($lessonId, $policy['excluded_lessons'] ?? [], true) &&
+                                        ($inherited || in_array($lessonId, $policy['lessons'] ?? [], true));
+                                    $state = $canPlay ? 'play' : ($policy['lesson_states'][$lessonId] ?? $defaultState);
+                                ?>
+                                    <label class="grant-lesson">
                                         <span><?= e($lesson['title']) ?></span>
-                                        <label class="check"><input type="checkbox" name="<?= $name ?>[lessons][<?= $lessonId ?>]" data-grant-allow<?= checked(in_array($lessonId, $policy['lessons'] ?? [], true)) ?>> اجازهٔ پخش</label>
-                                        <label class="check"><input type="checkbox" name="<?= $name ?>[excluded_lessons][<?= $lessonId ?>]" data-grant-exclude<?= checked(in_array($lessonId, $policy['excluded_lessons'] ?? [], true)) ?>> استثنا از دسترسی فصل</label>
-                                    </div>
+                                        <select name="<?= $name ?>[lesson_states][<?= $lessonId ?>]" data-grant-lesson<?= $fullChapter ? ' disabled' : '' ?>>
+                                            <option value="play"<?= $state === 'play' ? ' selected' : '' ?>>اجازهٔ پخش</option>
+                                            <option value="locked"<?= $state === 'locked' ? ' selected' : '' ?>>قفل برای بیننده</option>
+                                            <option value="hidden"<?= $state === 'hidden' ? ' selected' : '' ?>>مخفی از بیننده</option>
+                                        </select>
+                                    </label>
                                 <?php endforeach; ?>
                             </details>
                         <?php endforeach; ?>
@@ -400,9 +444,9 @@ $playerOnly = $playerHost && $page === 'watch';
     <div class="heading watch-heading">
         <h1>پلیر وب</h1>
         <div class="watch-sync">
-            <span class="sync-status" data-sync-status role="status"></span>
+            <span class="visually-hidden" data-sync-status role="status"></span>
             <button type="button" class="secondary sync-button" data-sync-catalog>
-                <span aria-hidden="true">↻</span> همگام‌سازی
+                <span aria-hidden="true" data-sync-icon>↻</span> همگام‌سازی
             </button>
         </div>
     </div>

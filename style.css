@@ -198,11 +198,11 @@ input, select, textarea { border-width: 2px; }
 
 .watch-heading { gap: 12px; }
 .watch-sync { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.sync-button { gap: 7px; }
+.sync-button { gap: 7px; transition: opacity .16s ease; }
 .sync-button > span { font-size: 1.3rem; line-height: 1; }
-.sync-button:disabled { opacity: .7; cursor: progress; }
-.sync-status { color: var(--muted); font-size: .88rem; }
-.sync-status:empty { display: none; }
+.sync-button:disabled { opacity: .5; cursor: progress; }
+.sync-button.sync-failed { border-color: #d66b65; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 480px) {
     .watch-sync { flex-direction: row-reverse; justify-content: flex-end; }
 }
@@ -210,4 +210,6 @@ input, select, textarea { border-width: 2px; }
 .course-id input { width: 7rem; }
 .grant-lesson { border-top: 1px solid var(--line); padding-block-start: 6px; }
 .grant-lesson > span { flex-basis: 100%; }
+.grant-lesson select:disabled { opacity: .45; cursor: default; }
+.grant-lesson:has(select:disabled) > span { opacity: .55; }
 .upload-result .actions { margin-top: 12px; }

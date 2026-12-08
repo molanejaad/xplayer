@@ -186,11 +186,16 @@ const syncCatalog = document.querySelector('[data-sync-catalog]');
 if (syncCatalog) {
     syncCatalog.addEventListener('click', async () => {
         const status = document.querySelector('[data-sync-status]');
+        const icon = syncCatalog.querySelector('[data-sync-icon]');
         const current = document.querySelector('[data-watch-catalog]');
         const url = new URL(window.location.href);
         url.searchParams.set('page', 'watch');
         url.searchParams.set('fragment', 'catalog');
         syncCatalog.disabled = true;
+        syncCatalog.setAttribute('aria-busy', 'true');
+        syncCatalog.classList.remove('sync-failed');
+        syncCatalog.removeAttribute('title');
+        icon.textContent = '↻';
         status.textContent = 'در حال همگام‌سازی…';
         try {
             const response = await fetch(url, { cache: 'no-store' });
@@ -217,8 +222,12 @@ if (syncCatalog) {
             status.textContent = 'فهرست به‌روز شد.';
         } catch {
             status.textContent = 'همگام‌سازی انجام نشد. دوباره تلاش کنید.';
+            syncCatalog.title = status.textContent;
+            syncCatalog.classList.add('sync-failed');
+            icon.textContent = '!';
         } finally {
             syncCatalog.disabled = false;
+            syncCatalog.setAttribute('aria-busy', 'false');
         }
     });
 }
@@ -330,22 +339,66 @@ for (const group of document.querySelectorAll('.grant')) {
     const course = group.querySelector('[data-grant-enabled]');
     const mode = group.querySelector('[data-grant-mode]');
     const selection = group.querySelector('[data-grant-selection]');
-    const updateMode = () => {
+    const updateControls = () => {
         mode.disabled = !course.checked;
         selection.hidden = mode.disabled || mode.value === 'full';
         for (const input of selection.querySelectorAll('input, select')) input.disabled = selection.hidden;
+        for (const chapter of selection.querySelectorAll('[data-grant-chapter]')) {
+            const all = chapter.querySelector('[data-grant-chapter-all]');
+            for (const part of chapter.querySelectorAll('[data-grant-lesson]')) {
+                part.disabled = selection.hidden || all.checked;
+            }
+        }
     };
-    updateMode();
+    updateControls();
     group.addEventListener('change', (event) => {
         const changed = event.target;
-        if (changed === course || changed === mode) {
-            updateMode();
-            return;
+        if (changed === course || changed === mode || changed.matches('[data-grant-chapter-all]')) {
+            updateControls();
         }
-        if (!changed.checked) return;
-        const other = changed.matches('[data-grant-allow]') ? '[data-grant-exclude]' :
-            (changed.matches('[data-grant-exclude]') ? '[data-grant-allow]' : null);
-        if (other) changed.closest('.grant-lesson').querySelector(other).checked = false;
+    });
+}
+
+const licenseTest = document.querySelector('[data-license-test]');
+if (licenseTest) {
+    const button = licenseTest.querySelector('button');
+    const status = licenseTest.querySelector('[data-license-test-status]');
+    const result = licenseTest.querySelector('[data-license-test-result]');
+    const keyInput = licenseTest.querySelector('[data-test-api-key]');
+    licenseTest.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (button.disabled) return;
+        button.disabled = true;
+        result.hidden = true;
+        licenseTest.querySelector('[data-test-license-key]').value = '';
+        licenseTest.querySelector('#copy-status').textContent = '';
+        status.textContent = 'در حال بررسی و صدور…';
+        try {
+            const response = await fetch('api.php?resource=licenses', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-XPlayer-Key': keyInput.value.trim() },
+                body: JSON.stringify({
+                    order_id: licenseTest.elements.order_id.value.trim(),
+                    label: 'لایسنس آزمایشی API',
+                    courses: [{ id: Number(licenseTest.elements.course_id.value), mode: 'full' }]
+                })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const messages = { 401: 'کلید API معتبر یا فعال نیست.', 409: 'این شمارهٔ سفارش با تنظیمات دیگری ثبت شده است.' };
+                status.textContent = data.message || messages[response.status] || `صدور لایسنس ناموفق بود (HTTP ${response.status}).`;
+                return;
+            }
+            if (!data.id || !data.key) throw new Error();
+            licenseTest.querySelector('[data-test-license-id]').value = data.id;
+            licenseTest.querySelector('[data-test-license-key]').value = data.key;
+            result.hidden = false;
+            status.textContent = data.replayed ? 'کلید قبلی همان سفارش دریافت شد.' : 'لایسنس با موفقیت صادر شد.';
+        } catch {
+            status.textContent = 'ارتباط با API برقرار نشد یا پاسخ معتبر نبود.';
+        } finally {
+            button.disabled = false;
+        }
     });
 }
 for (const button of document.querySelectorAll('[data-otp-resend]')) {

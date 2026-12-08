@@ -53,10 +53,21 @@ function normalizeLicense(array $input): array
         $chapters = licenseIds($course['chapters'] ?? []);
         $lessons = licenseIds($course['lessons'] ?? []);
         $excluded = licenseIds($course['excluded_lessons'] ?? []);
-        if ($mode === 'full' && ($chapters || $lessons || $excluded)) {
+        $states = $course['lesson_states'] ?? [];
+        if (!is_array($states)) {
+            throw new DomainException('وضعیت قسمت‌ها معتبر نیست.');
+        }
+        licenseIds(array_keys($states));
+        foreach ($states as $state) {
+            if (!in_array($state, ['play', 'locked', 'hidden'], true)) {
+                throw new DomainException('وضعیت قسمت باید play، locked یا hidden باشد.');
+            }
+        }
+        ksort($states, SORT_NUMERIC);
+        if ($mode === 'full' && ($chapters || $lessons || $excluded || $states)) {
             throw new DomainException('برای استثناها یا قسمت‌های مشخص، حالت انتخابی را انتخاب کنید.');
         }
-        $grants[$id] = [
+        $grant = [
             'id' => $id,
             'mode' => $mode,
             'locked_visibility' => $mode === 'full' ? 'show' : $visibility,
@@ -64,6 +75,10 @@ function normalizeLicense(array $input): array
             'lessons' => array_values(array_diff($lessons, $excluded)),
             'excluded_lessons' => $excluded,
         ];
+        if ($states) {
+            $grant['lesson_states'] = $states;
+        }
+        $grants[$id] = $grant;
     }
     ksort($grants, SORT_NUMERIC);
     return [
@@ -88,8 +103,7 @@ function licenseForm(): array
         $courses[] = [
             'id' => $id, 'mode' => $mode, 'locked_visibility' => $course['locked_visibility'] ?? 'show',
             'chapters' => $selected && is_array($course['chapters'] ?? null) ? array_keys($course['chapters']) : [],
-            'lessons' => $selected && is_array($course['lessons'] ?? null) ? array_keys($course['lessons']) : [],
-            'excluded_lessons' => $selected && is_array($course['excluded_lessons'] ?? null) ? array_keys($course['excluded_lessons']) : [],
+            'lesson_states' => $selected ? ($course['lesson_states'] ?? []) : [],
         ];
     }
     $limit = filter_var($_POST['device_limit'] ?? null, FILTER_VALIDATE_INT);
@@ -103,7 +117,7 @@ function licenseForm(): array
 function writeLicense(int $publisher, int $id, array $input): array
 {
     global $db;
-    foreach ($input['courses'] as $grant) {
+    foreach ($input['courses'] as &$grant) {
         $course = $grant['id'];
         if (!row('SELECT id FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher])) {
             throw new DomainException('یکی از دوره‌های انتخاب‌شده در حساب شما وجود ندارد.');
@@ -114,14 +128,35 @@ function writeLicense(int $publisher, int $id, array $input): array
                 throw new DomainException('یکی از فصل‌های انتخاب‌شده به این دوره تعلق ندارد.');
             }
         }
-        if ($grant['lessons'] || $grant['excluded_lessons']) {
-            $lessonIds = query('SELECT l.id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE h.course_id=?',
-                [$course])->fetchAll(PDO::FETCH_COLUMN);
-            if (array_diff($grant['lessons'], $lessonIds) || array_diff($grant['excluded_lessons'], $lessonIds)) {
+        $states = $grant['lesson_states'] ?? [];
+        $requestedLessons = [...$grant['lessons'], ...$grant['excluded_lessons'], ...array_keys($states)];
+        if ($requestedLessons) {
+            $lessonChapters = query('SELECT l.id,h.id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE h.course_id=?',
+                [$course])->fetchAll(PDO::FETCH_KEY_PAIR);
+            if (array_diff($requestedLessons, array_keys($lessonChapters))) {
                 throw new DomainException('یکی از قسمت‌های انتخاب‌شده به این دوره تعلق ندارد.');
             }
+            $chapterGrants = array_fill_keys($grant['chapters'], true);
+            $allowed = array_fill_keys($grant['lessons'], true);
+            $excluded = array_fill_keys($grant['excluded_lessons'], true);
+            $default = $grant['locked_visibility'] === 'show' ? 'locked' : 'hidden';
+            $grant['lesson_states'] = [];
+            foreach ($states as $lesson => $state) {
+                if (isset($chapterGrants[$lessonChapters[$lesson]])) {
+                    continue;
+                }
+                unset($allowed[$lesson], $excluded[$lesson]);
+                if ($state === 'play') {
+                    $allowed[$lesson] = true;
+                } elseif ($state !== $default) {
+                    $grant['lesson_states'][$lesson] = $state;
+                }
+            }
+            $grant['lessons'] = array_keys($allowed);
+            $grant['excluded_lessons'] = array_keys($excluded);
         }
     }
+    unset($grant);
     $values = [$input['label'], $input['viewer_contact'], $input['device_limit'], (int) $input['enabled']];
     if ($id) {
         $license = row('SELECT id,public_id FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE', [$id, $publisher]);
@@ -132,7 +167,7 @@ function writeLicense(int $publisher, int $id, array $input): array
             throw new DomainException('سقف جدید از تعداد فعال‌سازی‌های ثبت‌شده کمتر است.');
         }
         query('UPDATE licenses SET label=?,viewer_contact=?,device_limit=?,enabled=? WHERE id=?', [...$values, $id]);
-        foreach (['license_courses', 'license_chapters', 'license_lessons', 'license_exclusions'] as $table) {
+        foreach (['license_courses', 'license_chapters', 'license_lessons', 'license_exclusions', 'license_lesson_visibility'] as $table) {
             query("DELETE FROM $table WHERE license_id=?", [$id]);
         }
         $reference = $license['public_id'];
@@ -156,6 +191,9 @@ function writeLicense(int $publisher, int $id, array $input): array
         foreach ($grant['excluded_lessons'] as $lesson) {
             query('INSERT INTO license_exclusions VALUES (?,?)', [$id, $lesson]);
         }
+        foreach ($grant['lesson_states'] ?? [] as $lesson => $state) {
+            query('INSERT INTO license_lesson_visibility VALUES (?,?,?)', [$id, $lesson, $state]);
+        }
     }
     return ['id' => $id, 'public_id' => $reference, 'key' => $key];
 }
@@ -170,7 +208,7 @@ function licensePolicy(int $id): array
             'id' => (int) $courseId,
             'mode' => $course['full_access'] ? 'full' : 'selected',
             'locked_visibility' => $course['locked_visibility'],
-            'chapters' => [], 'lessons' => [], 'excluded_lessons' => [],
+            'chapters' => [], 'lessons' => [], 'excluded_lessons' => [], 'lesson_states' => [],
         ];
     }
     $chapterRows = query('SELECT h.course_id,h.id FROM license_chapters g JOIN chapters h ON h.id=g.chapter_id
@@ -189,6 +227,12 @@ function licensePolicy(int $id): array
             }
         }
     }
+    foreach (query('SELECT h.course_id,l.id,v.visibility FROM license_lesson_visibility v
+        JOIN lessons l ON l.id=v.lesson_id JOIN chapters h ON h.id=l.chapter_id WHERE v.license_id=? ORDER BY l.id', [$id]) as $lesson) {
+        if (($policy[$lesson['course_id']]['mode'] ?? '') === 'selected') {
+            $policy[$lesson['course_id']]['lesson_states'][(int) $lesson['id']] = $lesson['visibility'];
+        }
+    }
     return $policy;
 }
 
@@ -198,7 +242,8 @@ const VIEWER_LESSON_GRANTS = ' FROM lessons l JOIN chapters h ON h.id=l.chapter_
     JOIN activations a ON a.license_id=n.id
     LEFT JOIN license_chapters ch ON ch.license_id=n.id AND ch.chapter_id=h.id
     LEFT JOIN license_lessons le ON le.license_id=n.id AND le.lesson_id=l.id
-    LEFT JOIN license_exclusions ex ON ex.license_id=n.id AND ex.lesson_id=l.id';
+    LEFT JOIN license_exclusions ex ON ex.license_id=n.id AND ex.lesson_id=l.id
+    LEFT JOIN license_lesson_visibility lv ON lv.license_id=n.id AND lv.lesson_id=l.id';
 
 const VIEWER_CAN_PLAY = '(lc.full_access=1 OR (ex.lesson_id IS NULL AND (ch.chapter_id IS NOT NULL OR le.lesson_id IS NOT NULL)))';
 
@@ -210,6 +255,7 @@ function playback(int $id): ?array
 
 function viewerLessonAccess(string $browser): array
 {
-    return query('SELECT l.id,MAX(' . VIEWER_CAN_PLAY . ') AS can_play,MAX(lc.locked_visibility=\'show\') AS show_locked' .
+    return query('SELECT l.id,MAX(' . VIEWER_CAN_PLAY . ") AS can_play,
+        MAX(COALESCE(lv.visibility='locked',lc.locked_visibility='show')) AS show_locked" .
         VIEWER_LESSON_GRANTS . ' WHERE a.browser_hash=? GROUP BY l.id', [$browser])->fetchAll(PDO::FETCH_UNIQUE);
 }

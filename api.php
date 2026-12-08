@@ -99,6 +99,13 @@ try {
     }
     if ($resource === 'licenses' && $method === 'GET') {
         $license = apiLicense($publisher, $reference);
+        $courses = array_values(licensePolicy((int) $license['id']));
+        foreach ($courses as &$grant) {
+            $grant['lesson_states'] = (object) array_replace(
+                array_fill_keys($grant['lessons'], 'play'), $grant['lesson_states']
+            );
+        }
+        unset($grant);
         apiResponse([
             'id' => $license['public_id'],
             'key' => apiLicenseKey($license),
@@ -106,7 +113,7 @@ try {
             'viewer_contact' => $license['viewer_contact'],
             'device_limit' => (int) $license['device_limit'],
             'enabled' => (bool) $license['enabled'],
-            'courses' => array_values(licensePolicy((int) $license['id'])),
+            'courses' => $courses,
         ]);
     }
     if ($resource !== 'licenses' || !in_array($method, ['POST', 'PUT'], true)) {
