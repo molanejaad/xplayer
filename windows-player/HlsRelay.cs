@@ -29,6 +29,10 @@ namespace XPlayer.Windows
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private long renewAt;
         private string cookie;
+        private string lastFailure;
+        private ApiError updateFailure;
+        public string LastFailure { get { return Volatile.Read(ref lastFailure); } }
+        public ApiError UpdateFailure { get { return Volatile.Read(ref updateFailure); } }
 
         private HlsRelay(PlayerService service, long lesson, Dictionary<string, object> grant)
         {
@@ -83,7 +87,7 @@ namespace XPlayer.Windows
                 {
                     IEnumerable<string> values;
                     if (response.StatusCode != HttpStatusCode.NoContent || !response.Headers.TryGetValues("Set-Cookie", out values))
-                        throw new ApiError((int) response.StatusCode, "مجوز پخش صادر نشد.");
+                        throw new ApiError((int) response.StatusCode, "مجوز پخش صادر نشد (HTTP " + (int) response.StatusCode + ").");
                     string value = values.Select(header => header.Split(';')[0]).FirstOrDefault(header =>
                         Regex.IsMatch(header, @"\A__Secure-XPlayerVideo=[0-9]+[.][a-f0-9]{64}\z"));
                     if (value == null) throw new IOException("پاسخ مجوز پخش معتبر نیست.");
@@ -144,8 +148,14 @@ namespace XPlayer.Windows
                         byte[] data;
                         try { data = await Load(file, manifest, cancellation).ConfigureAwait(false); }
                         catch (OperationCanceledException) { throw; }
-                        catch (IOException) { data = null; }
-                        catch (HttpRequestException) { data = null; }
+                        catch (ApiError error)
+                        {
+                            if (error.Status == 426) Volatile.Write(ref updateFailure, error);
+                            Volatile.Write(ref lastFailure, error.Message);
+                            data = null;
+                        }
+                        catch (IOException error) { Volatile.Write(ref lastFailure, error.Message); data = null; }
+                        catch (HttpRequestException) { Volatile.Write(ref lastFailure, "ارتباط با سرور ویدئو قطع شد."); data = null; }
                         catch (InvalidOperationException) { data = null; }
                         if (data == null)
                         {
@@ -176,7 +186,9 @@ namespace XPlayer.Windows
                     using (var response = await service.Video(request, cancellation).ConfigureAwait(false))
                     {
                         if ((int)response.StatusCode == 403 && attempt == 0) continue;
-                        if (response.StatusCode != HttpStatusCode.OK) break;
+                        if (response.StatusCode != HttpStatusCode.OK)
+                            throw new IOException("سرور ویدئو هنگام دریافت " + (manifest ? "فهرست پخش" : "قطعهٔ ویدئو") +
+                                " خطا داد (HTTP " + (int) response.StatusCode + ").");
                         byte[] bytes = await PlayerService.Read(response, manifest ? 512 * 1024 : 12 * 1024 * 1024, cancellation).ConfigureAwait(false);
                         if (manifest)
                         {

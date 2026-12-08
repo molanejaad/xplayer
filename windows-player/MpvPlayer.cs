@@ -13,6 +13,7 @@ namespace XPlayer.Windows
         private Command command;
         private ReadDouble number;
         private ReadFlag flag;
+        private WaitEvent waitEvent;
         private Destroy destroy;
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -28,6 +29,16 @@ namespace XPlayer.Windows
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadDouble(IntPtr handle, string name, int format, out double value);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadFlag(IntPtr handle, string name, int format, out int value);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Destroy(IntPtr handle);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr WaitEvent(IntPtr handle, double timeout);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PlayerEvent
+        {
+            public int Id;
+            public int Error;
+            public ulong Reply;
+            public IntPtr Data;
+        }
 
         public MpvPlayer(IntPtr surface, string cookie)
         {
@@ -45,6 +56,7 @@ namespace XPlayer.Windows
                 if (player == IntPtr.Zero) throw new IOException("آماده‌سازی موتور پخش ویندوز انجام نشد.");
                 number = Export<ReadDouble>("mpv_get_property");
                 flag = Export<ReadFlag>("mpv_get_property");
+                waitEvent = Export<WaitEvent>("mpv_wait_event");
                 Set("wid", unchecked((uint) surface.ToInt64()).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 Set("config", "no");
                 Set("load-scripts", "no");
@@ -113,6 +125,19 @@ namespace XPlayer.Windows
         {
             int value;
             return player != IntPtr.Zero && flag(player, property, 3, out value) >= 0 && value != 0;
+        }
+
+        public int PlaybackError()
+        {
+            // MPV_EVENT_NONE = 0, MPV_EVENT_END_FILE = 7, MPV_END_FILE_REASON_ERROR = 4.
+            while (player != IntPtr.Zero)
+            {
+                var next = (PlayerEvent) Marshal.PtrToStructure(waitEvent(player, 0), typeof(PlayerEvent));
+                if (next.Id == 0) break;
+                if (next.Id == 7 && next.Data != IntPtr.Zero && Marshal.ReadInt32(next.Data) == 4)
+                    return Marshal.ReadInt32(next.Data, sizeof(int));
+            }
+            return 0;
         }
 
         public void Dispose()

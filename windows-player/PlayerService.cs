@@ -14,7 +14,8 @@ namespace XPlayer.Windows
 {
     internal sealed class PlayerService
     {
-        public const string Agent = "XPlayerWindows/1";
+        public const int Version = 2;
+        public static readonly string Agent = "XPlayerWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
         public static readonly Uri Origin = new Uri("https://app.xplayer.ir/");
         private readonly HttpClient http = new HttpClient(new HttpClientHandler
         {
@@ -23,6 +24,14 @@ namespace XPlayer.Windows
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         }) { Timeout = TimeSpan.FromSeconds(18) };
         private readonly string device;
+
+        static PlayerService()
+        {
+            // The inbox compiler can otherwise select old .NET Framework networking defaults.
+            AppContext.SetSwitch("Switch.System.Net.DontEnableSchUseStrongCrypto", false);
+            AppContext.SetSwitch("Switch.System.Net.DontEnableSystemDefaultTlsVersions", false);
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.SystemDefault;
+        }
 
         public PlayerService()
         {

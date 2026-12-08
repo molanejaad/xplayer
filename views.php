@@ -180,6 +180,24 @@ $playerOnly = $playerHost && $page === 'watch';
             <div class="preview-bars"><i></i><i></i><i></i></div>
         </div>
     </section>
+    <section class="app-downloads" id="downloads" aria-labelledby="downloads-title">
+        <h2 id="downloads-title">دریافت XPlayer</h2>
+        <div class="app-downloads-list">
+            <?php foreach (['web' => 'وب', 'android' => 'اندروید', 'windows' => 'ویندوز'] as $platform => $label): ?>
+                <?php $download = $platform === 'web' ? 'https://app.xplayer.ir/' : appRelease($config, $platform)['download_url']; ?>
+                <div class="app-download-item" id="download-<?= e($platform) ?>">
+                    <?php if ($download): ?>
+                        <a class="app-download-option" href="<?= e($download) ?>">
+                    <?php else: ?>
+                        <div class="app-download-option">
+                    <?php endif; ?>
+                        <span class="app-download-icon"><img src="assets/platform-<?= e($platform) ?>.svg" alt="" width="34" height="34"></span>
+                        <strong><?= e($label) ?></strong>
+                    <?php if ($download): ?></a><?php else: ?></div><?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
 <?php elseif (in_array($page, ['login', 'signup'], true)): ?>
     <section class="card narrow">
         <h1><?= e($titles[$page]) ?></h1>

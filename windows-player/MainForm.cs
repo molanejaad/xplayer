@@ -5,6 +5,8 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,6 +50,7 @@ namespace XPlayer.Windows
         private bool settingSeek;
         private bool full;
         private bool shuttingDown;
+        private bool updateRequired;
 
         [STAThread]
         private static void Main()
@@ -237,12 +240,12 @@ namespace XPlayer.Windows
 
         private async Task RefreshCatalog()
         {
-            if (service == null || shuttingDown) return;
+            if (service == null || shuttingDown || updateRequired) return;
             catalogStatus.Text = "در حال دریافت دوره‌ها…";
             try
             {
                 var response = await service.Catalog(CancellationToken.None);
-                if (shuttingDown) return;
+                if (shuttingDown || updateRequired) return;
                 catalog.BeginUpdate();
                 try
                 {
@@ -270,13 +273,38 @@ namespace XPlayer.Windows
             }
             catch (Exception error)
             {
-                if (!shuttingDown) catalogStatus.Text = ErrorText(error);
+                if (!shuttingDown && !RequireUpdate(error)) catalogStatus.Text = ErrorText(error);
             }
+        }
+
+        private bool RequireUpdate(Exception error)
+        {
+            var failure = error as ApiError;
+            if (failure == null || failure.Status != 426) return false;
+            if (updateRequired) return true;
+            updateRequired = true;
+            StopPlayback();
+            layout.Visible = false;
+            var update = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
+                RightToLeft = RightToLeft.Yes, Padding = new Padding(30) };
+            const string address = "https://xplayer.ir/#download-windows";
+            var notice = new Label { AutoSize = true, Text = failure.Message, ForeColor = Orange };
+            var download = Button("به‌روزرسانی", true);
+            download.Click += (sender, args) =>
+            {
+                try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
+                catch (Exception) { notice.Text = address; }
+            };
+            update.Controls.Add(notice);
+            update.Controls.Add(download);
+            Controls.Add(update);
+            update.BringToFront();
+            return true;
         }
 
         private async Task ActivateLicense()
         {
-            if (service == null || !submit.Enabled || activation.Text.Trim().Length == 0) return;
+            if (service == null || updateRequired || !submit.Enabled || activation.Text.Trim().Length == 0) return;
             submit.Enabled = false;
             try
             {
@@ -285,8 +313,8 @@ namespace XPlayer.Windows
                 activation.Clear();
                 await RefreshCatalog();
             }
-            catch (Exception error) { if (!shuttingDown) catalogStatus.Text = ErrorText(error); }
-            finally { if (!shuttingDown) submit.Enabled = true; }
+            catch (Exception error) { if (!shuttingDown && !RequireUpdate(error)) catalogStatus.Text = ErrorText(error); }
+            finally { if (!shuttingDown && !updateRequired) submit.Enabled = true; }
         }
 
         private async Task OpenNode(TreeNode node)
@@ -306,6 +334,7 @@ namespace XPlayer.Windows
 
         private async Task OpenLesson(Dictionary<string, object> item)
         {
+            if (updateRequired) return;
             StopPlayback();
             lesson = item;
             heading.Text = PlayerService.Text(item, "title");
@@ -318,6 +347,7 @@ namespace XPlayer.Windows
             playback = current;
             var cancellation = current.Token;
             HlsRelay newRelay = null;
+            string stage = "دریافت اطلاعات جلسه";
             try
             {
                 long id = long.Parse(PlayerService.Text(item, "id"), CultureInfo.InvariantCulture);
@@ -346,6 +376,7 @@ namespace XPlayer.Windows
                     string state = PlayerService.Text(response, "state");
                     if (state != "ready") throw new IOException(state == "processing" ?
                         "ویدئو هنوز در حال آماده‌سازی است." : "آماده‌سازی ویدئو ناموفق بود.");
+                    stage = "اتصال به سرور ویدئو";
                     newRelay = await HlsRelay.Start(service, id, response, cancellation);
                     source = newRelay.Url;
                 }
@@ -368,19 +399,20 @@ namespace XPlayer.Windows
                 if (playback != current || shuttingDown || !CheckProtection()) return;
                 relay = newRelay;
                 newRelay = null;
+                stage = "راه‌اندازی موتور پخش";
                 LoadWatermark(response);
                 player = new MpvPlayer(playerSurface.Handle, cookie);
                 if (!player.Run("loadfile", source, "replace")) throw new IOException("موتور پخش نتوانست فایل را باز کند.");
                 startedAt = DateTime.UtcNow;
                 ShowMessage("در حال شروع پخش…", false);
             }
-            catch (OperationCanceledException) { }
             catch (Exception error)
             {
                 if (playback == current && !shuttingDown)
                 {
+                    if (RequireUpdate(error)) return;
                     StopPlayback();
-                    ShowMessage(ErrorText(error), true);
+                    ShowMessage(ErrorText(error, stage), true);
                 }
             }
             finally { if (newRelay != null) newRelay.Dispose(); }
@@ -416,15 +448,25 @@ namespace XPlayer.Windows
         private void MonitorPlayback()
         {
             if (player == null) return;
+            if (relay != null && relay.UpdateFailure != null && RequireUpdate(relay.UpdateFailure)) return;
             if (!CheckProtection()) return;
+            int engineError = player.PlaybackError();
+            if (engineError != 0)
+            {
+                string problem = relay == null ? null : relay.LastFailure;
+                StopPlayback();
+                ShowMessage(problem ?? ("موتور پخش نتوانست ویدئو را باز کند (mpv " + engineError + ")."), true);
+                return;
+            }
             double duration = player.Number("duration");
             double position = Math.Max(0, player.Number("time-pos"));
             if (!hasMedia && duration <= 0)
             {
                 if ((DateTime.UtcNow - startedAt).TotalSeconds > 30)
                 {
+                    string problem = relay == null ? null : relay.LastFailure;
                     StopPlayback();
-                    ShowMessage("ویدئو آمادهٔ پخش نشد. اتصال را بررسی کن و دوباره پخش را بزن.", true);
+                    ShowMessage(problem ?? "ویدئو در مهلت پخش آماده نشد. دوباره پخش را بزن.", true);
                 }
                 return;
             }
@@ -510,11 +552,25 @@ namespace XPlayer.Windows
             return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
         }
 
-        private static string ErrorText(Exception error)
+        private static string ErrorText(Exception error, string stage = "اتصال به سرور")
         {
             if (error is ApiError) return error.Message;
             if (error is IOException && Regex.IsMatch(error.Message, "[آ-ی]")) return error.Message;
-            return "اتصال یا پخش ناموفق بود. دوباره تلاش کن.";
+            if (error is OperationCanceledException) return "مهلت «" + stage + "» تمام شد. دوباره تلاش کن.";
+            for (Exception cause = error; cause != null; cause = cause.InnerException)
+            {
+                var socket = cause as SocketException;
+                if (socket != null) return "«" + stage + "» ناموفق بود (شبکه " + socket.SocketErrorCode + ").";
+                var web = cause as WebException;
+                if (web != null)
+                {
+                    if (web.Status == WebExceptionStatus.SecureChannelFailure || web.Status == WebExceptionStatus.TrustFailure)
+                        return "اتصال امن هنگام «" + stage + "» برقرار نشد (TLS: " + web.Status + ").";
+                    return "«" + stage + "» ناموفق بود (شبکه " + web.Status + ").";
+                }
+            }
+            if (error is HttpRequestException) return "ارتباط هنگام «" + stage + "» قطع شد.";
+            return "«" + stage + "» ناموفق بود (" + error.GetType().Name + ").";
         }
     }
 }

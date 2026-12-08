@@ -8,6 +8,7 @@ require __DIR__ . '/access.php';
 require __DIR__ . '/licenses.php';
 require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/license-workbook.php';
+require __DIR__ . '/app-releases.php';
 
 $local = __DIR__ . '/config.local.php';
 $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
@@ -25,6 +26,12 @@ $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $publisher = 0;
 $playerHost = onPlayerHost($config);
 $page = (string) ($_GET['page'] ?? ($playerHost ? 'watch' : 'home'));
+if (in_array($page, ['media', 'hls-session', 'hls-status'], true) &&
+    nativeUpdateRequired($config, viewerPlatform())) {
+    http_response_code(426);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit(APP_UPDATE_MESSAGE);
+}
 if ($page === 'license-test' && !is_file(__DIR__ . '/licenceTest.php')) {
     http_response_code(404);
     exit;

@@ -85,7 +85,10 @@ public final class PlayerActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         prefs = getSharedPreferences("native-xplayer", MODE_PRIVATE);
         cache = new VideoCache(getNoBackupFilesDir());
-        api = new NativeApi(device());
+        int version;
+        try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; }
+        catch (android.content.pm.PackageManager.NameNotFoundException error) { throw new IllegalStateException(error); }
+        api = new NativeApi(device(), version);
         loadCatalog();
     }
 
@@ -218,9 +221,25 @@ public final class PlayerActivity extends Activity {
                     showCourses(null);
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> { if (visible(request)) showCourses(message(error)); });
+                runOnUiThread(() -> { if (visible(request) && !requireUpdate(error)) showCourses(message(error)); });
             }
         });
+    }
+
+    private boolean requireUpdate(Exception error) {
+        if (!(error instanceof NativeApi.HttpFailure) || ((NativeApi.HttpFailure) error).status != 426) return false;
+        closePlayback();
+        courses = new JSONArray();
+        currentCourse = currentLesson = null;
+        screen("به‌روزرسانی لازم است", true, null);
+        add(body, text(error.getMessage(), 16, MUTED, false));
+        add(body, button("به‌روزرسانی", true, () -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://xplayer.ir/#download-android"))); }
+            catch (android.content.ActivityNotFoundException ignored) {
+                add(body, text("https://xplayer.ir/#download-android", 15, ACCENT, false));
+            }
+        }));
+        return true;
     }
 
     private void showCourses(String error) {
@@ -264,6 +283,7 @@ public final class PlayerActivity extends Activity {
                 } catch (Exception error) {
                     runOnUiThread(() -> {
                         if (!dialog.isShowing()) return;
+                        if (requireUpdate(error)) { dialog.dismiss(); return; }
                         key.setError(message(error));
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                     });
@@ -347,7 +367,7 @@ public final class PlayerActivity extends Activity {
             } catch (Exception error) {
                 if (opened != null) opened.close();
                 runOnUiThread(() -> {
-                    if (!visible(request)) return;
+                    if (!visible(request) || requireUpdate(error)) return;
                     body.removeAllViews();
                     add(body, text(message(error), 16, ACCENT, false));
                     add(body, button("تلاش دوباره", true, () -> openLesson(course, lesson)));
@@ -443,7 +463,7 @@ public final class PlayerActivity extends Activity {
                 if (url.startsWith("/?page=media&id=")) {
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Cookie", api.cookie());
-                    headers.put("User-Agent", NativeApi.AGENT);
+                    headers.put("User-Agent", api.agent());
                     player.setDataSource(this, Uri.parse(NativeApi.ORIGIN + url), headers);
                 } else if (url.startsWith("https://")) player.setDataSource(url);
                 else throw new IOException("لینک مستقیم باید از HTTPS استفاده کند.");
@@ -558,6 +578,7 @@ public final class PlayerActivity extends Activity {
             runOnUiThread(() -> {
                 if (!visible(request)) return;
                 renewing = false;
+                if (requireUpdate(result)) return;
                 if (result instanceof NativeApi.HttpFailure && ((NativeApi.HttpFailure) result).status == 403)
                     playbackFailed(message(result));
             });

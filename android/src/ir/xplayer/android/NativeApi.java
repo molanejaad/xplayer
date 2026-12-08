@@ -13,10 +13,14 @@ final class NativeApi {
     static final String ORIGIN = "https://app.xplayer.ir";
     static final String AGENT = "XPlayerAndroid/1";
     private final String device;
+    private final String agent;
 
-    NativeApi(String device) {
+    NativeApi(String device, int versionCode) {
         this.device = device;
+        this.agent = "XPlayerAndroid/" + versionCode;
     }
+
+    String agent() { return agent; }
 
     JSONObject catalog() throws Exception {
         return request("catalog", null);
@@ -38,6 +42,7 @@ final class NativeApi {
         HttpURLConnection conn = connect(new URL(ORIGIN + "/android-api.php?action=" + action));
         try {
             conn.setRequestProperty("X-XPlayer-Device", device);
+            conn.setRequestProperty("User-Agent", agent);
             conn.setRequestProperty("Accept", "application/json");
             if (payload != null) {
                 writeBody(conn, "application/json", payload.toString());

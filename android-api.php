@@ -4,6 +4,7 @@ require __DIR__ . '/app.php';
 require __DIR__ . '/licenses.php';
 require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/media-hls.php';
+require __DIR__ . '/app-releases.php';
 
 function androidResponse(array $data, int $status = 200): never
 {
@@ -25,6 +26,9 @@ $_COOKIE['xp_browser'] = $device;
 try {
     $local = __DIR__ . '/config.local.php';
     $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
+    if (nativeUpdateRequired($config, $nativePlatform)) {
+        androidResponse(['error' => APP_UPDATE_MESSAGE], 426);
+    }
     $db = openDatabase($config);
     $method = $_SERVER['REQUEST_METHOD'];
     $action = $_GET['action'] ?? 'catalog';
