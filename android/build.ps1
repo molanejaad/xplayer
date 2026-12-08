@@ -28,7 +28,7 @@ $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force -Path $work, $classes, $dex, $dist | Out-Null
 $buildPlatform = Join-Path $work 'android.jar'
 Copy-Item -LiteralPath $platform -Destination $buildPlatform -Force
-$source = Join-Path $PSScriptRoot 'src/ir/xplayer/android/PlayerActivity.java'
+$sources = @(Get-ChildItem (Join-Path $PSScriptRoot 'src/ir/xplayer/android') -Filter '*.java' -File | Select-Object -ExpandProperty FullName)
 $manifest = Join-Path $PSScriptRoot 'AndroidManifest.xml'
 $classesJar = Join-Path $work 'classes.jar'
 $resources = Join-Path $work 'resources.zip'
@@ -38,7 +38,7 @@ $aligned = Join-Path $work 'aligned.apk'
 $keystore = Join-Path $work 'debug.keystore'
 $apk = Join-Path $dist 'XPlayer-Android-test.apk'
 
-Invoke-Tool 'javac' @('--release', '8', '-encoding', 'UTF-8', '-classpath', $buildPlatform, '-d', $classes, $source)
+Invoke-Tool 'javac' (@('--release', '8', '-encoding', 'UTF-8', '-classpath', $buildPlatform, '-d', $classes) + $sources)
 Invoke-Tool 'jar' @('cf', $classesJar, '-C', $classes, '.')
 Invoke-Tool (Join-Path $tools 'd8.bat') @('--lib', $buildPlatform, '--min-api', '26', '--output', $dex, $classesJar)
 Invoke-Tool (Join-Path $tools 'aapt2.exe') @('compile', '--dir', $resourceDirectory, '-o', $resources)

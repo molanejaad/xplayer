@@ -452,33 +452,20 @@ try {
     }
     if ($page === 'watch') {
         $browser = browserHash();
-        $watchCourses = query("SELECT c.*,g.show_locked FROM courses c JOIN (
-            SELECT lc.course_id, MAX(lc.locked_visibility='show') AS show_locked FROM license_courses lc
-            JOIN licenses n ON n.id=lc.license_id AND n.enabled=1 JOIN activations a ON a.license_id=n.id
-            WHERE a.browser_hash=? AND " . platformAccessSql() . " GROUP BY lc.course_id
-        ) g ON g.course_id=c.id ORDER BY c.id DESC", [$browser])->fetchAll();
         $access = viewerLessonAccess($browser);
+        $watchCourses = viewerCourses($browser, $access);
         $allowed = array_filter($access, static fn(array $grant): bool => (bool) $grant['can_play']);
         $playing = $id ? playback($id) : null;
         $playingWatermark = $playing && in_array($playing['kind'], ['upload', 'video'], true)
             ? lessonWatermark($id) : null;
         $activeCourseId = (int) ($playing['course_id'] ?? $_GET['course'] ?? 0);
         $activeCourse = null;
-        foreach ($watchCourses as &$course) {
-            $course['chapters'] = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
-            foreach ($course['chapters'] as &$chapter) {
-                $lessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$chapter['id']])->fetchAll();
-                $chapter['lessons'] = array_filter($lessons, static fn(array $lesson): bool =>
-                    isset($allowed[$lesson['id']]) || !empty($access[$lesson['id']]['show_locked']));
-                $chapter['visible'] = $chapter['lessons'] || (!$lessons && $course['show_locked']);
-            }
-            unset($chapter);
-            $course['chapters'] = array_filter($course['chapters'], static fn(array $chapter): bool => $chapter['visible']);
+        foreach ($watchCourses as $course) {
             if ($activeCourseId === (int) $course['id']) {
                 $activeCourse = $course;
+                break;
             }
         }
-        unset($course);
     }
 } catch (DomainException $exception) {
     http_response_code(404);
