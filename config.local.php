@@ -25,7 +25,7 @@ return [
         'api_key' => '147c164b01a5b0b03d3f655df5b1b6d750dc1d9043ccc7c11080c5917603b2ee',
         'signing_key' => 'c6da702be40b095ae1edcb7cb1ee64e7d83ea3df74db76d383a5dff233ba777c',
         'ca_file' => 'C:/php/certs/cacert.pem',
-        'upload_timeout' => 900,
+        'upload_timeout' => 1800,
     ],
 
 ];
