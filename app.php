@@ -304,24 +304,30 @@ function browserHash(): string
 
 function viewerPlatform(): string
 {
-    return preg_match('~(?:^|\s)XPlayerAndroid/[0-9]+(?:\s|$)~', $_SERVER['HTTP_USER_AGENT'] ?? '')
-        ? 'android' : 'web';
+    $agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
+    if (preg_match('~(?:^|\s)XPlayerWindows/[0-9]+(?:\s|$)~', $agent)) return 'windows';
+    if (preg_match('~(?:^|\s)XPlayerAndroid/[0-9]+(?:\s|$)~', $agent)) return 'android';
+    return 'web';
 }
+
+const PLATFORM_LABELS = ['web' => 'وب', 'android' => 'اندروید', 'windows' => 'ویندوز'];
 
 function platformAccessSql(): string
 {
-    return viewerPlatform() === 'android' ? "(a.platform='android' AND n.android_device_limit>0)"
-        : "(a.platform IN ('web','legacy') AND n.web_device_limit>0)";
+    $platform = viewerPlatform();
+    return $platform === 'web' ? "(a.platform IN ('web','legacy') AND n.web_device_limit>0)"
+        : "(a.platform='$platform' AND n." . $platform . "_device_limit>0)";
 }
 
 const WEB_ACTIVATION_COUNT = "COUNT(DISTINCT CASE WHEN a.platform IN ('web','legacy') THEN a.browser_hash END)";
 const ANDROID_ACTIVATION_COUNT = "COUNT(DISTINCT CASE WHEN a.platform='android' THEN a.browser_hash END)";
+const WINDOWS_ACTIVATION_COUNT = "COUNT(DISTINCT CASE WHEN a.platform='windows' THEN a.browser_hash END)";
 
 function activationCount(int $licenseId, string $platform): int
 {
-    $scope = $platform === 'android' ? "platform='android'" : "platform IN ('web','legacy')";
-    $hashes = query("SELECT browser_hash FROM activations WHERE license_id=? AND $scope FOR UPDATE",
-        [$licenseId])->fetchAll(PDO::FETCH_COLUMN);
+    $scope = $platform === 'web' ? "platform IN ('web','legacy')" : 'platform=?';
+    $params = $platform === 'web' ? [$licenseId] : [$licenseId, $platform];
+    $hashes = query("SELECT browser_hash FROM activations WHERE license_id=? AND $scope FOR UPDATE", $params)->fetchAll(PDO::FETCH_COLUMN);
     return count(array_unique($hashes));
 }
 
@@ -350,7 +356,7 @@ function activate(string $key): void
         throw new DomainException('برای فعال‌سازی، کوکی مرورگر را فعال کنید و صفحه را دوباره باز کنید.');
     }
     $platform = viewerPlatform();
-    $name = $platform === 'android' ? 'اندروید' : 'وب';
+    $name = PLATFORM_LABELS[$platform];
     transaction(function () use ($key, $browser, $platform, $name) {
         $license = row('SELECT * FROM licenses WHERE key_hash=? AND enabled=1 FOR UPDATE', [hash('sha256', $key)]);
         if (!$license) {
@@ -361,7 +367,7 @@ function activate(string $key): void
         if ($limit === 0) {
             throw new DomainException("این لایسنس برای $name فعال نیست.");
         }
-        $platforms = $platform === 'android' ? "platform='android'" : "platform IN ('web','legacy')";
+        $platforms = $platform === 'web' ? "platform IN ('web','legacy')" : "platform='$platform'";
         if (row("SELECT 1 FROM activations WHERE license_id=? AND browser_hash=? AND $platforms", [$id, $browser])) {
             return;
         }

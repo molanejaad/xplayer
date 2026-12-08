@@ -5,9 +5,9 @@ const LICENSE_BATCH_LIMIT = 100;
 
 function batchDefaults(int $publisher): array
 {
-    $current = row('SELECT web_device_limit,android_device_limit,enabled,watermark_interval FROM publisher_license_defaults WHERE publisher_id=?',
+    $current = row('SELECT web_device_limit,android_device_limit,windows_device_limit,enabled,watermark_interval FROM publisher_license_defaults WHERE publisher_id=?',
         [$publisher]);
-    return $current ?? ['web_device_limit' => 1, 'android_device_limit' => 1, 'enabled' => 1, 'watermark_interval' => 15];
+    return $current ?? ['web_device_limit' => 1, 'android_device_limit' => 1, 'windows_device_limit' => 1, 'enabled' => 1, 'watermark_interval' => 15];
 }
 
 function batchInt(mixed $value, int $min, int $max): int
@@ -23,11 +23,13 @@ function saveBatchDefaults(int $publisher): void
 {
     $web = batchInt($_POST['web_device_limit'] ?? null, 0, 9);
     $android = batchInt($_POST['android_device_limit'] ?? null, 0, 9);
+    $windows = batchInt($_POST['windows_device_limit'] ?? null, 0, 9);
     $interval = batchInt($_POST['watermark_interval'] ?? null, 5, 120);
-    query('INSERT INTO publisher_license_defaults (publisher_id,device_limit,web_device_limit,android_device_limit,enabled,watermark_interval)
-        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE device_limit=VALUES(device_limit),web_device_limit=VALUES(web_device_limit),
-        android_device_limit=VALUES(android_device_limit),enabled=VALUES(enabled),watermark_interval=VALUES(watermark_interval)',
-        [$publisher, max(1, $web), $web, $android, (int) isset($_POST['enabled']), $interval]);
+    query('INSERT INTO publisher_license_defaults (publisher_id,device_limit,web_device_limit,android_device_limit,windows_device_limit,enabled,watermark_interval)
+        VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE device_limit=VALUES(device_limit),web_device_limit=VALUES(web_device_limit),
+        android_device_limit=VALUES(android_device_limit),windows_device_limit=VALUES(windows_device_limit),
+        enabled=VALUES(enabled),watermark_interval=VALUES(watermark_interval)',
+        [$publisher, max(1, $web), $web, $android, $windows, (int) isset($_POST['enabled']), $interval]);
 }
 
 function batchCourses(int $publisher): array
@@ -160,13 +162,13 @@ function editLicenseBatch(int $publisher, array $ids, array $limits, ?int $enabl
     }
     return transaction(function () use ($publisher, $ids, $limits, $enabled): int {
         foreach ($ids as $id) {
-            $current = row('SELECT web_device_limit,android_device_limit,enabled FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE',
+            $current = row('SELECT web_device_limit,android_device_limit,windows_device_limit,enabled FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE',
                 [$id, $publisher]);
             if (!$current) throw new DomainException('یکی از لایسنس‌های انتخابی در حساب شما وجود ندارد.');
             verifyPlatformLimits($id, $limits);
             $updated = $limits + platformLimits($current);
-            query('UPDATE licenses SET device_limit=?,web_device_limit=?,android_device_limit=?,enabled=? WHERE id=?',
-                [max(1, $updated['web']), $updated['web'], $updated['android'], $enabled ?? $current['enabled'], $id]);
+            query('UPDATE licenses SET device_limit=?,web_device_limit=?,android_device_limit=?,windows_device_limit=?,enabled=? WHERE id=?',
+                [max(1, $updated['web']), $updated['web'], $updated['android'], $updated['windows'], $enabled ?? $current['enabled'], $id]);
         }
         return count($ids);
     });

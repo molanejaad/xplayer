@@ -297,6 +297,7 @@ try {
                 $limits = [
                     'web' => batchInt($_POST['web_device_limit'] ?? null, 0, 9),
                     'android' => batchInt($_POST['android_device_limit'] ?? null, 0, 9),
+                    'windows' => batchInt($_POST['windows_device_limit'] ?? null, 0, 9),
                 ];
                 $_SESSION['batch_results'] = ['publisher' => $publisher, 'entries' => issueLicenseBatch($publisher, $preview, $limits)];
                 unset($_SESSION['batch_preview']);
@@ -306,7 +307,7 @@ try {
         if ($page === 'licenses' && $action === 'batch_edit') {
             $ids = $_POST['license_ids'] ?? [];
             $limits = [];
-            foreach (['web', 'android'] as $platform) {
+            foreach (array_keys(PLATFORM_LABELS) as $platform) {
                 $limit = field($platform . '_device_limit', 2, false);
                 if ($limit !== '') $limits[$platform] = batchInt($limit, 0, 9);
             }
@@ -444,6 +445,7 @@ try {
         }
         $licenses = query('SELECT n.*, (SELECT ' . WEB_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS web_used,
             (SELECT ' . ANDROID_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS android_used,
+            (SELECT ' . WINDOWS_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS windows_used,
             (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
             FROM licenses n WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;

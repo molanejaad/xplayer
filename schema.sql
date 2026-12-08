@@ -81,6 +81,7 @@ CREATE TABLE licenses (
     device_limit TINYINT UNSIGNED NOT NULL CHECK (device_limit BETWEEN 1 AND 9),
     web_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (web_device_limit BETWEEN 0 AND 9),
     android_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (android_device_limit BETWEEN 0 AND 9),
+    windows_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (windows_device_limit BETWEEN 0 AND 9),
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id)
 ) ENGINE=InnoDB;
@@ -115,7 +116,7 @@ CREATE TABLE activations (
     license_id INT UNSIGNED NOT NULL,
     browser_hash CHAR(64) CHARACTER SET ascii NOT NULL,
     activated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    platform ENUM('legacy','web','android') NOT NULL DEFAULT 'legacy',
+    platform ENUM('legacy','web','android','windows') NOT NULL DEFAULT 'legacy',
     PRIMARY KEY (license_id, browser_hash, platform),
     INDEX license_activation_platform (license_id,platform),
     INDEX browser_activation_platform (browser_hash,platform),
@@ -161,6 +162,7 @@ CREATE TABLE IF NOT EXISTS publisher_license_defaults (
     device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
     web_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
     android_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    windows_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     watermark_interval SMALLINT UNSIGNED NOT NULL DEFAULT 15,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE

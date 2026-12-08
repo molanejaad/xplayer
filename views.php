@@ -391,6 +391,7 @@ $playerOnly = $playerHost && $page === 'watch';
                 <label>وضعیت<select name="batch_enabled"><option value="">بدون تغییر</option><option value="1">فعال</option><option value="0">غیرفعال</option></select></label>
                 <label>سقف وب<input name="web_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
                 <label>سقف اندروید<input name="android_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
+                <label>سقف ویندوز<input name="windows_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
                 <label class="check"><input type="checkbox" data-batch-select-all> انتخاب نتیجه‌های فیلتر</label>
                 <button>ذخیرهٔ تغییرات</button>
                 <span data-batch-edit-status role="status"></span>
@@ -405,6 +406,7 @@ $playerOnly = $playerHost && $page === 'watch';
                     <?php if ($item['course_count'] > 1): ?><span class="badge">Full Package · <?= (int) $item['course_count'] ?> دوره</span><?php endif; ?>
                     <span>وب · <?= (int) $item['web_used'] ?> از <?= (int) $item['web_device_limit'] ?></span>
                     <span>اندروید · <?= (int) $item['android_used'] ?> از <?= (int) $item['android_device_limit'] ?></span>
+                    <span>ویندوز · <?= (int) $item['windows_used'] ?> از <?= (int) $item['windows_device_limit'] ?></span>
                     <span>شناسه <code dir="ltr"><?= e($item['public_id']) ?></code></span>
                 </div>
             </div>
@@ -431,6 +433,7 @@ $playerOnly = $playerHost && $page === 'watch';
             <div class="batch-grid">
                 <label>سقف وب<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) ($license['web_device_limit'] ?? 1) ?>" required></label>
                 <label>سقف اندروید<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) ($license['android_device_limit'] ?? 1) ?>" required></label>
+                <label>سقف ویندوز<input type="number" name="windows_device_limit" min="0" max="9" value="<?= (int) ($license['windows_device_limit'] ?? 1) ?>" required></label>
             </div>
             <p class="muted">۰ یعنی دسترسی در همان پلتفرم بسته است.</p>
             <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>> لایسنس فعال است</label>

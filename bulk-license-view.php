@@ -23,6 +23,7 @@
         <div class="batch-grid">
             <label>سقف وب<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) $bulkDefaults['web_device_limit'] ?>" required></label>
             <label>سقف اندروید<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) $bulkDefaults['android_device_limit'] ?>" required></label>
+            <label>سقف ویندوز<input type="number" name="windows_device_limit" min="0" max="9" value="<?= (int) $bulkDefaults['windows_device_limit'] ?>" required></label>
         </div>
         <label>فاصلهٔ جابه‌جایی واترمارک تصویری (ثانیه) <input type="number" name="watermark_interval" min="5" max="120" value="<?= (int) $bulkDefaults['watermark_interval'] ?>" required></label>
         <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $bulkDefaults['enabled']) ?>> لایسنس‌های جدید فعال باشند</label>
@@ -55,6 +56,7 @@
                 <div class="batch-grid">
                     <label>سقف وب برای این دسته<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) $limits['web'] ?>" required></label>
                     <label>سقف اندروید برای این دسته<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) $limits['android'] ?>" required></label>
+                    <label>سقف ویندوز برای این دسته<input type="number" name="windows_device_limit" min="0" max="9" value="<?= (int) ($limits['windows'] ?? $bulkDefaults['windows_device_limit']) ?>" required></label>
                 </div>
                 <p class="muted">این سقف‌ها برای همهٔ لایسنس‌های این دسته اعمال می‌شن. ۰ یعنی دسترسی در همون پلتفرم بسته است.</p>
                 <button>تأیید و صدور <?= count($bulkPreview['entries']) ?> لایسنس</button>
