@@ -132,8 +132,8 @@ function redirectPlayer(array $config, bool $isPlayerHost): void
             $source = hash('sha256', $browserToken);
             $current = browserHash();
             if ($current !== '' && $current !== $source) {
-                query('INSERT IGNORE INTO activations (license_id,browser_hash,activated_at)
-                    SELECT license_id,?,activated_at FROM activations WHERE browser_hash=?', [$source, $current]);
+                query('INSERT IGNORE INTO activations (license_id,browser_hash,activated_at,platform)
+                    SELECT license_id,?,activated_at,platform FROM activations WHERE browser_hash=?', [$source, $current]);
                 query('DELETE FROM activations WHERE browser_hash=?', [$current]);
             }
             return $browserToken;

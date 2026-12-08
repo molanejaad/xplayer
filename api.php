@@ -112,6 +112,7 @@ try {
             'label' => $license['label'],
             'viewer_contact' => $license['viewer_contact'],
             'device_limit' => (int) $license['device_limit'],
+            'device_limits' => platformLimits($license),
             'enabled' => (bool) $license['enabled'],
             'courses' => $courses,
         ]);

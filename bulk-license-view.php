@@ -20,7 +20,10 @@
     <summary>تنظیمات پیش‌فرض صدور دسته‌ای</summary>
     <form method="post" class="stack">
         <?php form('batch_defaults'); ?>
-        <label>سقف فعال‌سازی <input type="number" name="device_limit" min="1" max="9" value="<?= (int) $bulkDefaults['device_limit'] ?>" required></label>
+        <div class="batch-grid">
+            <label>سقف وب<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) $bulkDefaults['web_device_limit'] ?>" required></label>
+            <label>سقف اندروید<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) $bulkDefaults['android_device_limit'] ?>" required></label>
+        </div>
         <label>فاصلهٔ جابه‌جایی واترمارک تصویری (ثانیه) <input type="number" name="watermark_interval" min="5" max="120" value="<?= (int) $bulkDefaults['watermark_interval'] ?>" required></label>
         <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $bulkDefaults['enabled']) ?>> لایسنس‌های جدید فعال باشند</label>
         <button>ذخیرهٔ پیش‌فرض‌ها</button>
@@ -33,12 +36,12 @@
         <?php if ($bulkPreview['entries']): ?>
             <div class="batch-table-wrap">
                 <table class="batch-table">
-                    <thead><tr><th>ردیف</th><th>نام</th><th>دوره‌ها</th><th>سقف</th><th>واترمارک تصویری</th><th>کد صوتی</th></tr></thead>
+                    <thead><tr><th>ردیف</th><th>نام</th><th>دوره‌ها</th><th>واترمارک تصویری</th><th>کد صوتی</th></tr></thead>
                     <tbody>
                     <?php foreach ($bulkPreview['entries'] as $entry): ?>
                         <tr>
                             <td><?= (int) $entry['row'] ?></td><td><?= e($entry['input']['label']) ?></td>
-                            <td><?= e(implode('، ', $entry['course_titles'])) ?></td><td><?= (int) $entry['input']['device_limit'] ?></td>
+                            <td><?= e(implode('، ', $entry['course_titles'])) ?></td>
                             <td><?= e(implode('، ', $entry['watermark']) ?: '—') ?></td><td><bdi><?= e($entry['voice'] ?? '—') ?></bdi></td>
                         </tr>
                     <?php endforeach; ?>
@@ -47,7 +50,13 @@
             </div>
         <?php endif; ?>
         <?php if (!$bulkPreview['errors'] && $bulkPreview['entries']): ?>
-            <form method="post"><?php form('batch_confirm', ['preview_token' => $bulkPreview['token']]); ?>
+            <form method="post" class="stack"><?php form('batch_confirm', ['preview_token' => $bulkPreview['token']]); ?>
+                <?php $limits = $bulkPreview['entries'][0]['input']['device_limits'] ?? platformLimits($bulkDefaults); ?>
+                <div class="batch-grid">
+                    <label>سقف وب برای این دسته<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) $limits['web'] ?>" required></label>
+                    <label>سقف اندروید برای این دسته<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) $limits['android'] ?>" required></label>
+                </div>
+                <p class="muted">این سقف‌ها برای همهٔ لایسنس‌های این دسته اعمال می‌شن. ۰ یعنی دسترسی در همون پلتفرم بسته است.</p>
                 <button>تأیید و صدور <?= count($bulkPreview['entries']) ?> لایسنس</button>
             </form>
         <?php else: ?>

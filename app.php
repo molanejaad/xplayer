@@ -302,25 +302,78 @@ function browserHash(): string
     return preg_match('/\A[a-f0-9]{64}\z/', $token) ? hash('sha256', $token) : '';
 }
 
+function viewerPlatform(): string
+{
+    return preg_match('~(?:^|\s)XPlayerAndroid/[0-9]+(?:\s|$)~', $_SERVER['HTTP_USER_AGENT'] ?? '')
+        ? 'android' : 'web';
+}
+
+function platformAccessSql(): string
+{
+    return viewerPlatform() === 'android' ? "(a.platform='android' AND n.android_device_limit>0)"
+        : "(a.platform IN ('web','legacy') AND n.web_device_limit>0)";
+}
+
+const WEB_ACTIVATION_COUNT = "COUNT(DISTINCT CASE WHEN a.platform IN ('web','legacy') THEN a.browser_hash END)";
+const ANDROID_ACTIVATION_COUNT = "COUNT(DISTINCT CASE WHEN a.platform='android' THEN a.browser_hash END)";
+
+function activationCount(int $licenseId, string $platform): int
+{
+    $scope = $platform === 'android' ? "platform='android'" : "platform IN ('web','legacy')";
+    $hashes = query("SELECT browser_hash FROM activations WHERE license_id=? AND $scope FOR UPDATE",
+        [$licenseId])->fetchAll(PDO::FETCH_COLUMN);
+    return count(array_unique($hashes));
+}
+
+function claimLegacyAndroid(string $browser): void
+{
+    if ($browser === '' || viewerPlatform() !== 'android') return;
+    $ids = query("SELECT license_id FROM activations WHERE browser_hash=? AND platform='legacy' ORDER BY license_id",
+        [$browser])->fetchAll(PDO::FETCH_COLUMN);
+    if (!$ids) return;
+    transaction(function () use ($ids, $browser): void {
+        foreach ($ids as $id) {
+            $license = row('SELECT android_device_limit,enabled FROM licenses WHERE id=? FOR UPDATE', [$id]);
+            if (!$license || !$license['enabled'] || !$license['android_device_limit'] ||
+                row("SELECT 1 FROM activations WHERE license_id=? AND browser_hash=? AND platform='android'", [$id, $browser]) ||
+                activationCount((int) $id, 'android') >= (int) $license['android_device_limit']) continue;
+            query("UPDATE activations SET platform='android' WHERE license_id=? AND browser_hash=? AND platform='legacy'",
+                [$id, $browser]);
+        }
+    });
+}
+
 function activate(string $key): void
 {
     $browser = browserHash();
     if ($browser === '') {
         throw new DomainException('برای فعال‌سازی، کوکی مرورگر را فعال کنید و صفحه را دوباره باز کنید.');
     }
-    transaction(function () use ($key, $browser) {
+    $platform = viewerPlatform();
+    $name = $platform === 'android' ? 'اندروید' : 'وب';
+    transaction(function () use ($key, $browser, $platform, $name) {
         $license = row('SELECT * FROM licenses WHERE key_hash=? AND enabled=1 FOR UPDATE', [hash('sha256', $key)]);
         if (!$license) {
             throw new DomainException('کلید معتبر یا فعال نیست.');
         }
-        $id = $license['id'];
-        if (!row('SELECT 1 FROM activations WHERE license_id=? AND browser_hash=?', [$id, $browser])) {
-            $count = query('SELECT COUNT(*) FROM activations WHERE license_id=?', [$id])->fetchColumn();
-            if ($count >= $license['device_limit']) {
-                throw new DomainException('سهمیهٔ فعال‌سازی این کلید تکمیل شده است.');
-            }
-            query('INSERT INTO activations (license_id,browser_hash) VALUES (?,?)', [$id, $browser]);
+        $id = (int) $license['id'];
+        $limit = (int) $license[$platform . '_device_limit'];
+        if ($limit === 0) {
+            throw new DomainException("این لایسنس برای $name فعال نیست.");
         }
+        $platforms = $platform === 'android' ? "platform='android'" : "platform IN ('web','legacy')";
+        if (row("SELECT 1 FROM activations WHERE license_id=? AND browser_hash=? AND $platforms", [$id, $browser])) {
+            return;
+        }
+        if (activationCount($id, $platform) >= $limit) {
+            throw new DomainException("سهمیهٔ فعال‌سازی این کلید برای $name تکمیل شده است.");
+        }
+        if ($platform === 'android' &&
+            query("UPDATE activations SET platform='android' WHERE license_id=? AND browser_hash=? AND platform='legacy'",
+                [$id, $browser])->rowCount() > 0) {
+            return;
+        }
+        query('INSERT INTO activations (license_id,browser_hash,platform) VALUES (?,?,?)', [$id, $browser, $platform]);
     });
 }
 

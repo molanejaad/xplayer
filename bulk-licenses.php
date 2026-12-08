@@ -5,9 +5,9 @@ const LICENSE_BATCH_LIMIT = 100;
 
 function batchDefaults(int $publisher): array
 {
-    $current = row('SELECT device_limit,enabled,watermark_interval FROM publisher_license_defaults WHERE publisher_id=?',
+    $current = row('SELECT web_device_limit,android_device_limit,enabled,watermark_interval FROM publisher_license_defaults WHERE publisher_id=?',
         [$publisher]);
-    return $current ?? ['device_limit' => 1, 'enabled' => 1, 'watermark_interval' => 15];
+    return $current ?? ['web_device_limit' => 1, 'android_device_limit' => 1, 'enabled' => 1, 'watermark_interval' => 15];
 }
 
 function batchInt(mixed $value, int $min, int $max): int
@@ -21,11 +21,13 @@ function batchInt(mixed $value, int $min, int $max): int
 
 function saveBatchDefaults(int $publisher): void
 {
-    $limit = batchInt($_POST['device_limit'] ?? null, 1, 9);
+    $web = batchInt($_POST['web_device_limit'] ?? null, 0, 9);
+    $android = batchInt($_POST['android_device_limit'] ?? null, 0, 9);
     $interval = batchInt($_POST['watermark_interval'] ?? null, 5, 120);
-    query('INSERT INTO publisher_license_defaults (publisher_id,device_limit,enabled,watermark_interval) VALUES (?,?,?,?)
-        ON DUPLICATE KEY UPDATE device_limit=VALUES(device_limit),enabled=VALUES(enabled),
-        watermark_interval=VALUES(watermark_interval)', [$publisher, $limit, (int) isset($_POST['enabled']), $interval]);
+    query('INSERT INTO publisher_license_defaults (publisher_id,device_limit,web_device_limit,android_device_limit,enabled,watermark_interval)
+        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE device_limit=VALUES(device_limit),web_device_limit=VALUES(web_device_limit),
+        android_device_limit=VALUES(android_device_limit),enabled=VALUES(enabled),watermark_interval=VALUES(watermark_interval)',
+        [$publisher, max(1, $web), $web, $android, (int) isset($_POST['enabled']), $interval]);
 }
 
 function batchCourses(int $publisher): array
@@ -82,7 +84,7 @@ function previewLicenseBatch(int $publisher, array $rows): array
             $input = normalizeLicense([
                 'label' => $entry['name'] ?? '',
                 'viewer_contact' => $entry['contact'] ?? '',
-                'device_limit' => (int) $defaults['device_limit'],
+                'device_limits' => platformLimits($defaults),
                 'enabled' => (bool) $defaults['enabled'],
                 'courses' => array_map(static fn(int $id): array => ['id' => $id, 'mode' => 'full'], $identifiers),
             ]);
@@ -100,9 +102,9 @@ function previewLicenseBatch(int $publisher, array $rows): array
     ];
 }
 
-function issueLicenseBatch(int $publisher, array $preview): array
+function issueLicenseBatch(int $publisher, array $preview, array $limits): array
 {
-    return transaction(function () use ($publisher, $preview): array {
+    return transaction(function () use ($publisher, $preview, $limits): array {
         $reference = [$publisher, $preview['token']];
         query("INSERT INTO license_batch_issues (publisher_id,token,license_ids) VALUES (?,?,'[]')
             ON DUPLICATE KEY UPDATE token=VALUES(token)", $reference);
@@ -133,6 +135,7 @@ function issueLicenseBatch(int $publisher, array $preview): array
         }
         $results = [];
         foreach ($preview['entries'] as $entry) {
+            $entry['input']['device_limits'] = $limits;
             $issued = writeLicense($publisher, 0, $entry['input']);
             if ($entry['watermark'] || $entry['voice'] !== null) {
                 query('INSERT INTO license_watermarks (license_id,texts,voice,interval_seconds) VALUES (?,?,?,?)',
@@ -149,22 +152,21 @@ function issueLicenseBatch(int $publisher, array $preview): array
     });
 }
 
-function editLicenseBatch(int $publisher, array $ids, ?int $limit, ?int $enabled): int
+function editLicenseBatch(int $publisher, array $ids, array $limits, ?int $enabled): int
 {
     $ids = licenseIds($ids);
-    if (!$ids || count($ids) > LICENSE_BATCH_LIMIT || ($limit === null && $enabled === null)) {
+    if (!$ids || count($ids) > LICENSE_BATCH_LIMIT || (!$limits && $enabled === null)) {
         throw new DomainException('بین ۱ تا ۱۰۰ لایسنس و دست‌کم یک تغییر انتخاب کنید.');
     }
-    return transaction(function () use ($publisher, $ids, $limit, $enabled): int {
+    return transaction(function () use ($publisher, $ids, $limits, $enabled): int {
         foreach ($ids as $id) {
-            $current = row('SELECT device_limit,enabled FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE',
+            $current = row('SELECT web_device_limit,android_device_limit,enabled FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE',
                 [$id, $publisher]);
             if (!$current) throw new DomainException('یکی از لایسنس‌های انتخابی در حساب شما وجود ندارد.');
-            if ($limit !== null && $limit < query('SELECT COUNT(*) FROM activations WHERE license_id=?', [$id])->fetchColumn()) {
-                throw new DomainException('سقف جدید از تعداد فعال‌سازی یکی از لایسنس‌ها کمتر است.');
-            }
-            query('UPDATE licenses SET device_limit=?,enabled=? WHERE id=?',
-                [$limit ?? $current['device_limit'], $enabled ?? $current['enabled'], $id]);
+            verifyPlatformLimits($id, $limits);
+            $updated = $limits + platformLimits($current);
+            query('UPDATE licenses SET device_limit=?,web_device_limit=?,android_device_limit=?,enabled=? WHERE id=?',
+                [max(1, $updated['web']), $updated['web'], $updated['android'], $enabled ?? $current['enabled'], $id]);
         }
         return count($ids);
     });
@@ -174,7 +176,7 @@ function lessonWatermark(int $lesson): ?array
 {
     $watermark = row("SELECT w.texts,w.interval_seconds" . VIEWER_LESSON_GRANTS .
         ' JOIN license_watermarks w ON w.license_id=n.id
-        WHERE l.id=? AND a.browser_hash=? AND ' . VIEWER_CAN_PLAY . " AND w.texts<>'[]' ORDER BY n.id DESC LIMIT 1",
+        WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . " AND w.texts<>'[]' ORDER BY n.id DESC LIMIT 1",
         [$lesson, browserHash()]);
     if ($watermark) $watermark['texts'] = json_decode($watermark['texts'], true) ?: [];
     return $watermark;

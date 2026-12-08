@@ -44,6 +44,7 @@ public final class PlayerActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " XPlayerAndroid/1");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);

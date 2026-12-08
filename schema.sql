@@ -79,6 +79,8 @@ CREATE TABLE licenses (
     public_id CHAR(24) CHARACTER SET ascii NOT NULL UNIQUE,
     copy_ready BOOLEAN NOT NULL DEFAULT FALSE,
     device_limit TINYINT UNSIGNED NOT NULL CHECK (device_limit BETWEEN 1 AND 9),
+    web_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (web_device_limit BETWEEN 0 AND 9),
+    android_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (android_device_limit BETWEEN 0 AND 9),
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id)
 ) ENGINE=InnoDB;
@@ -113,7 +115,10 @@ CREATE TABLE activations (
     license_id INT UNSIGNED NOT NULL,
     browser_hash CHAR(64) CHARACTER SET ascii NOT NULL,
     activated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (license_id, browser_hash),
+    platform ENUM('legacy','web','android') NOT NULL DEFAULT 'legacy',
+    PRIMARY KEY (license_id, browser_hash, platform),
+    INDEX license_activation_platform (license_id,platform),
+    INDEX browser_activation_platform (browser_hash,platform),
     FOREIGN KEY (license_id) REFERENCES licenses(id)
 ) ENGINE=InnoDB;
 
@@ -154,6 +159,8 @@ CREATE TABLE api_license_orders (
 CREATE TABLE IF NOT EXISTS publisher_license_defaults (
     publisher_id INT UNSIGNED PRIMARY KEY,
     device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    web_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    android_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     watermark_interval SMALLINT UNSIGNED NOT NULL DEFAULT 15,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE

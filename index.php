@@ -45,6 +45,9 @@ try {
     if ($page === 'watch') {
         redirectPlayer($config, $playerHost);
     }
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($page, ['watch', 'media', 'hls-session', 'hls-status'], true)) {
+        claimLegacyAndroid(browserHash());
+    }
     if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['template'])) {
         sendLicenseWorkbook();
     }
@@ -291,19 +294,27 @@ try {
                     !hash_equals($preview['token'], field('preview_token', 48))) {
                     throw new DomainException('پیش‌نمایش معتبری برای صدور وجود ندارد. دوباره پیش‌نمایش بگیرید.');
                 }
-                $_SESSION['batch_results'] = ['publisher' => $publisher, 'entries' => issueLicenseBatch($publisher, $preview)];
+                $limits = [
+                    'web' => batchInt($_POST['web_device_limit'] ?? null, 0, 9),
+                    'android' => batchInt($_POST['android_device_limit'] ?? null, 0, 9),
+                ];
+                $_SESSION['batch_results'] = ['publisher' => $publisher, 'entries' => issueLicenseBatch($publisher, $preview, $limits)];
                 unset($_SESSION['batch_preview']);
                 go('license-bulk#batch-results');
             }
         }
         if ($page === 'licenses' && $action === 'batch_edit') {
             $ids = $_POST['license_ids'] ?? [];
-            $limit = field('batch_limit', 2, false);
+            $limits = [];
+            foreach (['web', 'android'] as $platform) {
+                $limit = field($platform . '_device_limit', 2, false);
+                if ($limit !== '') $limits[$platform] = batchInt($limit, 0, 9);
+            }
             $enabled = field('batch_enabled', 1, false);
             if (!is_array($ids) || !in_array($enabled, ['', '0', '1'], true)) {
                 throw new DomainException('تنظیمات ویرایش دسته‌ای معتبر نیست.');
             }
-            $count = editLicenseBatch($publisher, $ids, $limit === '' ? null : batchInt($limit, 1, 9),
+            $count = editLicenseBatch($publisher, $ids, $limits,
                 $enabled === '' ? null : (int) $enabled);
             $_SESSION['batch_notice'] = "تغییرات برای $count لایسنس ذخیره شد.";
             go('licenses');
@@ -431,7 +442,8 @@ try {
             $filters[] = 'n.enabled=?';
             $params[] = (int) $stateFilter;
         }
-        $licenses = query('SELECT n.*, (SELECT COUNT(*) FROM activations a WHERE a.license_id=n.id) AS used,
+        $licenses = query('SELECT n.*, (SELECT ' . WEB_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS web_used,
+            (SELECT ' . ANDROID_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS android_used,
             (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
             FROM licenses n WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
@@ -443,7 +455,7 @@ try {
         $watchCourses = query("SELECT c.*,g.show_locked FROM courses c JOIN (
             SELECT lc.course_id, MAX(lc.locked_visibility='show') AS show_locked FROM license_courses lc
             JOIN licenses n ON n.id=lc.license_id AND n.enabled=1 JOIN activations a ON a.license_id=n.id
-            WHERE a.browser_hash=? GROUP BY lc.course_id
+            WHERE a.browser_hash=? AND " . platformAccessSql() . " GROUP BY lc.course_id
         ) g ON g.course_id=c.id ORDER BY c.id DESC", [$browser])->fetchAll();
         $access = viewerLessonAccess($browser);
         $allowed = array_filter($access, static fn(array $grant): bool => (bool) $grant['can_play']);

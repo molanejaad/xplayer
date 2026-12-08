@@ -389,7 +389,8 @@ $playerOnly = $playerHost && $page === 'watch';
             <form method="post" id="license-batch-edit" class="batch-filters" data-batch-edit>
                 <?php form('batch_edit'); ?>
                 <label>وضعیت<select name="batch_enabled"><option value="">بدون تغییر</option><option value="1">فعال</option><option value="0">غیرفعال</option></select></label>
-                <label>سقف فعال‌سازی<input name="batch_limit" type="number" min="1" max="9" placeholder="بدون تغییر"></label>
+                <label>سقف وب<input name="web_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
+                <label>سقف اندروید<input name="android_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
                 <label class="check"><input type="checkbox" data-batch-select-all> انتخاب نتیجه‌های فیلتر</label>
                 <button>ذخیرهٔ تغییرات</button>
                 <span data-batch-edit-status role="status"></span>
@@ -402,7 +403,8 @@ $playerOnly = $playerHost && $page === 'watch';
                 <?php if ($item['viewer_contact']): ?><p><?= e($item['viewer_contact']) ?></p><?php endif; ?>
                 <div class="license-meta"><span class="badge<?= $item['enabled'] ? ' live' : '' ?>"><?= $item['enabled'] ? 'فعال' : 'غیرفعال' ?></span>
                     <?php if ($item['course_count'] > 1): ?><span class="badge">Full Package · <?= (int) $item['course_count'] ?> دوره</span><?php endif; ?>
-                    <span><?= (int) $item['used'] ?> از <?= (int) $item['device_limit'] ?> فعال‌سازی</span>
+                    <span>وب · <?= (int) $item['web_used'] ?> از <?= (int) $item['web_device_limit'] ?></span>
+                    <span>اندروید · <?= (int) $item['android_used'] ?> از <?= (int) $item['android_device_limit'] ?></span>
                     <span>شناسه <code dir="ltr"><?= e($item['public_id']) ?></code></span>
                 </div>
             </div>
@@ -426,7 +428,11 @@ $playerOnly = $playerHost && $page === 'watch';
             <?php form('license', ['id' => $id]); ?>
             <label>عنوان لایسنس<input name="label" maxlength="180" required value="<?= e($license['label'] ?? '') ?>"></label>
             <label>مشخصات یا راه تماس بیننده<input name="viewer_contact" maxlength="254" value="<?= e($license['viewer_contact'] ?? '') ?>"></label>
-            <label>سقف فعال‌سازی<input type="number" name="device_limit" min="1" max="9" value="<?= (int) ($license['device_limit'] ?? 1) ?>" required></label>
+            <div class="batch-grid">
+                <label>سقف وب<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) ($license['web_device_limit'] ?? 1) ?>" required></label>
+                <label>سقف اندروید<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) ($license['android_device_limit'] ?? 1) ?>" required></label>
+            </div>
+            <p class="muted">۰ یعنی دسترسی در همان پلتفرم بسته است.</p>
             <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>> لایسنس فعال است</label>
             <p class="muted">برای Full Package، چند دوره را به همین لایسنس اضافه کنید و دسترسی هرکدام را جدا تنظیم کنید.</p>
             <?php foreach ($courses as $course):

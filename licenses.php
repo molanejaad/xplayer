@@ -81,10 +81,24 @@ function normalizeLicense(array $input): array
         $grants[$id] = $grant;
     }
     ksort($grants, SORT_NUMERIC);
-    return [
+    $normalized = [
         'label' => $label, 'viewer_contact' => trim($contact), 'device_limit' => $limit,
         'enabled' => $enabled, 'courses' => array_values($grants),
     ];
+    if (array_key_exists('device_limits', $input)) {
+        $limits = $input['device_limits'];
+        if (!is_array($limits) || array_diff(array_keys($limits), ['web', 'android'])) {
+            throw new DomainException('سقف‌های وب و اندروید معتبر نیستند.');
+        }
+        foreach (['web', 'android'] as $platform) {
+            $value = array_key_exists($platform, $limits) ? $limits[$platform] : 1;
+            if (!is_int($value) || $value < 0 || $value > 9) {
+                throw new DomainException('سقف وب و اندروید باید بین ۰ تا ۹ باشد.');
+            }
+            $normalized['device_limits'][$platform] = $value;
+        }
+    }
+    return $normalized;
 }
 
 function licenseForm(): array
@@ -106,11 +120,29 @@ function licenseForm(): array
             'lesson_states' => $selected ? ($course['lesson_states'] ?? []) : [],
         ];
     }
-    $limit = filter_var($_POST['device_limit'] ?? null, FILTER_VALIDATE_INT);
     return normalizeLicense([
         'label' => field('label'), 'viewer_contact' => field('viewer_contact', 254, false),
-        'device_limit' => $limit, 'enabled' => isset($_POST['enabled']), 'courses' => $courses,
+        'device_limits' => [
+            'web' => filter_var($_POST['web_device_limit'] ?? null, FILTER_VALIDATE_INT),
+            'android' => filter_var($_POST['android_device_limit'] ?? null, FILTER_VALIDATE_INT),
+        ],
+        'enabled' => isset($_POST['enabled']), 'courses' => $courses,
     ]);
+}
+
+function platformLimits(array $license): array
+{
+    return ['web' => (int) $license['web_device_limit'], 'android' => (int) $license['android_device_limit']];
+}
+
+function verifyPlatformLimits(int $licenseId, array $limits): void
+{
+    foreach ($limits as $platform => $limit) {
+        if ($limit > 0 && $limit < activationCount($licenseId, $platform)) {
+            $name = $platform === 'web' ? 'وب' : 'اندروید';
+            throw new DomainException("سقف $name از تعداد فعال‌سازی‌های ثبت‌شدهٔ همین پلتفرم کمتر است.");
+        }
+    }
 }
 
 // The caller owns the transaction, including checks for duplicate API orders.
@@ -157,16 +189,15 @@ function writeLicense(int $publisher, int $id, array $input): array
         }
     }
     unset($grant);
-    $values = [$input['label'], $input['viewer_contact'], $input['device_limit'], (int) $input['enabled']];
     if ($id) {
-        $license = row('SELECT id,public_id FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE', [$id, $publisher]);
+        $license = row('SELECT id,public_id,android_device_limit FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE', [$id, $publisher]);
         if (!$license) {
             throw new DomainException('لایسنس یافت نشد.');
         }
-        if ($input['device_limit'] < query('SELECT COUNT(*) FROM activations WHERE license_id=?', [$id])->fetchColumn()) {
-            throw new DomainException('سقف جدید از تعداد فعال‌سازی‌های ثبت‌شده کمتر است.');
-        }
-        query('UPDATE licenses SET label=?,viewer_contact=?,device_limit=?,enabled=? WHERE id=?', [...$values, $id]);
+        $limits = $input['device_limits'] ?? ['web' => $input['device_limit'], 'android' => (int) $license['android_device_limit']];
+        verifyPlatformLimits($id, $limits);
+        query('UPDATE licenses SET label=?,viewer_contact=?,device_limit=?,web_device_limit=?,android_device_limit=?,enabled=? WHERE id=?',
+            [$input['label'], $input['viewer_contact'], max(1, $limits['web']), $limits['web'], $limits['android'], (int) $input['enabled'], $id]);
         foreach (['license_courses', 'license_chapters', 'license_lessons', 'license_exclusions', 'license_lesson_visibility'] as $table) {
             query("DELETE FROM $table WHERE license_id=?", [$id]);
         }
@@ -175,8 +206,10 @@ function writeLicense(int $publisher, int $id, array $input): array
     } else {
         $reference = bin2hex(random_bytes(12));
         $key = licenseKey($reference, true);
-        query('INSERT INTO licenses (label,viewer_contact,device_limit,enabled,publisher_id,key_hash,public_id,copy_ready)
-            VALUES (?,?,?,?,?,?,?,1)', [...$values, $publisher, hash('sha256', $key), $reference]);
+        $limits = $input['device_limits'] ?? ['web' => $input['device_limit'], 'android' => 1];
+        query('INSERT INTO licenses (label,viewer_contact,device_limit,web_device_limit,android_device_limit,enabled,publisher_id,key_hash,public_id,copy_ready)
+            VALUES (?,?,?,?,?,?,?,?,?,1)', [$input['label'], $input['viewer_contact'], max(1, $limits['web']),
+                $limits['web'], $limits['android'], (int) $input['enabled'], $publisher, hash('sha256', $key), $reference]);
         $id = (int) $db->lastInsertId();
     }
     foreach ($input['courses'] as $grant) {
@@ -250,12 +283,12 @@ const VIEWER_CAN_PLAY = '(lc.full_access=1 OR (ex.lesson_id IS NULL AND (ch.chap
 function playback(int $id): ?array
 {
     return row('SELECT l.*,h.course_id' . VIEWER_LESSON_GRANTS .
-        ' WHERE l.id=? AND a.browser_hash=? AND ' . VIEWER_CAN_PLAY . ' LIMIT 1', [$id, browserHash()]);
+        ' WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . ' LIMIT 1', [$id, browserHash()]);
 }
 
 function viewerLessonAccess(string $browser): array
 {
     return query('SELECT l.id,MAX(' . VIEWER_CAN_PLAY . ") AS can_play,
         MAX(COALESCE(lv.visibility='locked',lc.locked_visibility='show')) AS show_locked" .
-        VIEWER_LESSON_GRANTS . ' WHERE a.browser_hash=? GROUP BY l.id', [$browser])->fetchAll(PDO::FETCH_UNIQUE);
+        VIEWER_LESSON_GRANTS . ' WHERE a.browser_hash=? AND ' . platformAccessSql() . ' GROUP BY l.id', [$browser])->fetchAll(PDO::FETCH_UNIQUE);
 }
