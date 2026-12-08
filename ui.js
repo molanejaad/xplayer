@@ -389,8 +389,7 @@ if (licenseTest) {
                 status.textContent = data.message || messages[response.status] || `صدور لایسنس ناموفق بود (HTTP ${response.status}).`;
                 return;
             }
-            if (!data.id || !data.key) throw new Error();
-            licenseTest.querySelector('[data-test-license-id]').value = data.id;
+            if (typeof data.key !== 'string' || !data.key) throw new Error();
             licenseTest.querySelector('[data-test-license-key]').value = data.key;
             result.hidden = false;
             status.textContent = data.replayed ? 'کلید قبلی همان سفارش دریافت شد.' : 'لایسنس با موفقیت صادر شد.';

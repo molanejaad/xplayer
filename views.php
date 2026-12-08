@@ -24,6 +24,20 @@ function descriptionInput(string $value = ''): void
     echo '<label>توضیحات<textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
 }
 
+function copyContentId(string $type, string $label, int $id): void
+{
+    $input = $type . '-id-' . $id;
+    $status = $type . '-copy-' . $id;
+    ?>
+    <div class="content-id">
+        <label for="<?= e($input) ?>"><?= e($label) ?></label>
+        <input id="<?= e($input) ?>" dir="ltr" readonly value="<?= $id ?>">
+        <button type="button" class="plain" data-copy="<?= e($input) ?>" data-copy-status="<?= e($status) ?>">کپی شناسه</button>
+        <span id="<?= e($status) ?>" class="muted" role="status"></span>
+    </div>
+    <?php
+}
+
 function deleteForm(string $type, int $id, string $label, string $confirmation): void
 {
     ?>
@@ -219,12 +233,7 @@ $playerOnly = $playerHost && $page === 'watch';
         <article class="card">
             <h2><?= e($course['title']) ?></h2>
             <p><?= e($course['description']) ?></p>
-            <div class="course-id">
-                <label for="course-id-<?= (int) $course['id'] ?>">شناسهٔ دوره</label>
-                <input id="course-id-<?= (int) $course['id'] ?>" dir="ltr" readonly value="<?= (int) $course['id'] ?>">
-                <button type="button" class="plain" data-copy="course-id-<?= (int) $course['id'] ?>" data-copy-status="course-copy-<?= (int) $course['id'] ?>">کپی شناسه</button>
-                <span id="course-copy-<?= (int) $course['id'] ?>" class="muted" role="status"></span>
-            </div>
+            <?php copyContentId('course', 'شناسهٔ دوره', (int) $course['id']); ?>
             <details><summary>تنظیمات دوره</summary>
                 <form method="post" class="stack">
                     <?php form('course', ['id' => $course['id']]); titleInput($course['title']); descriptionInput($course['description']); ?>
@@ -235,7 +244,8 @@ $playerOnly = $playerHost && $page === 'watch';
             </details>
             <?php foreach ($course['chapters'] as $chapter): ?>
                 <details class="chapter" id="chapter-<?= (int) $chapter['id'] ?>"<?= (int) $chapter['id'] === $openChapter ? ' open' : '' ?>>
-                    <summary><?= e($chapter['title']) ?> <small><?= count($chapter['lessons']) ?> جلسه</small></summary>
+                    <summary><?= e($chapter['title']) ?> <small><?= count($chapter['lessons']) ?> جلسه · شناسهٔ فصل <bdi><?= (int) $chapter['id'] ?></bdi></small></summary>
+                    <?php copyContentId('chapter', 'شناسهٔ فصل', (int) $chapter['id']); ?>
                     <details><summary>ویرایش فصل</summary>
                         <form method="post" class="stack">
                             <?php form('chapter', ['id' => $chapter['id']]); titleInput($chapter['title']); positionInput((int) $chapter['position']); ?>
@@ -244,7 +254,9 @@ $playerOnly = $playerHost && $page === 'watch';
                         <?php deleteForm('chapter', (int) $chapter['id'], 'حذف فصل', 'این فصل و همهٔ جلسه‌های آن حذف شوند؟'); ?>
                     </details>
                     <?php foreach ($chapter['lessons'] as $lesson): ?>
-                        <details class="lesson" id="lesson-<?= (int) $lesson['id'] ?>"<?= (int) $lesson['id'] === $openLesson ? ' open' : '' ?>><summary><?= e($lesson['title']) ?></summary>
+                        <details class="lesson" id="lesson-<?= (int) $lesson['id'] ?>"<?= (int) $lesson['id'] === $openLesson ? ' open' : '' ?>>
+                            <summary><?= e($lesson['title']) ?> <small>شناسهٔ قسمت <bdi><?= (int) $lesson['id'] ?></bdi></small></summary>
+                            <?php copyContentId('lesson', 'شناسهٔ قسمت', (int) $lesson['id']); ?>
                             <?php if ($lesson['is_hls']): ?>
                                 <p role="status" data-hls-status="<?= (int) $lesson['id'] ?>"></p>
                             <?php endif; ?>
@@ -317,7 +329,7 @@ $playerOnly = $playerHost && $page === 'watch';
         <p class="card">برای تست، اول در <a href="./?page=courses">پنل یک دوره بسازید</a>.</p>
     <?php else: ?>
         <section class="card narrow">
-            <p>این درخواست در صورت موفقیت یک لایسنس واقعی ثبت می‌کند. برای امتحان پاسخ تکراری، همان شمارهٔ سفارش را دوباره بفرستید.</p>
+            <p>تست موفق یک لایسنس واقعی ثبت می‌کند. با همان شمارهٔ سفارش، کلید قبلی برمی‌گردد.</p>
             <form method="post" class="stack" data-license-test>
                 <label>کلید API<input dir="ltr" type="password" data-test-api-key autocomplete="off" spellcheck="false" required></label>
                 <label>دوره
@@ -327,11 +339,13 @@ $playerOnly = $playerHost && $page === 'watch';
                         <?php endforeach; ?>
                     </select>
                 </label>
-                <label>شمارهٔ سفارش آزمایشی<input name="order_id" dir="ltr" maxlength="128" required value="<?= e($testOrder) ?>"></label>
+                <label>شمارهٔ سفارش آزمایشی
+                    <input name="order_id" dir="ltr" maxlength="128" required aria-describedby="test-order-help" value="<?= e($testOrder) ?>">
+                    <small id="test-order-help">مقدار خودکار را برای تست اول نگه دارید.</small>
+                </label>
                 <button>تست صدور لایسنس</button>
                 <p role="status" data-license-test-status></p>
                 <div class="stack" data-license-test-result hidden>
-                    <label>شناسهٔ لایسنس<input dir="ltr" data-test-license-id readonly></label>
                     <label>کلید لایسنس<input dir="ltr" id="test-issued-license" data-test-license-key readonly></label>
                     <button type="button" class="plain" data-copy="test-issued-license">کپی کلید لایسنس</button>
                     <span id="copy-status" role="status"></span>
@@ -413,7 +427,7 @@ $playerOnly = $playerHost && $page === 'watch';
                             $fullChapter = $inherited && !$hasLegacyExceptions;
                         ?>
                             <details class="chapter" data-grant-chapter>
-                                <summary><?= e($chapter['title']) ?></summary>
+                                <summary><?= e($chapter['title']) ?> <small>شناسهٔ فصل <bdi><?= $chapterId ?></bdi></small></summary>
                                 <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]" data-grant-chapter-all<?= checked($fullChapter) ?>> همهٔ قسمت‌های فعلی و آیندهٔ فصل</label>
                                 <?php if ($hasLegacyExceptions): ?><p>این فصل قبلاً استثنا داشت. هنگام ذخیره، دسترسی قسمت‌های فعلی طبق انتخاب‌های زیر اعمال می‌شود.</p><?php endif; ?>
                                 <?php foreach ($chapter['lessons'] as $lesson):
@@ -423,7 +437,7 @@ $playerOnly = $playerHost && $page === 'watch';
                                     $state = $canPlay ? 'play' : ($policy['lesson_states'][$lessonId] ?? $defaultState);
                                 ?>
                                     <label class="grant-lesson">
-                                        <span><?= e($lesson['title']) ?></span>
+                                        <span><?= e($lesson['title']) ?> <small class="muted">شناسهٔ قسمت <bdi><?= $lessonId ?></bdi></small></span>
                                         <select name="<?= $name ?>[lesson_states][<?= $lessonId ?>]" data-grant-lesson<?= $fullChapter ? ' disabled' : '' ?>>
                                             <option value="play"<?= $state === 'play' ? ' selected' : '' ?>>اجازهٔ پخش</option>
                                             <option value="locked"<?= $state === 'locked' ? ' selected' : '' ?>>قفل برای بیننده</option>
