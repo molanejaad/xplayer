@@ -6,6 +6,8 @@ require __DIR__ . '/media-ftps.php';
 require __DIR__ . '/media-hls.php';
 require __DIR__ . '/access.php';
 require __DIR__ . '/licenses.php';
+require __DIR__ . '/bulk-licenses.php';
+require __DIR__ . '/license-workbook.php';
 
 $local = __DIR__ . '/config.local.php';
 $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
@@ -42,6 +44,9 @@ try {
     }
     if ($page === 'watch') {
         redirectPlayer($config, $playerHost);
+    }
+    if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['template'])) {
+        sendLicenseWorkbook();
     }
     if ($page === 'lesson-progress') {
         $token = $_GET['token'] ?? '';
@@ -254,6 +259,55 @@ try {
             }
             go('licenses');
         }
+        if ($page === 'license-bulk') {
+            if ($action === 'batch_defaults') {
+                saveBatchDefaults($publisher);
+                unset($_SESSION['batch_preview']);
+                $_SESSION['batch_notice'] = 'تنظیمات پیش‌فرض ذخیره شد.';
+                go('license-bulk');
+            }
+            if ($action === 'batch_import' || $action === 'batch_preview') {
+                unset($_SESSION['batch_preview']);
+                if ($action === 'batch_import') {
+                    $rows = readLicenseWorkbook($_FILES['workbook'] ?? []);
+                } else {
+                    try {
+                        $rows = json_decode(field('bulk_rows', 180000), true, 16, JSON_THROW_ON_ERROR);
+                    } catch (JsonException $exception) {
+                        throw new DomainException('فهرست لایسنس‌ها معتبر نیست.');
+                    }
+                    if (!is_array($rows) || array_values($rows) !== $rows) {
+                        throw new DomainException('فهرست لایسنس‌ها معتبر نیست.');
+                    }
+                }
+                $preview = previewLicenseBatch($publisher, $rows);
+                if ($action === 'batch_preview') $preview['draft'] = $rows;
+                $_SESSION['batch_preview'] = $preview;
+                go('license-bulk#batch-preview');
+            }
+            if ($action === 'batch_confirm') {
+                $preview = $_SESSION['batch_preview'] ?? null;
+                if (!$preview || $preview['publisher'] !== $publisher || $preview['errors'] || !$preview['entries'] ||
+                    !hash_equals($preview['token'], field('preview_token', 48))) {
+                    throw new DomainException('پیش‌نمایش معتبری برای صدور وجود ندارد. دوباره پیش‌نمایش بگیرید.');
+                }
+                $_SESSION['batch_results'] = ['publisher' => $publisher, 'entries' => issueLicenseBatch($publisher, $preview)];
+                unset($_SESSION['batch_preview']);
+                go('license-bulk#batch-results');
+            }
+        }
+        if ($page === 'licenses' && $action === 'batch_edit') {
+            $ids = $_POST['license_ids'] ?? [];
+            $limit = field('batch_limit', 2, false);
+            $enabled = field('batch_enabled', 1, false);
+            if (!is_array($ids) || !in_array($enabled, ['', '0', '1'], true)) {
+                throw new DomainException('تنظیمات ویرایش دسته‌ای معتبر نیست.');
+            }
+            $count = editLicenseBatch($publisher, $ids, $limit === '' ? null : batchInt($limit, 1, 9),
+                $enabled === '' ? null : (int) $enabled);
+            $_SESSION['batch_notice'] = "تغییرات برای $count لایسنس ذخیره شد.";
+            go('licenses');
+        }
         throw new DomainException('درخواست ناشناخته است.');
     }
 
@@ -319,7 +373,7 @@ try {
     $page = 'setup';
 }
 
-if (in_array($page, ['courses', 'licenses', 'license', 'publisher-api', 'license-test'], true) && !$publisher) {
+if (in_array($page, ['courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
@@ -348,12 +402,41 @@ try {
         $license = $id ? owned('license', $id, $publisher) : null;
         $courseGrants = $id ? licensePolicy($id) : [];
     }
+    if ($page === 'license-bulk') {
+        $bulkCourses = batchCourses($publisher);
+        $bulkDefaults = batchDefaults($publisher);
+        $bulkPreview = $_SESSION['batch_preview'] ?? null;
+        if (($bulkPreview['publisher'] ?? null) !== $publisher) $bulkPreview = null;
+        $storedResults = $_SESSION['batch_results'] ?? [];
+        $bulkResults = ($storedResults['publisher'] ?? null) === $publisher ? $storedResults['entries'] : [];
+        $batchNotice = $_SESSION['batch_notice'] ?? '';
+        unset($_SESSION['batch_results'], $_SESSION['batch_notice']);
+    }
     if ($page === 'licenses') {
+        $filterCourses = batchCourses($publisher);
+        $search = is_string($_GET['q'] ?? null) ? trim(substr($_GET['q'], 0, 200)) : '';
+        $courseFilter = (int) ($_GET['course'] ?? 0);
+        $stateFilter = $_GET['state'] ?? '';
+        $filters = ['n.publisher_id=?'];
+        $params = [$publisher];
+        if ($search !== '') {
+            $filters[] = '(n.label LIKE ? OR n.viewer_contact LIKE ? OR n.public_id=?)';
+            array_push($params, "%$search%", "%$search%", $search);
+        }
+        if (isset($filterCourses[$courseFilter])) {
+            $filters[] = 'EXISTS (SELECT 1 FROM license_courses cf WHERE cf.license_id=n.id AND cf.course_id=?)';
+            $params[] = $courseFilter;
+        }
+        if (in_array($stateFilter, ['0', '1'], true)) {
+            $filters[] = 'n.enabled=?';
+            $params[] = (int) $stateFilter;
+        }
         $licenses = query('SELECT n.*, (SELECT COUNT(*) FROM activations a WHERE a.license_id=n.id) AS used,
             (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
-            FROM licenses n WHERE publisher_id=? ORDER BY id DESC', [$publisher])->fetchAll();
+            FROM licenses n WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
-        unset($_SESSION['new_key']);
+        $batchNotice = $_SESSION['batch_notice'] ?? '';
+        unset($_SESSION['new_key'], $_SESSION['batch_notice']);
     }
     if ($page === 'watch') {
         $browser = browserHash();
@@ -365,6 +448,8 @@ try {
         $access = viewerLessonAccess($browser);
         $allowed = array_filter($access, static fn(array $grant): bool => (bool) $grant['can_play']);
         $playing = $id ? playback($id) : null;
+        $playingWatermark = $playing && in_array($playing['kind'], ['upload', 'video'], true)
+            ? lessonWatermark($id) : null;
         $activeCourseId = (int) ($playing['course_id'] ?? $_GET['course'] ?? 0);
         $activeCourse = null;
         foreach ($watchCourses as &$course) {

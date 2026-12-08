@@ -122,7 +122,7 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 $titles = [
     'home' => 'انتشار و تماشای دوره', 'login' => 'ورود ناشر', 'signup' => 'ثبت‌نام ناشر',
     'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
-    'publisher-api' => 'اتصال API', 'license-test' => 'تست صدور لایسنس',
+    'publisher-api' => 'اتصال API', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
     'watch' => 'پلیر وب', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
 $playerOnly = $playerHost && $page === 'watch';
@@ -149,7 +149,7 @@ $playerOnly = $playerHost && $page === 'watch';
             <nav aria-label="منوی اصلی">
                 <?php if ($publisher): ?>
                     <a href="?page=courses"<?= $page === 'courses' ? ' aria-current="page"' : '' ?>>دوره‌ها</a>
-                    <a href="?page=licenses"<?= in_array($page, ['licenses', 'license'], true) ? ' aria-current="page"' : '' ?>>لایسنس‌ها</a>
+                    <a href="?page=licenses"<?= in_array($page, ['licenses', 'license', 'license-bulk'], true) ? ' aria-current="page"' : '' ?>>لایسنس‌ها</a>
                     <a href="?page=publisher-api"<?= $page === 'publisher-api' ? ' aria-current="page"' : '' ?>>اتصال API</a>
                 <?php else: ?>
                     <a href="?page=login">پنل ناشر</a>
@@ -329,8 +329,8 @@ $playerOnly = $playerHost && $page === 'watch';
         <p class="card">برای تست، اول در <a href="./?page=courses">پنل یک دوره بسازید</a>.</p>
     <?php else: ?>
         <section class="card narrow">
-            <p>تست موفق یک لایسنس واقعی ثبت می‌کند. با همان شمارهٔ سفارش، کلید قبلی برمی‌گردد.</p>
-            <form method="post" class="stack" data-license-test>
+            <p>تست موفق یک لایسنس واقعی ثبت می‌کند.</p>
+            <form method="post" class="stack" data-license-test data-test-order="<?= e($testOrder) ?>">
                 <label>کلید API<input dir="ltr" type="password" data-test-api-key autocomplete="off" spellcheck="false" required></label>
                 <label>دوره
                     <select name="course_id" required>
@@ -338,10 +338,6 @@ $playerOnly = $playerHost && $page === 'watch';
                             <option value="<?= (int) $course['id'] ?>"><?= e($course['title']) ?></option>
                         <?php endforeach; ?>
                     </select>
-                </label>
-                <label>شمارهٔ سفارش آزمایشی
-                    <input name="order_id" dir="ltr" maxlength="128" required aria-describedby="test-order-help" value="<?= e($testOrder) ?>">
-                    <small id="test-order-help">مقدار خودکار را برای تست اول نگه دارید.</small>
                 </label>
                 <button>تست صدور لایسنس</button>
                 <p role="status" data-license-test-status></p>
@@ -353,8 +349,14 @@ $playerOnly = $playerHost && $page === 'watch';
             </form>
         </section>
     <?php endif; ?>
+<?php elseif ($page === 'license-bulk'): ?>
+    <?php require __DIR__ . '/bulk-license-view.php'; ?>
 <?php elseif ($page === 'licenses'): ?>
-    <div class="heading"><h1>لایسنس‌ها</h1><a href="?page=license" class="button">ساخت لایسنس</a></div>
+    <div class="heading"><h1>لایسنس‌ها</h1><div class="actions">
+        <a href="?page=license" class="button">ساخت لایسنس</a>
+        <a href="?page=license-bulk" class="button secondary">صدور دسته‌ای</a>
+    </div></div>
+    <?php if ($batchNotice): ?><p class="notice" role="status"><?= e($batchNotice) ?></p><?php endif; ?>
     <?php if ($newKey): ?>
         <section class="notice stack">
             <label>کلید لایسنس ساخته شد.
@@ -364,7 +366,36 @@ $playerOnly = $playerHost && $page === 'watch';
             <span class="muted" role="status" id="copy-status"></span>
         </section>
     <?php endif; ?>
-    <?php if (!$licenses): ?><p class="card">هنوز لایسنسی نساخته‌اید.</p><?php endif; ?>
+    <form method="get" class="card batch-filters">
+        <input type="hidden" name="page" value="licenses">
+        <label>جست‌وجو<input name="q" value="<?= e($search) ?>" placeholder="نام، راه تماس یا شناسه"></label>
+        <label>دوره<select name="course">
+            <option value="">همهٔ دوره‌ها</option>
+            <?php foreach ($filterCourses as $courseId => $title): ?>
+                <option value="<?= (int) $courseId ?>"<?= $courseFilter === (int) $courseId ? ' selected' : '' ?>><?= e($title) ?></option>
+            <?php endforeach; ?>
+        </select></label>
+        <label>وضعیت<select name="state">
+            <option value="">همه</option>
+            <option value="1"<?= $stateFilter === '1' ? ' selected' : '' ?>>فعال</option>
+            <option value="0"<?= $stateFilter === '0' ? ' selected' : '' ?>>غیرفعال</option>
+        </select></label>
+        <button>اعمال فیلتر</button>
+    </form>
+    <?php if (!$licenses): ?><p class="card">لایسنسی برای نمایش پیدا نشد.</p><?php endif; ?>
+    <?php if ($licenses): ?>
+        <details class="card">
+            <summary>ویرایش دسته‌ای لایسنس‌های انتخاب‌شده</summary>
+            <form method="post" id="license-batch-edit" class="batch-filters" data-batch-edit>
+                <?php form('batch_edit'); ?>
+                <label>وضعیت<select name="batch_enabled"><option value="">بدون تغییر</option><option value="1">فعال</option><option value="0">غیرفعال</option></select></label>
+                <label>سقف فعال‌سازی<input name="batch_limit" type="number" min="1" max="9" placeholder="بدون تغییر"></label>
+                <label class="check"><input type="checkbox" data-batch-select-all> انتخاب نتیجه‌های فیلتر</label>
+                <button>ذخیرهٔ تغییرات</button>
+                <span data-batch-edit-status role="status"></span>
+            </form>
+        </details>
+    <?php endif; ?>
     <?php foreach ($licenses as $item): ?>
         <article class="card license-card">
             <div><h2><?= e($item['label']) ?></h2>
@@ -376,6 +407,7 @@ $playerOnly = $playerHost && $page === 'watch';
                 </div>
             </div>
             <div class="actions">
+                <label class="check"><input type="checkbox" form="license-batch-edit" name="license_ids[]" value="<?= (int) $item['id'] ?>" data-batch-choice> انتخاب</label>
                 <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="button secondary">ویرایش</a>
                 <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
                     <?php form('copy_license', ['id' => $item['id']]); ?>
@@ -473,11 +505,20 @@ $playerOnly = $playerHost && $page === 'watch';
                 <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
                 <?php if ($playing['kind'] === 'text'): ?>
                     <article class="rich-text lesson-reading"><?= lessonText($playing['source']) ?></article>
-                <?php elseif ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
-                    <video controls playsinline crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
-                    <p role="status" data-hls-message></p>
                 <?php else: ?>
-                    <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
+                    <div class="video-frame">
+                        <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
+                            <video controls playsinline crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
+                            <p role="status" data-hls-message></p>
+                        <?php else: ?>
+                            <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
+                        <?php endif; ?>
+                        <?php if (!empty($playingWatermark['texts'])): ?>
+                            <span class="video-watermark" dir="auto" aria-hidden="true" hidden data-video-watermark
+                                data-texts="<?= e(json_encode($playingWatermark['texts'], JSON_UNESCAPED_UNICODE)) ?>"
+                                data-interval="<?= (int) $playingWatermark['interval_seconds'] ?>"></span>
+                        <?php endif; ?>
+                    </div>
                 <?php endif; ?>
             <?php elseif ($id): ?>
                 <h2>جلسه در دسترس نیست</h2><p>برای باز شدن این جلسه باید دسترسی آن در لایسنس شما فعال شود.</p>

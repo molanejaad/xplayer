@@ -374,13 +374,14 @@ if (licenseTest) {
         licenseTest.querySelector('#copy-status').textContent = '';
         status.textContent = 'در حال بررسی و صدور…';
         try {
+            const courseId = Number(licenseTest.elements.course_id.value);
             const response = await fetch('api.php?resource=licenses', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-XPlayer-Key': keyInput.value.trim() },
                 body: JSON.stringify({
-                    order_id: licenseTest.elements.order_id.value.trim(),
+                    order_id: licenseTest.dataset.testOrder + '-' + courseId,
                     label: 'لایسنس آزمایشی API',
-                    courses: [{ id: Number(licenseTest.elements.course_id.value), mode: 'full' }]
+                    courses: [{ id: courseId, mode: 'full' }]
                 })
             });
             const data = await response.json().catch(() => ({}));
@@ -413,4 +414,110 @@ for (const button of document.querySelectorAll('[data-otp-resend]')) {
     };
     timer = setInterval(update, 1000);
     update();
+}
+const bulkManual = document.querySelector('[data-batch-manual]');
+if (bulkManual) {
+    const container = bulkManual.querySelector('[data-batch-rows]');
+    const rowTemplate = bulkManual.querySelector('[data-batch-template]');
+    const watermarkTemplate = bulkManual.querySelector('[data-watermark-template]');
+    const data = bulkManual.querySelector('[data-batch-data]');
+    const add = bulkManual.querySelector('[data-batch-add]');
+    const limit = Number(bulkManual.dataset.batchLimit);
+
+    function numberRows() {
+        Array.from(container.children).forEach((row, index) => {
+            row.querySelector('[data-batch-row-title]').textContent = 'لایسنس ' + (index + 1);
+            row.querySelector('[data-batch-remove]').disabled = container.children.length === 1;
+        });
+        add.disabled = container.children.length >= limit;
+    }
+
+    function addRow(values = {}) {
+        const row = rowTemplate.content.firstElementChild.cloneNode(true);
+        const texts = row.querySelector('[data-batch-watermarks]');
+        const more = row.querySelector('[data-batch-add-watermark]');
+        const chosen = Array.isArray(values.course) ? values.course.map(String) : [];
+        row.querySelector('[data-batch-name]').value = values.name ?? '';
+        row.querySelector('[data-batch-contact]').value = values.contact ?? '';
+        row.querySelector('[data-batch-voice]').value = values.voice ?? '';
+        for (const option of row.querySelector('[data-batch-course]').options) {
+            option.selected = chosen.includes(option.value);
+        }
+        const addText = (value = '') => {
+            if (texts.children.length >= 3) return;
+            const label = watermarkTemplate.content.firstElementChild.cloneNode(true);
+            label.querySelector('input').value = value;
+            texts.append(label);
+            more.disabled = texts.children.length >= 3;
+        };
+        if (Array.isArray(values.watermark)) values.watermark.slice(0, 3).forEach(addText);
+        more.addEventListener('click', () => addText());
+        row.querySelector('[data-batch-remove]').addEventListener('click', () => {
+            row.remove();
+            numberRows();
+        });
+        container.append(row);
+        numberRows();
+    }
+
+    const draft = JSON.parse(data.value);
+    if (draft.length) draft.forEach(addRow);
+    else addRow();
+    add.addEventListener('click', () => addRow());
+    bulkManual.addEventListener('submit', () => {
+        data.value = JSON.stringify(Array.from(container.children, row => ({
+            name: row.querySelector('[data-batch-name]').value,
+            contact: row.querySelector('[data-batch-contact]').value,
+            course: Array.from(row.querySelector('[data-batch-course]').selectedOptions, option => option.value),
+            watermark: Array.from(row.querySelectorAll('[data-batch-watermark]'), input => input.value.trim()).filter(Boolean),
+            voice: row.querySelector('[data-batch-voice]').value
+        })));
+    });
+}
+
+const bulkEdit = document.querySelector('[data-batch-edit]');
+if (bulkEdit) {
+    const choices = Array.from(document.querySelectorAll('[data-batch-choice]'));
+    const all = bulkEdit.querySelector('[data-batch-select-all]');
+    const status = bulkEdit.querySelector('[data-batch-edit-status]');
+    const update = () => {
+        const count = choices.filter(choice => choice.checked).length;
+        all.checked = count === choices.length;
+        all.indeterminate = count > 0 && count < choices.length;
+        status.textContent = count ? count + ' لایسنس انتخاب شد.' : '';
+        return count;
+    };
+    all.addEventListener('change', () => {
+        choices.forEach(choice => { choice.checked = all.checked; });
+        update();
+    });
+    choices.forEach(choice => choice.addEventListener('change', update));
+    bulkEdit.addEventListener('submit', event => {
+        const count = update();
+        if (count < 1 || count > 100) {
+            event.preventDefault();
+            status.textContent = 'بین ۱ تا ۱۰۰ لایسنس انتخاب کنید.';
+        }
+    });
+}
+
+for (const watermark of document.querySelectorAll('[data-video-watermark]')) {
+    const video = watermark.parentElement.querySelector('video');
+    const texts = JSON.parse(watermark.dataset.texts);
+    let position = 0;
+    let timer;
+    const display = () => {
+        watermark.hidden = false;
+        watermark.dataset.corner = String(position % 4);
+        watermark.textContent = texts[position % texts.length];
+        position++;
+    };
+    const stop = () => clearInterval(timer);
+    video.addEventListener('playing', () => {
+        stop();
+        if (watermark.hidden) display();
+        timer = setInterval(display, Number(watermark.dataset.interval) * 1000);
+    });
+    video.addEventListener('pause', stop);
+    video.addEventListener('ended', stop);
 }

@@ -213,3 +213,18 @@ input, select, textarea { border-width: 2px; }
 .grant-lesson select:disabled { opacity: .45; cursor: default; }
 .grant-lesson:has(select:disabled) > span { opacity: .55; }
 .upload-result .actions { margin-top: 12px; }
+.batch-grid, .batch-filters, .batch-key { display: grid; gap: 12px; align-items: end; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.batch-filters > button { justify-self: start; }
+.batch-key { grid-template-columns: minmax(0, 1fr) auto; }
+.batch-row { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.batch-table-wrap { overflow: auto; }
+.batch-table { width: 100%; border-collapse: collapse; text-align: start; }
+.batch-table th, .batch-table td { text-align: start; border-bottom: 1px solid var(--line); padding: 8px; }
+.video-frame { position: relative; }
+.video-watermark { position: absolute; z-index: 1; pointer-events: none; user-select: none;
+    max-width: 75%; overflow-wrap: anywhere; color: #fff; background: #0008; padding: 2px 6px;
+    text-shadow: 0 1px 3px #000; border-radius: 4px; font-size: .83em; }
+.video-watermark[data-corner="0"], .video-watermark[data-corner="1"] { top: 8%; }
+.video-watermark[data-corner="2"], .video-watermark[data-corner="3"] { bottom: max(45px, 12%); }
+.video-watermark[data-corner="0"], .video-watermark[data-corner="2"] { inset-inline-start: 5%; }
+.video-watermark[data-corner="1"], .video-watermark[data-corner="3"] { inset-inline-end: 5%; }
