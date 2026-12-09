@@ -432,10 +432,8 @@ $playerOnly = $playerHost && $page === 'watch';
             <p class="muted">۰ یعنی دسترسی در همان پلتفرم بسته است.</p>
             <fieldset class="batch-grid">
                 <legend>واترمارک لایسنس</legend>
-                <?php for ($markIndex = 0; $markIndex < 3; $markIndex++): ?>
-                    <label>متن <?= $markIndex + 1 ?><input name="watermark_text_<?= $markIndex + 1 ?>" maxlength="180"
-                        value="<?= e($licenseMarkTexts[$markIndex] ?? '') ?>" placeholder="اختیاری"></label>
-                <?php endfor; ?>
+                <label>متن واترمارک<input name="watermark_text" maxlength="180"
+                    value="<?= e($licenseMarkTexts[0] ?? '') ?>" placeholder="اختیاری"></label>
                 <label>فاصلهٔ جابه‌جایی (ثانیه)<input name="watermark_interval" type="number" min="5" max="120" required
                     value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
             </fieldset>
@@ -444,19 +442,19 @@ $playerOnly = $playerHost && $page === 'watch';
             <?php foreach ($courses as $course):
                 $courseId = (int) $course['id'];
                 $policy = $courseGrants[$courseId] ?? null;
-                $mode = $policy['mode'] ?? 'full';
+                $mode = $policy['mode'] ?? 'none';
                 $name = 'courses[' . $courseId . ']';
             ?>
                 <fieldset class="grant stack">
                     <legend><?= e($course['title']) ?></legend>
-                    <label class="check"><input type="checkbox" name="<?= $name ?>[enabled]" data-grant-enabled<?= checked($policy !== null) ?>> افزودن این دوره به لایسنس</label>
                     <label>دسترسی به دوره
                         <select name="<?= $name ?>[mode]" data-grant-mode>
+                            <option value="none"<?= $mode === 'none' ? ' selected' : '' ?>>بدون دسترسی</option>
                             <option value="full"<?= $mode === 'full' ? ' selected' : '' ?>>کامل</option>
                             <option value="selected"<?= $mode === 'selected' ? ' selected' : '' ?>>انتخابی</option>
                         </select>
                     </label>
-                    <div class="stack" data-grant-selection<?= $mode === 'full' ? ' hidden' : '' ?>>
+                    <div class="stack" data-grant-selection<?= $mode !== 'selected' ? ' hidden' : '' ?>>
                         <?php
                         $defaultVisibility = $policy['locked_visibility'] ?? 'show';
                         $defaultState = $defaultVisibility === 'hide' ? 'hidden' : 'locked';

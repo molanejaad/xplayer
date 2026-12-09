@@ -49,6 +49,8 @@ namespace XPlayer.Windows
         private List<string> marks;
         private long markInterval;
         private int lastMark = -1;
+        private readonly Random watermarkRandom = new Random();
+        private int watermarkStart;
         private DateTime startedAt;
         private bool hasMedia;
         private bool settingSeek;
@@ -182,6 +184,8 @@ namespace XPlayer.Windows
                 {
                     if (player.Flag("eof-reached"))
                     {
+                        watermarkStart = (watermarkStart + 1 + watermarkRandom.Next(WatermarkPositions.Length - 1)) %
+                            WatermarkPositions.Length;
                         player.Run("seek", "0", "absolute");
                         player.Run("set", "pause", "no");
                     }
@@ -430,6 +434,7 @@ namespace XPlayer.Windows
             marks = new List<string>();
             markInterval = 15;
             lastMark = -1;
+            watermarkStart = watermarkRandom.Next(WatermarkPositions.Length);
             object value;
             var data = response.TryGetValue("watermark", out value) ? value as Dictionary<string, object> : null;
             if (data == null) return;
@@ -498,9 +503,9 @@ namespace XPlayer.Windows
             if (lastMark != index)
             {
                 lastMark = index;
-                watermark.Text = marks[index % marks.Count];
+                watermark.Text = marks[0];
             }
-            PlaceWatermark(watermark, WatermarkPositions[index % WatermarkPositions.Length]);
+            PlaceWatermark(watermark, WatermarkPositions[(watermarkStart + index) % WatermarkPositions.Length]);
         }
 
         private void PlaceWatermark(Label mark, string position)

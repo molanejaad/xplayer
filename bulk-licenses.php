@@ -65,9 +65,10 @@ function previewLicenseBatch(int $publisher, array $rows): array
                     throw new DomainException('شناسهٔ یکی از دوره‌ها در حساب شما وجود ندارد.');
                 }
             }
-            $texts = is_string($entry['watermark'] ?? null) ? batchSplit($entry['watermark']) : ($entry['watermark'] ?? []);
-            if (!is_array($texts) || count($texts) > 3) {
-                throw new DomainException('حداکثر سه واترمارک تصویری مجاز است.');
+            $texts = $entry['watermark'] ?? [];
+            $texts = is_string($texts) ? [$texts] : $texts;
+            if (!is_array($texts) || count($texts) > 1) {
+                throw new DomainException('یک متن واترمارک تصویری وارد کنید.');
             }
             $watermarks = [];
             foreach ($texts as $text) {
@@ -140,7 +141,7 @@ function issueLicenseBatch(int $publisher, array $preview, array $limits): array
             $issued = writeLicense($publisher, 0, $entry['input']);
             if ($entry['watermark'] || $entry['voice'] !== null) {
                 query('INSERT INTO license_watermarks (license_id,texts,voice,interval_seconds) VALUES (?,?,?,?)',
-                    [$issued['id'], json_encode($entry['watermark'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                    [$issued['id'], json_encode(array_slice($entry['watermark'], 0, 1), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                         $entry['voice'], $preview['interval']]);
             }
             $results[] = [
@@ -159,6 +160,6 @@ function lessonWatermark(int $lesson): ?array
         ' JOIN license_watermarks w ON w.license_id=n.id
         WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . " AND w.texts<>'[]' ORDER BY n.id DESC LIMIT 1",
         [$lesson, browserHash()]);
-    if ($watermark) $watermark['texts'] = json_decode($watermark['texts'], true) ?: [];
+    if ($watermark) $watermark['texts'] = array_slice(json_decode($watermark['texts'], true) ?: [], 0, 1);
     return $watermark;
 }

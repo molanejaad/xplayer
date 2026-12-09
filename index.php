@@ -275,10 +275,9 @@ try {
             $input = licenseForm();
             $markTexts = null;
             $interval = 15;
-            if (isset($_POST['watermark_text_1'])) {
-                $markTexts = array_values(array_filter(array_map(
-                    static fn(int $i): string => field('watermark_text_' . $i, 180, false), [1, 2, 3]
-                ), static fn(string $text): bool => $text !== ''));
+            if (isset($_POST['watermark_text'])) {
+                $text = field('watermark_text', 180, false);
+                $markTexts = $text === '' ? [] : [$text];
                 $interval = batchInt($_POST['watermark_interval'] ?? '15', 5, 120);
             }
             $licenseResult = transaction(function () use ($publisher, $target, $input, $markTexts, $interval): array {

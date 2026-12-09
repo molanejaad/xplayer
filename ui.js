@@ -312,15 +312,16 @@ for (const video of document.querySelectorAll('[data-hls-lesson]')) {
             if (!cookie.ok) throw new Error();
             expiresAt = Number(grant.token.split('.')[0]) * 1000;
             if (!started) {
-                if (video.canPlayType('application/vnd.apple.mpegurl')) {
-                    video.src = grant.playlist;
-                } else if (window.Hls?.isSupported()) {
+                if (window.Hls?.isSupported()) {
                     player = new window.Hls({ xhrSetup: xhr => { xhr.withCredentials = true; } });
                     player.on(window.Hls.Events.ERROR, (_event, error) => {
                         if (error.fatal) message.textContent = 'پخش متوقف شد. صفحه را دوباره باز کنید.';
                     });
                     player.loadSource(grant.playlist);
                     player.attachMedia(video);
+                } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                    // This browser can only play HLS by opening the playlist directly.
+                    video.src = grant.playlist;
                 } else {
                     message.textContent = 'پخش HLS در این مرورگر در دسترس نیست.';
                     return;
@@ -348,12 +349,10 @@ for (const video of document.querySelectorAll('[data-hls-lesson]')) {
 }
 
 for (const group of document.querySelectorAll('.grant')) {
-    const course = group.querySelector('[data-grant-enabled]');
     const mode = group.querySelector('[data-grant-mode]');
     const selection = group.querySelector('[data-grant-selection]');
     const updateControls = () => {
-        mode.disabled = !course.checked;
-        selection.hidden = mode.disabled || mode.value === 'full';
+        selection.hidden = mode.value !== 'selected';
         for (const input of selection.querySelectorAll('input, select')) input.disabled = selection.hidden;
         for (const chapter of selection.querySelectorAll('[data-grant-chapter]')) {
             const all = chapter.querySelector('[data-grant-chapter-all]');
@@ -365,7 +364,7 @@ for (const group of document.querySelectorAll('.grant')) {
     updateControls();
     group.addEventListener('change', (event) => {
         const changed = event.target;
-        if (changed === course || changed === mode || changed.matches('[data-grant-chapter-all]')) {
+        if (changed === mode || changed.matches('[data-grant-chapter-all]')) {
             updateControls();
         }
     });
@@ -431,7 +430,6 @@ const bulkManual = document.querySelector('[data-batch-manual]');
 if (bulkManual) {
     const container = bulkManual.querySelector('[data-batch-rows]');
     const rowTemplate = bulkManual.querySelector('[data-batch-template]');
-    const watermarkTemplate = bulkManual.querySelector('[data-watermark-template]');
     const data = bulkManual.querySelector('[data-batch-data]');
     const add = bulkManual.querySelector('[data-batch-add]');
     const limit = Number(bulkManual.dataset.batchLimit);
@@ -446,23 +444,14 @@ if (bulkManual) {
 
     function addRow(values = {}) {
         const row = rowTemplate.content.firstElementChild.cloneNode(true);
-        const texts = row.querySelector('[data-batch-watermarks]');
-        const more = row.querySelector('[data-batch-add-watermark]');
         const chosen = Array.isArray(values.course) ? values.course.map(String) : [];
         row.querySelector('[data-batch-name]').value = values.name ?? '';
         row.querySelector('[data-batch-voice]').value = values.voice ?? '';
+        row.querySelector('[data-batch-watermark]').value =
+            (Array.isArray(values.watermark) ? values.watermark[0] : values.watermark) ?? '';
         for (const option of row.querySelector('[data-batch-course]').options) {
             option.selected = chosen.includes(option.value);
         }
-        const addText = (value = '') => {
-            if (texts.children.length >= 3) return;
-            const label = watermarkTemplate.content.firstElementChild.cloneNode(true);
-            label.querySelector('input').value = value;
-            texts.append(label);
-            more.disabled = texts.children.length >= 3;
-        };
-        if (Array.isArray(values.watermark)) values.watermark.slice(0, 3).forEach(addText);
-        more.addEventListener('click', () => addText());
         row.querySelector('[data-batch-remove]').addEventListener('click', () => {
             row.remove();
             numberRows();
@@ -479,7 +468,7 @@ if (bulkManual) {
         data.value = JSON.stringify(Array.from(container.children, row => ({
             name: row.querySelector('[data-batch-name]').value,
             course: Array.from(row.querySelector('[data-batch-course]').selectedOptions, option => option.value),
-            watermark: Array.from(row.querySelectorAll('[data-batch-watermark]'), input => input.value.trim()).filter(Boolean),
+            watermark: row.querySelector('[data-batch-watermark]').value.trim(),
             voice: row.querySelector('[data-batch-voice]').value
         })));
     });
@@ -501,6 +490,8 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     const positions = ['top-right', 'top-center', 'top-left', 'middle-right', 'middle-center',
         'middle-left', 'bottom-right', 'bottom-center', 'bottom-left'];
     const interval = watermark ? Number(watermark.dataset.interval) : 15;
+    let startPosition = Math.floor(Math.random() * positions.length);
+    let replay = false;
     const setError = message => {
         error.textContent = message;
         error.hidden = !message;
@@ -519,8 +510,8 @@ for (const frame of document.querySelectorAll('[data-player]')) {
         time.textContent = format(video.currentTime) + ' / ' + format(video.duration);
         if (texts.length && !watermark.hidden) {
             const step = Math.floor(video.currentTime / interval);
-            watermark.textContent = texts[step % texts.length];
-            watermark.dataset.position = positions[step % positions.length];
+            watermark.textContent = texts[0];
+            watermark.dataset.position = positions[(startPosition + step) % positions.length];
         }
     };
     const updatePlay = () => {
@@ -557,10 +548,15 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     video.addEventListener('emptied', reset);
     video.addEventListener('error', () => { reset(); setError('بارگیری ویدئو انجام نشد.'); });
     video.addEventListener('playing', () => {
+        if (replay) {
+            startPosition = (startPosition + 1 + Math.floor(Math.random() * (positions.length - 1))) % positions.length;
+            replay = false;
+        }
         if (texts.length) watermark.hidden = false;
         updateTime();
         updatePlay();
     });
+    video.addEventListener('ended', () => { replay = true; });
     for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, updatePlay);
     for (const event of ['timeupdate', 'durationchange', 'seeked']) video.addEventListener(event, updateTime);
     seek.addEventListener('input', () => { video.currentTime = video.duration * Number(seek.value) / 1000; });

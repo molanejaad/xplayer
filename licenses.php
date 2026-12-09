@@ -114,10 +114,10 @@ function licenseForm(): array
     }
     $courses = [];
     foreach ($form as $id => $course) {
-        if (!isset($course['enabled'])) {
+        $mode = $course['mode'] ?? 'none';
+        if ($mode === 'none') {
             continue;
         }
-        $mode = $course['mode'] ?? 'selected';
         $selected = $mode === 'selected';
         $courses[] = [
             'id' => $id, 'mode' => $mode, 'locked_visibility' => $course['locked_visibility'] ?? 'show',

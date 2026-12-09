@@ -71,7 +71,7 @@
 <?php else: ?>
     <section class="card stack">
         <div class="heading"><h2>ورود از Excel</h2><a class="button secondary" href="?page=license-bulk&amp;template=1">دانلود قالب Excel</a></div>
-        <p>فایل <bdi>.xlsx</bdi> با ستون‌های <bdi><code>name, course, watermark, voice</code></bdi> و حداکثر ۱۰۰ ردیف. برای چند دوره یا واترمارک تصویری، مقادیر را با ویرگول جدا کنید.</p>
+        <p>فایل <bdi>.xlsx</bdi> با ستون‌های <bdi><code>name, course, watermark, voice</code></bdi> و حداکثر ۱۰۰ ردیف. شناسهٔ دوره‌ها را با ویرگول جدا کنید.</p>
         <form method="post" enctype="multipart/form-data" class="stack">
             <?php form('batch_import'); ?>
             <label>فایل اکسل<input type="file" name="workbook" accept=".xlsx" required></label>
@@ -98,16 +98,12 @@
                         </select>
                     </label>
                     <p class="muted">برای انتخاب چند دوره با صفحه‌کلید، Ctrl یا Command را نگه دارید.</p>
-                    <div class="stack" data-batch-watermarks></div>
+                    <label>متن واترمارک تصویری (اختیاری)<input data-batch-watermark maxlength="180"></label>
                     <label>کد صوتی (اختیاری)<input data-batch-voice inputmode="numeric" dir="ltr" maxlength="10" pattern="[0-9]{10}"></label>
                     <div class="actions">
-                        <button type="button" class="plain" data-batch-add-watermark>افزودن واترمارک تصویری</button>
                         <button type="button" class="plain danger" data-batch-remove>برداشتن ردیف</button>
                     </div>
                 </fieldset>
-            </template>
-            <template data-watermark-template>
-                <label>متن واترمارک تصویری <input data-batch-watermark maxlength="180"></label>
             </template>
             <div class="actions">
                 <button type="button" class="secondary" data-batch-add>افزودن لایسنس</button>

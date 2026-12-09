@@ -33,6 +33,7 @@ import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -66,6 +67,9 @@ public final class PlayerActivity extends Activity {
     private TextView playbackStatus;
     private JSONArray marks;
     private int markEvery;
+    private final Random watermarkRandom = new Random();
+    private int watermarkStart;
+    private boolean watermarkReplay;
     private int duration;
     private int watched;
     private int lastPosition;
@@ -413,6 +417,8 @@ public final class PlayerActivity extends Activity {
         JSONObject mark = content.optJSONObject("watermark");
         marks = mark == null ? null : mark.optJSONArray("texts");
         markEvery = mark == null ? 15 : Math.max(5, mark.optInt("interval_seconds", 15));
+        watermarkStart = watermarkRandom.nextInt(9);
+        watermarkReplay = false;
         body.addView(frame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         playbackStatus = text("در حال دریافت ویدئو…", 14, MUTED, false);
@@ -494,6 +500,7 @@ public final class PlayerActivity extends Activity {
             });
             player.setOnCompletionListener(media -> {
                 if (media != player) return;
+                watermarkReplay = true;
                 if (stream != null) stream.setCacheWriting(false);
                 lastPosition = media.getCurrentPosition();
                 if (duration > 0 && lastPosition >= duration - 2000) watched = Math.max(watched, duration);
@@ -531,6 +538,10 @@ public final class PlayerActivity extends Activity {
             play.setText("پخش");
             rememberPosition();
         } else {
+            if (watermarkReplay) {
+                watermarkStart = (watermarkStart + 1 + watermarkRandom.nextInt(8)) % 9;
+                watermarkReplay = false;
+            }
             if (duration > 0 && lastPosition >= duration) moveTo(0);
             if (stream != null) stream.setCacheWriting(true);
             player.start();
@@ -590,9 +601,9 @@ public final class PlayerActivity extends Activity {
         if (marks == null || marks.length() == 0) return;
         int index = Math.max(0, position / (markEvery * 1000));
         watermark.setVisibility(View.VISIBLE);
-        watermark.setText(marks.optString(index % marks.length()));
+        watermark.setText(marks.optString(0));
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) watermark.getLayoutParams();
-        int slot = index % 9;
+        int slot = (watermarkStart + index) % 9;
         int vertical = slot < 3 ? Gravity.TOP : (slot < 6 ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM);
         int column = slot % 3;
         int horizontal = column == 0 ? Gravity.RIGHT : (column == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.LEFT);
