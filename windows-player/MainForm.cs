@@ -28,7 +28,10 @@ namespace XPlayer.Windows
         private readonly Label heading = new Label();
         private readonly Label timing = new Label();
         private readonly Label watermark = new Label();
-        private readonly Label fixedWatermark = new Label();
+        private static readonly string[] WatermarkPositions = {
+            "top-right", "top-center", "top-left", "middle-right", "middle-center", "middle-left",
+            "bottom-right", "bottom-center", "bottom-left"
+        };
         private readonly TrackBar seek = new TrackBar();
         private readonly TreeView catalog = new TreeView();
         private readonly Label catalogStatus = new Label();
@@ -46,7 +49,6 @@ namespace XPlayer.Windows
         private List<string> marks;
         private long markInterval;
         private int lastMark = -1;
-        private string fixedMarkPosition = "";
         private DateTime startedAt;
         private bool hasMedia;
         private bool settingSeek;
@@ -150,16 +152,13 @@ namespace XPlayer.Windows
             message.BackColor = Color.Black;
             videoBox.Controls.Add(message);
             message.BringToFront();
-            foreach (var mark in new[] { watermark, fixedWatermark })
-            {
-                ConfigureLabel(mark, "", Color.White, false);
-                mark.Dock = DockStyle.None;
-                mark.AutoSize = true;
-                mark.BackColor = Surface;
-                mark.Padding = new Padding(6);
-                mark.Visible = false;
-                videoBox.Controls.Add(mark);
-            }
+            ConfigureLabel(watermark, "", Color.White, false);
+            watermark.Dock = DockStyle.None;
+            watermark.AutoSize = true;
+            watermark.BackColor = Surface;
+            watermark.Padding = new Padding(6);
+            watermark.Visible = false;
+            videoBox.Controls.Add(watermark);
             left.Controls.Add(videoBox, 0, 1);
 
             seek.Dock = DockStyle.Fill;
@@ -432,9 +431,6 @@ namespace XPlayer.Windows
             markInterval = 15;
             lastMark = -1;
             object value;
-            var fixedMark = response.TryGetValue("lesson_watermark", out value) ? value as Dictionary<string, object> : null;
-            fixedMarkPosition = PlayerService.Text(fixedMark, "position");
-            fixedWatermark.Text = PlayerService.Text(fixedMark, "text");
             var data = response.TryGetValue("watermark", out value) ? value as Dictionary<string, object> : null;
             if (data == null) return;
             if (data.TryGetValue("texts", out value))
@@ -495,8 +491,6 @@ namespace XPlayer.Windows
             timing.Text = FormatTime(position) + " / " + FormatTime(duration);
             play.Text = player.Flag("pause") || player.Flag("eof-reached") ? "پخش" : "مکث";
             if (marks != null && marks.Count > 0) ShowWatermark((int)(position / markInterval));
-            if (fixedWatermark.Text.Length != 0 && fixedMarkPosition.Length != 0)
-                PlaceWatermark(fixedWatermark, fixedMarkPosition);
         }
 
         private void ShowWatermark(int index)
@@ -506,9 +500,7 @@ namespace XPlayer.Windows
                 lastMark = index;
                 watermark.Text = marks[index % marks.Count];
             }
-            bool top = fixedMarkPosition.StartsWith("bottom-", StringComparison.Ordinal) ||
-                (!fixedMarkPosition.StartsWith("top-", StringComparison.Ordinal) && index % 4 < 2);
-            PlaceWatermark(watermark, (top ? "top-" : "bottom-") + (index % 2 == 0 ? "left" : "right"));
+            PlaceWatermark(watermark, WatermarkPositions[index % WatermarkPositions.Length]);
         }
 
         private void PlaceWatermark(Label mark, string position)
@@ -557,7 +549,6 @@ namespace XPlayer.Windows
             }
             hasMedia = false;
             watermark.Visible = false;
-            fixedWatermark.Visible = false;
             seek.Enabled = false;
             seek.Value = 0;
             timing.Text = "۰:۰۰";

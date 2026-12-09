@@ -47,31 +47,6 @@ function e(mixed $value): string
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-const WATERMARK_POSITIONS = [
-    'top-right' => 'بالا راست', 'top-center' => 'بالا وسط', 'top-left' => 'بالا چپ',
-    'middle-right' => 'وسط راست', 'middle-center' => 'وسط تصویر', 'middle-left' => 'وسط چپ',
-    'bottom-right' => 'پایین راست', 'bottom-center' => 'پایین وسط', 'bottom-left' => 'پایین چپ',
-];
-
-function readLessonWatermark(): ?string
-{
-    $text = field('watermark_text', 180, false);
-    if ($text === '') return null;
-    $position = field('watermark_position', 16);
-    if (!isset(WATERMARK_POSITIONS[$position])) {
-        throw new DomainException('محل نمایش واترمارک معتبر نیست.');
-    }
-    return json_encode(['text' => $text, 'position' => $position], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-}
-
-function videoLessonMark(array $lesson): ?array
-{
-    $mark = json_decode($lesson['lesson_watermark'] ?? 'null', true);
-    return is_array($mark) && is_string($mark['text'] ?? null) && $mark['text'] !== '' &&
-        is_string($mark['position'] ?? null) && isset(WATERMARK_POSITIONS[$mark['position']])
-        ? $mark : null;
-}
-
 function field(string $name, int $max = 180, bool $required = true): string
 {
     $input = $_POST[$name] ?? '';
@@ -112,7 +87,7 @@ function catalog(int $publisher): array
     foreach ($courses as &$course) {
         $course['chapters'] = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($course['chapters'] as &$chapter) {
-            $chapter['lessons'] = query("SELECT id,title,description,kind,position,lesson_watermark,CASE WHEN kind='text' THEN source END AS body,
+            $chapter['lessons'] = query("SELECT id,title,description,kind,position,CASE WHEN kind='text' THEN source END AS body,
                 (kind='upload' AND source LIKE 'hls:%') AS is_hls
                 FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
         }

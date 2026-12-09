@@ -3,12 +3,10 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     const file = form.querySelector('[data-file]');
     const url = form.querySelector('[data-url]');
     const text = form.querySelector('[data-text]');
-    const watermark = form.querySelector('[data-lesson-watermark-fields]');
     const sync = () => {
         file.hidden = type.value !== 'upload';
         url.hidden = !['link', 'video'].includes(type.value);
         text.hidden = type.value !== 'text';
-        watermark.hidden = watermark.disabled = !['upload', 'video'].includes(type.value);
         file.querySelector('input').required = !file.hidden;
         url.querySelector('input').required = !url.hidden;
     };
@@ -487,31 +485,105 @@ if (bulkManual) {
     });
 }
 
-for (const watermark of document.querySelectorAll('[data-video-watermark]')) {
-    const video = watermark.parentElement.querySelector('video');
-    const fixed = watermark.parentElement.querySelector('[data-fixed-lesson-watermark]');
-    const texts = JSON.parse(watermark.dataset.texts);
-    let position = 0;
-    let timer;
-    const display = () => {
-        watermark.hidden = false;
-        const top = fixed?.dataset.position.startsWith('bottom-') ||
-            (!fixed?.dataset.position.startsWith('top-') && position % 4 < 2);
-        watermark.dataset.position = (top ? 'top-' : 'bottom-') + (position % 2 === 0 ? 'right' : 'left');
-        watermark.textContent = texts[position % texts.length];
-        position++;
+for (const frame of document.querySelectorAll('[data-player]')) {
+    const video = frame.querySelector('video');
+    const play = frame.querySelector('[data-player-play]');
+    const center = frame.querySelector('[data-center-play]');
+    const seek = frame.querySelector('[data-player-seek]');
+    const mute = frame.querySelector('[data-player-mute]');
+    const rate = frame.querySelector('[data-player-rate]');
+    const fullscreen = frame.querySelector('[data-player-fullscreen]');
+    const time = frame.querySelector('[data-player-time]');
+    const error = frame.querySelector('[data-player-error]');
+    const skips = frame.querySelectorAll('[data-player-skip]');
+    const watermark = frame.querySelector('[data-video-watermark]');
+    const texts = watermark ? JSON.parse(watermark.dataset.texts) : [];
+    const positions = ['top-right', 'top-center', 'top-left', 'middle-right', 'middle-center',
+        'middle-left', 'bottom-right', 'bottom-center', 'bottom-left'];
+    const interval = watermark ? Number(watermark.dataset.interval) : 15;
+    const setError = message => {
+        error.textContent = message;
+        error.hidden = !message;
     };
-    const stop = () => clearInterval(timer);
-    video.addEventListener('playing', () => {
-        stop();
-        if (watermark.hidden) display();
-        timer = setInterval(display, Number(watermark.dataset.interval) * 1000);
-    });
-    video.addEventListener('pause', stop);
-    video.addEventListener('ended', stop);
-}
+    const format = seconds => {
+        const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+        const pad = number => String(number).padStart(2, '0');
+        const minutes = Math.floor(value / 60);
+        return (minutes >= 60 ? Math.floor(minutes / 60) + ':' + pad(minutes % 60) : minutes) + ':' + pad(value % 60);
+    };
+    const updateTime = () => {
+        const valid = Number.isFinite(video.duration) && video.duration > 0;
+        seek.disabled = !valid;
+        for (const skip of skips) skip.disabled = !valid;
+        seek.value = valid ? Math.round(video.currentTime / video.duration * 1000) : 0;
+        time.textContent = format(video.currentTime) + ' / ' + format(video.duration);
+        if (texts.length && !watermark.hidden) {
+            const step = Math.floor(video.currentTime / interval);
+            watermark.textContent = texts[step % texts.length];
+            watermark.dataset.position = positions[step % positions.length];
+        }
+    };
+    const updatePlay = () => {
+        play.textContent = video.paused ? '▶' : '❚❚';
+        play.setAttribute('aria-label', video.paused ? 'پخش' : 'مکث');
+        center.hidden = !video.paused;
+    };
+    const togglePlay = async () => {
+        if (play.disabled) return;
+        try {
+            setError('');
+            if (video.paused) await video.play();
+            else video.pause();
+        } catch {
+            setError('ویدئو قابل پخش نیست. دوباره تلاش کنید.');
+        }
+    };
+    const ready = () => {
+        play.disabled = center.disabled = mute.disabled = rate.disabled = false;
+        fullscreen.disabled = !frame.requestFullscreen;
+        updateTime();
+    };
+    const reset = () => {
+        play.disabled = center.disabled = mute.disabled = rate.disabled = fullscreen.disabled = true;
+        if (watermark) watermark.hidden = true;
+        updatePlay();
+        updateTime();
+    };
 
-for (const watermark of document.querySelectorAll('[data-fixed-lesson-watermark]')) {
-    const video = watermark.parentElement.querySelector('video');
-    video.addEventListener('playing', () => { watermark.hidden = false; });
+    for (const button of [play, center]) button.addEventListener('click', togglePlay);
+    video.addEventListener('click', togglePlay);
+    video.addEventListener('contextmenu', event => event.preventDefault());
+    video.addEventListener('loadedmetadata', ready);
+    video.addEventListener('emptied', reset);
+    video.addEventListener('error', () => { reset(); setError('بارگیری ویدئو انجام نشد.'); });
+    video.addEventListener('playing', () => {
+        if (texts.length) watermark.hidden = false;
+        updateTime();
+        updatePlay();
+    });
+    for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, updatePlay);
+    for (const event of ['timeupdate', 'durationchange', 'seeked']) video.addEventListener(event, updateTime);
+    seek.addEventListener('input', () => { video.currentTime = video.duration * Number(seek.value) / 1000; });
+    for (const skip of skips) skip.addEventListener('click', () => {
+        video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + Number(skip.dataset.playerSkip)));
+    });
+    mute.addEventListener('click', () => { video.muted = !video.muted; });
+    video.addEventListener('volumechange', () => {
+        mute.textContent = video.muted ? '◖×' : '◖))';
+        mute.setAttribute('aria-pressed', String(video.muted));
+        mute.setAttribute('aria-label', video.muted ? 'وصل صدا' : 'قطع صدا');
+    });
+    rate.addEventListener('change', () => { video.playbackRate = Number(rate.value); });
+    fullscreen.addEventListener('click', async () => {
+        try {
+            if (document.fullscreenElement === frame) await document.exitFullscreen();
+            else await frame.requestFullscreen();
+        } catch {
+            setError('تمام‌صفحه در این مرورگر در دسترس نیست.');
+        }
+    });
+    document.addEventListener('fullscreenchange', () => {
+        fullscreen.setAttribute('aria-label', document.fullscreenElement === frame ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه');
+    });
+    if (video.readyState >= 1) ready();
 }

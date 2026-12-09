@@ -24,21 +24,6 @@ function descriptionInput(string $value = ''): void
     echo '<label>توضیحات<textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
 }
 
-function lessonWatermarkFields(?array $mark = null): void
-{
-    ?>
-    <fieldset class="batch-grid" data-lesson-watermark-fields>
-        <legend>واترمارک ویدئو</legend>
-        <label>متن واترمارک<input name="watermark_text" maxlength="180" value="<?= e($mark['text'] ?? '') ?>" placeholder="اختیاری"></label>
-        <label>محل نمایش<select name="watermark_position">
-            <?php foreach (WATERMARK_POSITIONS as $position => $label): ?>
-                <option value="<?= e($position) ?>"<?= ($mark['position'] ?? 'top-right') === $position ? ' selected' : '' ?>><?= e($label) ?></option>
-            <?php endforeach; ?>
-        </select></label>
-    </fieldset>
-    <?php
-}
-
 function deleteForm(string $type, int $id, string $label, string $confirmation): void
 {
     ?>
@@ -279,10 +264,12 @@ $playerOnly = $playerHost && $page === 'watch';
                             <?php if ($lesson['is_hls']): ?>
                                 <p role="status" data-hls-status="<?= (int) $lesson['id'] ?>"></p>
                             <?php endif; ?>
-                            <form method="post" class="stack">
+                            <form method="post" class="stack"<?= $lesson['kind'] === 'video' ? ' enctype="multipart/form-data"' : '' ?>>
                                 <?php form('lesson', ['id' => $lesson['id']]); titleInput($lesson['title']); descriptionInput($lesson['description']); positionInput((int) $lesson['position']); ?>
                                 <?php if ($lesson['kind'] === 'text') textEditor($lesson['body'] ?? ''); ?>
-                                <?php if (in_array($lesson['kind'], ['upload', 'video'], true)) lessonWatermarkFields(videoLessonMark($lesson)); ?>
+                                <?php if ($lesson['kind'] === 'video'): ?>
+                                    <label>جایگزینی لینک مستقیم با ویدئوی آپلودشده<input type="file" name="video" accept="video/mp4,.mp4"></label>
+                                <?php endif; ?>
                                 <button>ذخیرهٔ جلسه</button>
                             </form>
                             <?php deleteForm('lesson', (int) $lesson['id'], 'حذف جلسه', 'این جلسه حذف شود؟'); ?>
@@ -294,11 +281,10 @@ $playerOnly = $playerHost && $page === 'watch';
                                 <input type="hidden" name="<?= e(ini_get('session.upload_progress.name')) ?>" value="<?= bin2hex(random_bytes(16)) ?>" data-upload-token>
                             <?php endif; ?>
                             <?php form('lesson', ['chapter' => $chapter['id']]); titleInput(); descriptionInput(); positionInput(); ?>
-                            <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="video">لینک مستقیم ویدئو</option><option value="link">لینک عادی</option><option value="text">متن قالب‌بندی‌شده</option></select></label>
+                            <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="link">لینک عادی</option><option value="text">متن قالب‌بندی‌شده</option></select></label>
                             <label data-file>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
                             <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000"></label>
                             <div data-text hidden><?php textEditor(); ?></div>
-                            <?php lessonWatermarkFields(); ?>
                             <button data-lesson-submit>ایجاد جلسه</button>
                             <div class="lesson-progress" data-lesson-progress hidden>
                                 <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
@@ -444,6 +430,15 @@ $playerOnly = $playerHost && $page === 'watch';
                 <label>سقف ویندوز<input type="number" name="windows_device_limit" min="0" max="9" value="<?= (int) ($license['windows_device_limit'] ?? 1) ?>" required></label>
             </div>
             <p class="muted">۰ یعنی دسترسی در همان پلتفرم بسته است.</p>
+            <fieldset class="batch-grid">
+                <legend>واترمارک لایسنس</legend>
+                <?php for ($markIndex = 0; $markIndex < 3; $markIndex++): ?>
+                    <label>متن <?= $markIndex + 1 ?><input name="watermark_text_<?= $markIndex + 1 ?>" maxlength="180"
+                        value="<?= e($licenseMarkTexts[$markIndex] ?? '') ?>" placeholder="اختیاری"></label>
+                <?php endfor; ?>
+                <label>فاصلهٔ جابه‌جایی (ثانیه)<input name="watermark_interval" type="number" min="5" max="120" required
+                    value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
+            </fieldset>
             <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>> لایسنس فعال است</label>
             <p class="muted">برای Full Package، چند دوره را به همین لایسنس اضافه کنید و دسترسی هرکدام را جدا تنظیم کنید.</p>
             <?php foreach ($courses as $course):
@@ -522,22 +517,37 @@ $playerOnly = $playerHost && $page === 'watch';
                 <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
                 <?php if ($playing['kind'] === 'text'): ?>
                     <article class="rich-text lesson-reading"><?= lessonText($playing['source']) ?></article>
+                <?php elseif ($playing['kind'] === 'video'): ?>
+                    <p class="notice">ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p>
                 <?php else: ?>
-                    <div class="video-frame">
+                    <div class="video-frame" data-player>
                         <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
-                            <video controls playsinline crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
+                            <video playsinline controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
                         <?php else: ?>
-                            <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
+                            <video playsinline controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
                         <?php endif; ?>
                         <?php if (!empty($playingWatermark['texts'])): ?>
                             <span class="video-watermark" dir="auto" aria-hidden="true" hidden data-video-watermark
                                 data-texts="<?= e(json_encode($playingWatermark['texts'], JSON_UNESCAPED_UNICODE)) ?>"
                                 data-interval="<?= (int) $playingWatermark['interval_seconds'] ?>"></span>
                         <?php endif; ?>
-                        <?php if ($lessonMark = videoLessonMark($playing)): ?>
-                            <span class="video-watermark" dir="auto" aria-hidden="true" hidden data-fixed-lesson-watermark
-                                data-position="<?= e($lessonMark['position']) ?>"><?= e($lessonMark['text']) ?></span>
-                        <?php endif; ?>
+                        <button class="player-center-play" type="button" aria-label="پخش" data-center-play disabled>▶</button>
+                        <div class="player-controls">
+                            <input type="range" min="0" max="1000" value="0" step="1" aria-label="موقعیت پخش" data-player-seek disabled>
+                            <div class="player-controls-row">
+                                <button type="button" data-player-play aria-label="پخش" disabled>▶</button>
+                                <button type="button" data-player-skip="-10" aria-label="۱۰ ثانیه عقب" disabled>↶ ۱۰</button>
+                                <button type="button" data-player-skip="10" aria-label="۱۰ ثانیه جلو" disabled>۱۰ ↷</button>
+                                <button type="button" data-player-mute aria-label="قطع صدا" aria-pressed="false" disabled>◖))</button>
+                                <bdi data-player-time>0:00 / 0:00</bdi>
+                                <select dir="ltr" aria-label="سرعت پخش" data-player-rate disabled>
+                                    <option value="0.75">0.75×</option><option value="1" selected>1×</option>
+                                    <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+                                </select>
+                                <button type="button" data-player-fullscreen aria-label="تمام‌صفحه" disabled>⛶</button>
+                            </div>
+                            <p class="player-error" role="status" data-player-error hidden></p>
+                        </div>
                     </div>
                     <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
                         <p role="status" data-hls-message></p>

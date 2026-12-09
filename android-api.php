@@ -75,17 +75,16 @@ try {
     $type = $lesson['kind'];
     if ($type === 'text') androidResponse(['kind' => 'text', 'body' => lessonText($lesson['source'])]);
     if ($type === 'link') androidResponse(['kind' => 'link', 'url' => $lesson['source']]);
+    if ($type === 'video') androidResponse(['error' => 'ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.'], 422);
     $mark = lessonWatermark($lessonId);
-    $lessonMark = videoLessonMark($lesson);
     if ($type === 'upload' && ($asset = hlsAsset($lesson['source']))) {
         $state = hlsRequest($config, 'GET', $asset)['state'] ?? 'failed';
         if (!in_array($state, ['ready', 'processing'], true)) $state = 'failed';
-        $response = ['kind' => 'hls', 'state' => $state, 'watermark' => $mark, 'lesson_watermark' => $lessonMark];
+        $response = ['kind' => 'hls', 'state' => $state, 'watermark' => $mark];
         if ($state === 'ready') $response += hlsPlaybackSession($config, $asset);
         androidResponse($response);
     }
-    androidResponse(['kind' => 'video', 'url' => $type === 'video' ? $lesson['source'] : '/?page=media&id=' . $lessonId,
-        'watermark' => $mark, 'lesson_watermark' => $lessonMark]);
+    androidResponse(['kind' => 'video', 'url' => '/?page=media&id=' . $lessonId, 'watermark' => $mark]);
 } catch (DomainException $error) {
     androidResponse(['error' => $error->getMessage()], 422);
 } catch (Throwable $error) {

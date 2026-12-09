@@ -197,35 +197,41 @@ try {
             $title = field('title');
             $description = field('description', 12000, false);
             $position = max(0, min(999999, (int) ($_POST['position'] ?? 0)));
-            if ($target) {
-                $lesson = owned('lesson', $target, $publisher);
+            $lesson = $target ? owned('lesson', $target, $publisher) : null;
+            $replaceVideo = ($lesson['kind'] ?? '') === 'video' &&
+                ($_FILES['video']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+            if ($lesson && !$replaceVideo) {
                 if ($lesson['kind'] === 'text') {
                     query('UPDATE lessons SET title=?,description=?,position=?,source=? WHERE id=?', [$title, $description, $position, readLessonText(), $target]);
                 } else {
-                    $mark = in_array($lesson['kind'], ['upload', 'video'], true) && isset($_POST['watermark_text'])
-                        ? readLessonWatermark() : ($lesson['lesson_watermark'] ?? null);
-                    query('UPDATE lessons SET title=?,description=?,position=?,lesson_watermark=? WHERE id=?',
-                        [$title, $description, $position, $mark, $target]);
+                    query('UPDATE lessons SET title=?,description=?,position=? WHERE id=?', [$title, $description, $position, $target]);
                 }
             } else {
-                $chapter = (int) ($_POST['chapter'] ?? 0);
+                $chapter = $replaceVideo ? (int) $lesson['chapter_id'] : (int) ($_POST['chapter'] ?? 0);
                 owned('chapter', $chapter, $publisher);
-                $kind = $_POST['kind'] ?? '';
-                $mark = in_array($kind, ['upload', 'video'], true) ? readLessonWatermark() : null;
+                $kind = $replaceVideo ? 'upload' : ($_POST['kind'] ?? '');
                 $source = null;
-                $create = function () use ($chapter, $title, $description, $position, $kind, $mark, $config, &$source, $db): int {
+                $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source, $db, $replaceVideo, $target): int {
                     $source = match ($kind) {
                         'upload' => uploadVideo($config, $source),
-                        'video', 'link' => webUrl(field('source', 2000)),
+                        'link' => webUrl(field('source', 2000)),
+                        'video' => throw new DomainException('برای پخش محافظت‌شده، ویدئو را آپلود کنید.'),
                         'text' => readLessonText(),
                         default => throw new DomainException('نوع محتوا را انتخاب کنید.'),
                     };
+                    if ($replaceVideo) {
+                        $updated = query("UPDATE lessons SET title=?,description=?,position=?,kind='upload',source=?,video_status=?
+                            WHERE id=? AND chapter_id=? AND kind='video'",
+                            [$title, $description, $position, $source, hlsAsset($source) ? 'processing' : null, $target, $chapter]);
+                        if ($updated->rowCount() !== 1) throw new DomainException('جلسه تغییر کرده است. صفحه را تازه کنید.');
+                        return $target;
+                    }
                     if ($kind === 'upload' && hlsAsset($source)) {
-                        query("INSERT INTO lessons (chapter_id,title,description,position,kind,source,lesson_watermark,video_status) VALUES (?,?,?,?,?,?,?,'processing')",
-                            [$chapter, $title, $description, $position, $kind, $source, $mark]);
+                        query("INSERT INTO lessons (chapter_id,title,description,position,kind,source,video_status) VALUES (?,?,?,?,?,?,'processing')",
+                            [$chapter, $title, $description, $position, $kind, $source]);
                     } else {
-                        query('INSERT INTO lessons (chapter_id,title,description,position,kind,source,lesson_watermark) VALUES (?,?,?,?,?,?,?)',
-                            [$chapter, $title, $description, $position, $kind, $source, $mark]);
+                        query('INSERT INTO lessons (chapter_id,title,description,position,kind,source) VALUES (?,?,?,?,?,?)',
+                            [$chapter, $title, $description, $position, $kind, $source]);
                     }
                     return (int) $db->lastInsertId();
                 };
@@ -267,7 +273,23 @@ try {
                 throw new DomainException('فرم کامل دریافت نشد. محدودیت max_input_vars را در PHP بررسی کنید.');
             }
             $input = licenseForm();
-            $licenseResult = transaction(fn(): array => writeLicense($publisher, $target, $input));
+            $markTexts = null;
+            $interval = 15;
+            if (isset($_POST['watermark_text_1'])) {
+                $markTexts = array_values(array_filter(array_map(
+                    static fn(int $i): string => field('watermark_text_' . $i, 180, false), [1, 2, 3]
+                ), static fn(string $text): bool => $text !== ''));
+                $interval = batchInt($_POST['watermark_interval'] ?? '15', 5, 120);
+            }
+            $licenseResult = transaction(function () use ($publisher, $target, $input, $markTexts, $interval): array {
+                $result = writeLicense($publisher, $target, $input);
+                if ($markTexts !== null) {
+                    query('INSERT INTO license_watermarks (license_id,texts,interval_seconds) VALUES (?,?,?)
+                        ON DUPLICATE KEY UPDATE texts=VALUES(texts),interval_seconds=VALUES(interval_seconds)',
+                        [$result['id'], json_encode($markTexts, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $interval]);
+                }
+                return $result;
+            });
             if ($licenseResult['key'] !== null) {
                 $_SESSION['new_key'] = $licenseResult['key'];
             }
@@ -349,11 +371,12 @@ try {
 
     if ($page === 'media') {
         $media = playback($id);
-        if (!$media || $media['kind'] === 'text') {
+        if (!$media || !in_array($media['kind'], ['upload', 'link'], true)) {
             http_response_code(404);
             exit;
         }
         if ($media['kind'] === 'upload') {
+            header('Cross-Origin-Resource-Policy: same-origin');
             if (hlsAsset($media['source'])) {
                 http_response_code(404);
                 exit;
@@ -407,6 +430,8 @@ try {
     }
     if ($page === 'license') {
         $license = $id ? owned('license', $id, $publisher) : null;
+        $licenseMark = $license ? row('SELECT texts,interval_seconds FROM license_watermarks WHERE license_id=?', [$id]) : null;
+        $licenseMarkTexts = json_decode($licenseMark['texts'] ?? '[]', true) ?: [];
         $courseGrants = $id ? licensePolicy($id) : [];
     }
     if ($page === 'license-bulk') {

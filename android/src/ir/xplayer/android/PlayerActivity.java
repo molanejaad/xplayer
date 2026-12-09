@@ -65,7 +65,6 @@ public final class PlayerActivity extends Activity {
     private TextView watermark;
     private TextView playbackStatus;
     private JSONArray marks;
-    private String fixedMarkPosition = "";
     private int markEvery;
     private int duration;
     private int watched;
@@ -411,19 +410,6 @@ public final class PlayerActivity extends Activity {
         watermark.setBackground(rounded(0x66000000));
         watermark.setVisibility(View.GONE);
         frame.addView(watermark, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-        JSONObject fixedMark = content.optJSONObject("lesson_watermark");
-        fixedMarkPosition = fixedMark == null ? "" : fixedMark.optString("position");
-        if (fixedMark != null && !fixedMark.optString("text").isEmpty()) {
-            TextView label = text(fixedMark.optString("text"), 13, Color.WHITE, true);
-            label.setBackground(rounded(0x66000000));
-            int vertical = fixedMarkPosition.startsWith("top-") ? Gravity.TOP :
-                (fixedMarkPosition.startsWith("bottom-") ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL);
-            int horizontal = fixedMarkPosition.endsWith("-left") ? Gravity.LEFT :
-                (fixedMarkPosition.endsWith("-right") ? Gravity.RIGHT : Gravity.CENTER_HORIZONTAL);
-            FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(-2, -2, vertical | horizontal);
-            placement.setMargins(dp(12), dp(9), dp(12), dp(9));
-            frame.addView(label, placement);
-        }
         JSONObject mark = content.optJSONObject("watermark");
         marks = mark == null ? null : mark.optJSONArray("texts");
         markEvery = mark == null ? 15 : Math.max(5, mark.optInt("interval_seconds", 15));
@@ -606,9 +592,11 @@ public final class PlayerActivity extends Activity {
         watermark.setVisibility(View.VISIBLE);
         watermark.setText(marks.optString(index % marks.length()));
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) watermark.getLayoutParams();
-        boolean top = fixedMarkPosition.startsWith("bottom-") ||
-            (!fixedMarkPosition.startsWith("top-") && index % 4 < 2);
-        int gravity = (top ? Gravity.TOP : Gravity.BOTTOM) | (index % 2 == 0 ? Gravity.START : Gravity.END);
+        int slot = index % 9;
+        int vertical = slot < 3 ? Gravity.TOP : (slot < 6 ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM);
+        int column = slot % 3;
+        int horizontal = column == 0 ? Gravity.RIGHT : (column == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.LEFT);
+        int gravity = vertical | horizontal;
         if (params.gravity != gravity) {
             params.gravity = gravity;
             params.setMargins(dp(12), dp(9), dp(12), dp(9));
