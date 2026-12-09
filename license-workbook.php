@@ -112,7 +112,7 @@ function parseLicenseWorkbook(string $path): array
 function sendLicenseWorkbook(): never
 {
     $zip = workbookZip();
-    $file = tempnam(sys_get_temp_dir(), 'xplayer-xlsx-');
+    $file = tempnam(sys_get_temp_dir(), 'videro-xlsx-');
     if ($file === false) throw new DomainException('ساخت فایل اکسل ممکن نیست.');
     try {
         if ($zip->open($file, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
@@ -157,7 +157,7 @@ function sendLicenseWorkbook(): never
         unlink($file);
     }
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    header('Content-Disposition: attachment; filename="xplayer-licenses.xlsx"');
+    header('Content-Disposition: attachment; filename="videro-licenses.xlsx"');
     echo $content;
     exit;
 }

@@ -45,7 +45,7 @@ function removeVideo(string $source, array $config): void
     if (!str_starts_with($source, 'ftps:')) {
         $path = $config['storage'] . '/' . basename($source);
         if (is_file($path) && !@unlink($path)) {
-            error_log('XPlayer could not remove a deleted lesson file.');
+            error_log('Videro could not remove a deleted lesson file.');
         }
         return;
     }
@@ -57,10 +57,10 @@ function removeVideo(string $source, array $config): void
         $curl = ftpsHandle(mediaFtps($config));
         curl_setopt_array($curl, [CURLOPT_NOBODY => true, CURLOPT_POSTQUOTE => ['DELE ' . $key]]);
         if (curl_exec($curl) === false) {
-            error_log('XPlayer FTPS delete failed: ' . curl_errno($curl));
+            error_log('Videro FTPS delete failed: ' . curl_errno($curl));
         }
     } catch (DomainException $error) {
-        error_log('XPlayer FTPS delete unavailable: ' . $error->getMessage());
+        error_log('Videro FTPS delete unavailable: ' . $error->getMessage());
     }
 }
 
@@ -77,7 +77,7 @@ function storeFtpsVideo(string $file, string $key, array $config): string
     fclose($handle);
     $source = 'ftps:' . $key;
     if ($transferred === false) {
-        error_log('XPlayer FTPS upload failed: ' . curl_errno($curl));
+        error_log('Videro FTPS upload failed: ' . curl_errno($curl));
         removeVideo($source, $config);
         throw new DomainException('انتقال فایل به هاست دانلود انجام نشد.');
     }
@@ -94,7 +94,7 @@ function streamFtpsVideo(string $key, array $config): never
     $size = (int) curl_getinfo($curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T);
     if ($result === false || $size < 1) {
         $error = curl_errno($curl);
-        error_log("XPlayer FTPS stat failed: $error");
+        error_log("Videro FTPS stat failed: $error");
         http_response_code($error === CURLE_REMOTE_FILE_NOT_FOUND ? 404 : 502);
         exit;
     }
@@ -119,7 +119,7 @@ function streamFtpsVideo(string $key, array $config): never
         },
     ]);
     if (curl_exec($curl) === false && $remaining > 0 && !connection_aborted()) {
-        error_log('XPlayer FTPS playback failed: ' . curl_errno($curl));
+        error_log('Videro FTPS playback failed: ' . curl_errno($curl));
         if (!headers_sent()) {
             header_remove('Content-Length');
             header_remove('Content-Range');

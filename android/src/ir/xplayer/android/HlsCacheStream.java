@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 final class HlsCacheStream implements AutoCloseable {
-    private static final String VIDEO_HOST = "video.xplayer.ir";
+    private static final String VIDEO_HOST = "video.videro.ir";
     private static final Pattern PLAYLIST = Pattern.compile("/hls/([a-f0-9]{48})/index[.]m3u8");
     private static final Pattern PART = Pattern.compile("segment-[0-9]+[.]ts");
     private static final long RENEW_AFTER = 4 * 60 * 1000;
@@ -58,7 +58,7 @@ final class HlsCacheStream implements AutoCloseable {
         asset = match.group(1);
         authorize(grant);
         server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
-        Thread listener = new Thread(this::listen, "xplayer-local-hls");
+        Thread listener = new Thread(this::listen, "videro-local-hls");
         listener.setDaemon(true);
         listener.start();
     }
@@ -182,7 +182,7 @@ final class HlsCacheStream implements AutoCloseable {
     private byte[] manifest() throws Exception {
         String text = new String(upstream("index.m3u8", 512 * 1024), StandardCharsets.UTF_8);
         if (!text.startsWith("#EXTM3U") || !text.contains("#EXT-X-ENDLIST")) {
-            throw new IOException("این فایل، فهرست پخش پشتیبانی‌شدهٔ XPlayer نیست.");
+            throw new IOException("این فایل، فهرست پخش پشتیبانی‌شدهٔ ویدرو نیست.");
         }
         for (String line : text.split("\r?\n")) {
             String value = line.trim();

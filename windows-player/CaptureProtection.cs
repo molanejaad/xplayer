@@ -5,7 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace XPlayer.Windows
+namespace Videro.Windows
 {
     internal sealed class CaptureProtection
     {

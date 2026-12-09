@@ -16,7 +16,7 @@ function androidResponse(array $data, int $status = 200): never
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-$device = $_SERVER['HTTP_X_XPLAYER_DEVICE'] ?? '';
+$device = $_SERVER['HTTP_X_VIDERO_DEVICE'] ?? $_SERVER['HTTP_X_XPLAYER_DEVICE'] ?? '';
 $nativePlatform = defined('XPLAYER_NATIVE_PLATFORM') ? XPLAYER_NATIVE_PLATFORM : 'android';
 if (viewerPlatform() !== $nativePlatform || !preg_match('/\A[a-f0-9]{64}\z/', $device)) {
     androidResponse(['error' => 'شناسهٔ اپ معتبر نیست.'], 401);
@@ -88,6 +88,6 @@ try {
 } catch (DomainException $error) {
     androidResponse(['error' => $error->getMessage()], 422);
 } catch (Throwable $error) {
-    error_log('XPlayer ' . $nativePlatform . ' API: ' . get_class($error) . ' (' . $error->getCode() . ')');
+    error_log('Videro ' . $nativePlatform . ' API: ' . get_class($error) . ' (' . $error->getCode() . ')');
     androidResponse(['error' => 'سرویس فعلاً در دسترس نیست.'], 503);
 }

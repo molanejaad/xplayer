@@ -305,8 +305,8 @@ function browserHash(): string
 function viewerPlatform(): string
 {
     $agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
-    if (preg_match('~(?:^|\s)XPlayerWindows/[0-9]+(?:\s|$)~', $agent)) return 'windows';
-    if (preg_match('~(?:^|\s)XPlayerAndroid/[0-9]+(?:\s|$)~', $agent)) return 'android';
+    if (preg_match('~(?:^|\s)(?:Videro|XPlayer)Windows/[0-9]+(?:\s|$)~', $agent)) return 'windows';
+    if (preg_match('~(?:^|\s)(?:Videro|XPlayer)Android/[0-9]+(?:\s|$)~', $agent)) return 'android';
     return 'web';
 }
 

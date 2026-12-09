@@ -101,7 +101,7 @@ public final class PlayerActivity extends Activity {
         if (previous.matches("[a-f0-9]{64}")) return previous;
         try {
             CookieManager jar = CookieManager.getInstance();
-            for (String site : new String[]{ NativeApi.ORIGIN, "https://xplayer.ir" }) {
+            for (String site : new String[]{ NativeApi.ORIGIN, "https://videro.ir" }) {
                 String cookies = jar.getCookie(site);
                 Matcher found = Pattern.compile("(?:^|;\\s*)xp_browser=([a-f0-9]{64})(?:;|$)")
                     .matcher(cookies == null ? "" : cookies);
@@ -213,7 +213,7 @@ public final class PlayerActivity extends Activity {
     private void loadCatalog() {
         closePlayback();
         currentCourse = currentLesson = null;
-        screen("XPlayer", true, null);
+        screen("ویدرو", true, null);
         add(body, text("در حال دریافت دوره‌ها…", 16, MUTED, false));
         final int request = generation;
         io.execute(() -> {
@@ -238,9 +238,9 @@ public final class PlayerActivity extends Activity {
         screen("به‌روزرسانی لازم است", true, null);
         add(body, text(error.getMessage(), 16, MUTED, false));
         add(body, button("به‌روزرسانی", true, () -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://xplayer.ir/#download-android"))); }
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://videro.ir/#download-android"))); }
             catch (android.content.ActivityNotFoundException ignored) {
-                add(body, text("https://xplayer.ir/#download-android", 15, ACCENT, false));
+                add(body, text("https://videro.ir/#download-android", 15, ACCENT, false));
             }
         }));
         return true;
@@ -485,7 +485,7 @@ public final class PlayerActivity extends Activity {
                 seek.setEnabled(duration > 0);
                 play.setEnabled(true);
                 if (lastPosition > 0) moveTo(lastPosition);
-                playbackStatus.setText(stream == null ? "پخش مستقیم" : "پخش با کش خصوصی XPlayer");
+                playbackStatus.setText(stream == null ? "پخش مستقیم" : "پخش با کش خصوصی ویدرو");
                 updateClock(lastPosition);
                 timer.removeCallbacks(tick);
                 timer.post(tick);

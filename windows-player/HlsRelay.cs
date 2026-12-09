@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace XPlayer.Windows
+namespace Videro.Windows
 {
     internal sealed class HlsRelay : IDisposable
     {
@@ -68,7 +68,7 @@ namespace XPlayer.Windows
         {
             Uri uri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != "https" ||
-                !uri.Host.Equals("video.xplayer.ir", StringComparison.OrdinalIgnoreCase) || uri.Port != 443 ||
+                !uri.Host.Equals("video.videro.ir", StringComparison.OrdinalIgnoreCase) || uri.Port != 443 ||
                 uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
                 throw new IOException("میزبان ویدئو معتبر نیست.");
             return uri;

@@ -25,7 +25,10 @@ session_start([
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $publisher = 0;
 $playerHost = onPlayerHost($config);
-$page = (string) ($_GET['page'] ?? ($playerHost ? 'watch' : 'home'));
+$legacyPlayerHost = $config['legacy_player_host'] ?? '';
+$legacyPlayer = is_string($legacyPlayerHost) && $legacyPlayerHost !== '' &&
+    strcasecmp($_SERVER['HTTP_HOST'] ?? '', $legacyPlayerHost) === 0;
+$page = (string) ($_GET['page'] ?? ($playerHost || $legacyPlayer ? 'watch' : 'home'));
 if (in_array($page, ['media', 'hls-session', 'hls-status'], true) &&
     nativeUpdateRequired($config, viewerPlatform())) {
     http_response_code(426);
@@ -244,11 +247,11 @@ try {
                                 queueHlsDeletion($asset);
                                 finishHlsDeletion($config, $asset);
                             } catch (Throwable $cleanupError) {
-                                error_log('XPlayer HLS cleanup failed for ' . $asset);
+                                error_log('Videro HLS cleanup failed for ' . $asset);
                                 try {
                                     hlsRequest($config, 'DELETE', $asset);
                                 } catch (DomainException $remoteError) {
-                                    error_log('XPlayer HLS remote deletion failed for ' . $asset);
+                                    error_log('Videro HLS remote deletion failed for ' . $asset);
                                 }
                             }
                         } else {
@@ -384,7 +387,7 @@ try {
                 try {
                     streamFtpsVideo(substr($media['source'], 5), $config);
                 } catch (DomainException $exception) {
-                    error_log('XPlayer FTPS playback unavailable: ' . $exception->getMessage());
+                    error_log('Videro FTPS playback unavailable: ' . $exception->getMessage());
                     http_response_code(502);
                     exit;
                 }

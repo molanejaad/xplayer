@@ -10,13 +10,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-namespace XPlayer.Windows
+namespace Videro.Windows
 {
     internal sealed class PlayerService
     {
-        public const int Version = 2;
-        public static readonly string Agent = "XPlayerWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        public static readonly Uri Origin = new Uri("https://app.xplayer.ir/");
+        public const int Version = 3;
+        public static readonly string Agent = "VideroWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        public static readonly Uri Origin = new Uri("https://app.videro.ir/");
         private readonly HttpClient http = new HttpClient(new HttpClientHandler
         {
             AllowAutoRedirect = false,
@@ -79,13 +79,13 @@ namespace XPlayer.Windows
                 new Uri(Origin, "windows-api.php?action=" + query)))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(18));
-                request.Headers.TryAddWithoutValidation("X-XPlayer-Device", device);
+                request.Headers.TryAddWithoutValidation("X-Videro-Device", device);
                 request.Headers.TryAddWithoutValidation("User-Agent", Agent);
                 if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
                 using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
                 {
                     if (response.StatusCode == HttpStatusCode.NotFound)
-                        throw new ApiError(404, "آدرس سرویس ویندوز روی سرور پیدا نشد (HTTP 404). استقرار windows-api.php روی app.xplayer.ir را بررسی کنید.");
+                        throw new ApiError(404, "آدرس سرویس ویندوز روی سرور پیدا نشد (HTTP 404). استقرار windows-api.php روی app.videro.ir را بررسی کنید.");
                     byte[] data = await Read(response, 8 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
                     Dictionary<string, object> json;
                     try { json = Json().Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(data)); }

@@ -63,7 +63,7 @@ function sendPublisherSms(string $mobile, string $code, array $settings): void
     $receipt = is_string($value) || is_int($value) ? (string) $value : '';
     if ($status < 200 || $status >= 300 || $providerStatus !== 1 || !preg_match('/\A[1-9]\d*\z/', $receipt)) {
         $providerError = preg_match('/\A(?:0|-\d{1,5})\z/', $receipt) ? ", provider code $receipt" : '';
-        error_log("XPlayer SMS rejected: HTTP $status, cURL $errorNumber, API " .
+        error_log("Videro SMS rejected: HTTP $status, cURL $errorNumber, API " .
             ($providerStatus === false ? 'unknown' : $providerStatus) . $providerError);
         $rejected = $errorNumber === 0 && $status >= 200 && $status < 300
             && (($providerStatus !== false && $providerStatus !== 1) || $providerError !== '');
@@ -100,7 +100,7 @@ function requestPublisherOtp(string $mobile, ?string $name, string $page, array 
             $problems[] = 'PHP cURL is unavailable (loaded ini: ' . (php_ini_loaded_file() ?: 'none') . ')';
         }
         if ($problems) {
-            error_log('XPlayer SMS setup: ' . implode(' | ', $problems));
+            error_log('Videro SMS setup: ' . implode(' | ', $problems));
             throw new DomainException('سرویس ارسال کد هنوز تنظیم نشده است.');
         }
     }

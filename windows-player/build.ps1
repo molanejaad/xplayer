@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^[a-zA-Z0-9_-]+\.exe$')]
-    [string]$OutputName = 'XPlayer.exe'
+    [string]$OutputName = 'Videro.exe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,10 +9,10 @@ if (-not (Test-Path -LiteralPath $compiler)) { throw 'The 64-bit .NET Framework 
 
 $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$icon = Join-Path $dist 'XPlayer.ico'
+$icon = Join-Path $dist 'Videro.ico'
 $exe = Join-Path $dist $OutputName
 Add-Type -AssemblyName WindowsBase, PresentationCore
-[xml]$svg = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../assets/xplayer-icon.svg') -Raw
+[xml]$svg = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../assets/videro-icon.svg') -Raw
 $visual = New-Object Windows.Media.DrawingVisual
 $brush = New-Object Windows.Media.BrushConverter
 $drawing = $visual.RenderOpen()
@@ -64,5 +64,5 @@ finally { $writer.Dispose() }
 
 $sources = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs').FullName
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.Net.Http.dll "/win32icon:$icon" "/out:$exe" $sources
-if ($LASTEXITCODE -ne 0) { throw 'XPlayer build failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'Videro build failed.' }
 Write-Output $exe

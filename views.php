@@ -122,8 +122,8 @@ $playerOnly = $playerHost && $page === 'watch';
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#14100e">
-    <title><?= e($titles[$page] ?? $titles['missing']) ?> | XPlayer</title>
-    <link rel="icon" type="image/svg+xml" href="assets/xplayer-icon.svg">
+    <title><?= e($titles[$page] ?? $titles['missing']) ?> | ویدرو</title>
+    <link rel="icon" type="image/svg+xml" href="assets/videro-icon.svg">
     <link rel="stylesheet" href="style.css?v=<?= (int) filemtime(__DIR__ . '/style.css') ?>">
     <?php if (!empty($playing) && $playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
         <script defer src="assets/hls.min.js"></script>
@@ -133,7 +133,7 @@ $playerOnly = $playerHost && $page === 'watch';
 <body>
 <header class="top">
     <div class="shell nav">
-        <a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><img class="brand-icon" src="assets/xplayer-icon.svg" alt="" width="42" height="42"><b dir="ltr">XPlayer</b></a>
+        <a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><img class="brand-icon" src="assets/videro-icon.svg" alt="" width="42" height="42"><b>ویدرو</b></a>
         <?php if (!$playerOnly): ?>
             <nav aria-label="منوی اصلی">
                 <?php if ($publisher): ?>
@@ -170,10 +170,10 @@ $playerOnly = $playerHost && $page === 'watch';
         </div>
     </section>
     <section class="app-downloads" id="downloads" aria-labelledby="downloads-title">
-        <h2 id="downloads-title">دریافت XPlayer</h2>
+        <h2 id="downloads-title">دریافت ویدرو</h2>
         <div class="app-downloads-list">
             <?php foreach (['web' => 'وب', 'android' => 'اندروید', 'windows' => 'ویندوز'] as $platform => $label): ?>
-                <?php $download = $platform === 'web' ? 'https://app.xplayer.ir/' : appRelease($config, $platform)['download_url']; ?>
+                <?php $download = $platform === 'web' ? (playerOrigin($config) ?? 'https://app.videro.ir') . '/' : appRelease($config, $platform)['download_url']; ?>
                 <div class="app-download-item" id="download-<?= e($platform) ?>">
                     <?php if ($download): ?>
                         <a class="app-download-option" href="<?= e($download) ?>">
@@ -557,7 +557,7 @@ $playerOnly = $playerHost && $page === 'watch';
                 <h2><?= e($activeCourse['title']) ?></h2><p><?= e($activeCourse['description']) ?></p>
             <?php else: ?>
                 <div class="player-placeholder">
-                    <img class="brand-icon" src="assets/xplayer-icon.svg" alt="" width="52" height="52">
+                    <img class="brand-icon" src="assets/videro-icon.svg" alt="" width="52" height="52">
                     <h2><?= $watchCourses ? 'جلسه‌ای انتخاب کنید' : 'دوره‌ات را فعال کن' ?></h2>
                     <p><?= $watchCourses ? 'فصل و جلسه را از فهرست دوره‌ها باز کنید.' : 'کلید لایسنس خود را وارد کنید.' ?></p>
                 </div>
@@ -579,7 +579,7 @@ $playerOnly = $playerHost && $page === 'watch';
 <?php endif; ?>
 </main>
 <?php if (!$playerOnly): ?>
-    <footer class="shell footer"><bdi>XPlayer</bdi><a href="?page=watch">پلیر وب</a></footer>
+    <footer class="shell footer"><bdi>ویدرو</bdi><a href="?page=watch">پلیر وب</a></footer>
 <?php endif; ?>
 </body>
 </html>

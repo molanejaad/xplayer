@@ -3,7 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace XPlayer.Windows
+namespace Videro.Windows
 {
     internal sealed class MpvPlayer : IDisposable
     {

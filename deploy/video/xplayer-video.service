@@ -1,5 +1,5 @@
 [Unit]
-Description=XPlayer private video ingest and HLS encoding
+Description=Videro private video ingest and HLS encoding
 After=network.target
 
 [Service]

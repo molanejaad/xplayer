@@ -19,12 +19,12 @@ function nativeUpdateRequired(array $config, string $platform): bool
 {
     $agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
     $pattern = match ($platform) {
-        'android' => '~(?:^|\s)XPlayerAndroid/([0-9]+)(?:\s|$)~',
-        'windows' => '~(?:^|\s)XPlayerWindows/([0-9]+)(?:\s|$)~',
+        'android' => '~(?:^|\s)(?:Videro|XPlayer)Android/([0-9]+)(?:\s|$)~',
+        'windows' => '~(?:^|\s)(?:Videro|XPlayer)Windows/([0-9]+)(?:\s|$)~',
         default => null,
     };
     return $pattern !== null && preg_match($pattern, $agent, $matches) === 1 &&
         (int) $matches[1] < appRelease($config, $platform)['minimum_version'];
 }
 
-const APP_UPDATE_MESSAGE = 'برای ادامه، XPlayer را به‌روزرسانی کن.';
+const APP_UPDATE_MESSAGE = 'برای ادامه، ویدرو را به‌روزرسانی کن.';

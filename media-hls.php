@@ -50,7 +50,7 @@ function hlsRequest(array $config, string $method, string $asset, ?string $file 
             return ['state' => 'failed'];
         }
         if ($body === false || $status < 200 || $status >= 300) {
-            error_log('XPlayer HLS ' . $method . ' HTTP ' . $status . ', cURL ' . curl_errno($connection));
+            error_log('Videro HLS ' . $method . ' HTTP ' . $status . ', cURL ' . curl_errno($connection));
             throw new DomainException(match ($status) {
                 413 => 'حجم فایل از سقف سرور ویدئو بیشتر است.',
                 507 => 'فضای آزاد سرور ویدئو کافی نیست.',
@@ -86,6 +86,6 @@ function finishHlsDeletion(array $config, string $asset): void
         hlsRequest($config, 'DELETE', $asset);
         query('DELETE FROM hls_deletions WHERE asset=?', [$asset]);
     } catch (DomainException $exception) {
-        error_log('XPlayer HLS remote deletion pending: ' . $asset);
+        error_log('Videro HLS remote deletion pending: ' . $asset);
     }
 }

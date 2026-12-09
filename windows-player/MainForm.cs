@@ -12,7 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace XPlayer.Windows
+namespace Videro.Windows
 {
     internal sealed class MainForm : Form
     {
@@ -68,7 +68,7 @@ namespace XPlayer.Windows
 
         private MainForm()
         {
-            Text = "XPlayer for Windows";
+            Text = "ویدرو برای ویندوز";
             Icon = Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location);
             StartPosition = FormStartPosition.CenterScreen;
             MinimumSize = new Size(780, 530);
@@ -142,7 +142,7 @@ namespace XPlayer.Windows
             left.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             left.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             layout.Panel1.Controls.Add(left);
-            ConfigureLabel(heading, "XPlayer", Orange, true);
+            ConfigureLabel(heading, "ویدرو", Orange, true);
             left.Controls.Add(heading, 0, 0);
             videoBox.Dock = DockStyle.Fill;
             videoBox.BackColor = Color.Black;
@@ -296,7 +296,7 @@ namespace XPlayer.Windows
             layout.Visible = false;
             var update = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
                 RightToLeft = RightToLeft.Yes, Padding = new Padding(30) };
-            const string address = "https://xplayer.ir/#download-windows";
+            const string address = "https://videro.ir/#download-windows";
             var notice = new Label { AutoSize = true, Text = failure.Message, ForeColor = Orange };
             var download = Button("به‌روزرسانی", true);
             download.Click += (sender, args) =>

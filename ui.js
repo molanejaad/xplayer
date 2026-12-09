@@ -388,7 +388,7 @@ if (licenseTest) {
             const courseId = Number(licenseTest.elements.course_id.value);
             const response = await fetch('api.php?resource=licenses', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-XPlayer-Key': keyInput.value.trim() },
+                headers: { 'Content-Type': 'application/json', 'X-Videro-Key': keyInput.value.trim() },
                 body: JSON.stringify({
                     order_id: licenseTest.dataset.testOrder + '-' + courseId,
                     label: 'لایسنس آزمایشی API',

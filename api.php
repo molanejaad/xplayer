@@ -69,7 +69,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? null;
-$token = $_SERVER['HTTP_X_XPLAYER_KEY'] ?? '';
+$token = $_SERVER['HTTP_X_VIDERO_KEY'] ?? $_SERVER['HTTP_X_XPLAYER_KEY'] ?? '';
 if ($authorization !== null) {
     $token = preg_match('/\ABearer (xpa_[a-f0-9]{64})\z/i', $authorization, $matches) ? $matches[1] : '';
 }
@@ -173,6 +173,6 @@ try {
 } catch (DomainException $exception) {
     apiResponse(['error' => 'validation_error', 'message' => $exception->getMessage()], 422);
 } catch (Throwable $exception) {
-    error_log('XPlayer API: ' . get_class($exception) . ' (' . $exception->getCode() . ')');
+    error_log('Videro API: ' . get_class($exception) . ' (' . $exception->getCode() . ')');
     apiResponse(['error' => 'service_error'], 500);
 }

@@ -36,7 +36,7 @@ $resourceDirectory = Join-Path $PSScriptRoot 'res'
 $unsigned = Join-Path $work 'unsigned.apk'
 $aligned = Join-Path $work 'aligned.apk'
 $keystore = Join-Path $work 'debug.keystore'
-$apk = Join-Path $dist 'XPlayer-Android-test.apk'
+$apk = Join-Path $dist 'Videro-Android-test.apk'
 
 Invoke-Tool 'javac' (@('--release', '8', '-encoding', 'UTF-8', '-classpath', $buildPlatform, '-d', $classes) + $sources)
 Invoke-Tool 'jar' @('cf', $classesJar, '-C', $classes, '.')

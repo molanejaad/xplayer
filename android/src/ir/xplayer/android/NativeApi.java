@@ -10,14 +10,14 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 
 final class NativeApi {
-    static final String ORIGIN = "https://app.xplayer.ir";
-    static final String AGENT = "XPlayerAndroid/1";
+    static final String ORIGIN = "https://app.videro.ir";
+    static final String AGENT = "VideroAndroid";
     private final String device;
     private final String agent;
 
     NativeApi(String device, int versionCode) {
         this.device = device;
-        this.agent = "XPlayerAndroid/" + versionCode;
+        this.agent = AGENT + "/" + versionCode;
     }
 
     String agent() { return agent; }
@@ -41,7 +41,7 @@ final class NativeApi {
     private JSONObject request(String action, JSONObject payload) throws Exception {
         HttpURLConnection conn = connect(new URL(ORIGIN + "/android-api.php?action=" + action));
         try {
-            conn.setRequestProperty("X-XPlayer-Device", device);
+            conn.setRequestProperty("X-Videro-Device", device);
             conn.setRequestProperty("User-Agent", agent);
             conn.setRequestProperty("Accept", "application/json");
             if (payload != null) {
