@@ -110,7 +110,6 @@ try {
             'id' => $license['public_id'],
             'key' => apiLicenseKey($license),
             'label' => $license['label'],
-            'viewer_contact' => $license['viewer_contact'],
             'device_limit' => (int) $license['device_limit'],
             'device_limits' => platformLimits($license),
             'enabled' => (bool) $license['enabled'],
@@ -135,7 +134,8 @@ try {
     if (!is_array($payload)) {
         apiResponse(['error' => 'invalid_json'], 400);
     }
-    $input = normalizeLicense($payload);
+    // Keep the normalized legacy field in the order fingerprint for existing integrations.
+    $input = normalizeLicense($payload, true);
     $id = $reference === null ? 0 : (int) apiLicense($publisher, $reference)['id'];
     $order = $payload['order_id'] ?? null;
     if ((!$id && (!is_string($order) || trim($order) === '' || strlen($order) > 128))

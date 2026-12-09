@@ -161,17 +161,28 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     });
 }
 
+for (const button of document.querySelectorAll('[data-copy-license-id]')) {
+    button.addEventListener('click', async () => {
+        const status = button.parentElement.querySelector('[data-license-id-status]');
+        try {
+            await navigator.clipboard.writeText(button.dataset.copyLicenseId);
+            status.textContent = 'شناسه کپی شد.';
+        } catch {
+            status.textContent = 'کپی شناسه ممکن نشد.';
+        }
+    });
+}
+
 for (const button of document.querySelectorAll('[data-copy]')) {
     button.addEventListener('click', async () => {
         const key = document.getElementById(button.dataset.copy);
-        const status = document.getElementById(button.dataset.copyStatus || 'copy-status');
-        const name = button.dataset.copyStatus ? 'شناسه' : 'کلید';
+        const status = document.getElementById('copy-status');
         key.select();
         try {
             await navigator.clipboard.writeText(key.value);
-            status.textContent = name + ' کپی شد.';
+            status.textContent = 'کلید کپی شد.';
         } catch {
-            status.textContent = name + ' انتخاب شد. برای کپی Ctrl+C بزنید.';
+            status.textContent = 'کلید انتخاب شد. برای کپی Ctrl+C بزنید.';
         }
     });
 }
@@ -438,7 +449,6 @@ if (bulkManual) {
         const more = row.querySelector('[data-batch-add-watermark]');
         const chosen = Array.isArray(values.course) ? values.course.map(String) : [];
         row.querySelector('[data-batch-name]').value = values.name ?? '';
-        row.querySelector('[data-batch-contact]').value = values.contact ?? '';
         row.querySelector('[data-batch-voice]').value = values.voice ?? '';
         for (const option of row.querySelector('[data-batch-course]').options) {
             option.selected = chosen.includes(option.value);
@@ -467,37 +477,10 @@ if (bulkManual) {
     bulkManual.addEventListener('submit', () => {
         data.value = JSON.stringify(Array.from(container.children, row => ({
             name: row.querySelector('[data-batch-name]').value,
-            contact: row.querySelector('[data-batch-contact]').value,
             course: Array.from(row.querySelector('[data-batch-course]').selectedOptions, option => option.value),
             watermark: Array.from(row.querySelectorAll('[data-batch-watermark]'), input => input.value.trim()).filter(Boolean),
             voice: row.querySelector('[data-batch-voice]').value
         })));
-    });
-}
-
-const bulkEdit = document.querySelector('[data-batch-edit]');
-if (bulkEdit) {
-    const choices = Array.from(document.querySelectorAll('[data-batch-choice]'));
-    const all = bulkEdit.querySelector('[data-batch-select-all]');
-    const status = bulkEdit.querySelector('[data-batch-edit-status]');
-    const update = () => {
-        const count = choices.filter(choice => choice.checked).length;
-        all.checked = count === choices.length;
-        all.indeterminate = count > 0 && count < choices.length;
-        status.textContent = count ? count + ' لایسنس انتخاب شد.' : '';
-        return count;
-    };
-    all.addEventListener('change', () => {
-        choices.forEach(choice => { choice.checked = all.checked; });
-        update();
-    });
-    choices.forEach(choice => choice.addEventListener('change', update));
-    bulkEdit.addEventListener('submit', event => {
-        const count = update();
-        if (count < 1 || count > 100) {
-            event.preventDefault();
-            status.textContent = 'بین ۱ تا ۱۰۰ لایسنس انتخاب کنید.';
-        }
     });
 }
 

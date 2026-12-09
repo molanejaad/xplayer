@@ -261,6 +261,7 @@ namespace XPlayer.Windows
                             {
                                 bool allowed = PlayerService.Text(part, "allowed") == "True";
                                 TreeNode entry = chapterNode.Nodes.Add(PlayerService.Text(part, "title") + (allowed ? "" : " · قفل‌شده"));
+                                part["course_contact"] = PlayerService.Text(course, "contact");
                                 entry.Tag = part;
                                 if (!allowed) entry.ForeColor = Muted;
                             }
@@ -326,7 +327,9 @@ namespace XPlayer.Windows
                 StopPlayback();
                 lesson = null;
                 play.Enabled = false;
-                ShowMessage("این جلسه قفل است.\n" + PlayerService.Text(item, "description"), false);
+                string contact = PlayerService.Text(item, "course_contact");
+                string support = contact.Length == 0 ? "" : "\nراه تماس برای دسترسی: " + contact;
+                ShowMessage("این جلسه قفل است.\n" + PlayerService.Text(item, "description") + support, false);
                 return;
             }
             await OpenLesson(item);

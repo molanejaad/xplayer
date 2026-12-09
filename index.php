@@ -311,22 +311,6 @@ try {
                 go('license-bulk#batch-results');
             }
         }
-        if ($page === 'licenses' && $action === 'batch_edit') {
-            $ids = $_POST['license_ids'] ?? [];
-            $limits = [];
-            foreach (array_keys(PLATFORM_LABELS) as $platform) {
-                $limit = field($platform . '_device_limit', 2, false);
-                if ($limit !== '') $limits[$platform] = batchInt($limit, 0, 9);
-            }
-            $enabled = field('batch_enabled', 1, false);
-            if (!is_array($ids) || !in_array($enabled, ['', '0', '1'], true)) {
-                throw new DomainException('تنظیمات ویرایش دسته‌ای معتبر نیست.');
-            }
-            $count = editLicenseBatch($publisher, $ids, $limits,
-                $enabled === '' ? null : (int) $enabled);
-            $_SESSION['batch_notice'] = "تغییرات برای $count لایسنس ذخیره شد.";
-            go('licenses');
-        }
         throw new DomainException('درخواست ناشناخته است.');
     }
 
@@ -439,8 +423,8 @@ try {
         $filters = ['n.publisher_id=?'];
         $params = [$publisher];
         if ($search !== '') {
-            $filters[] = '(n.label LIKE ? OR n.viewer_contact LIKE ? OR n.public_id=?)';
-            array_push($params, "%$search%", "%$search%", $search);
+            $filters[] = '(n.label LIKE ? OR n.public_id=?)';
+            array_push($params, "%$search%", $search);
         }
         if (isset($filterCourses[$courseFilter])) {
             $filters[] = 'EXISTS (SELECT 1 FROM license_courses cf WHERE cf.license_id=n.id AND cf.course_id=?)';
@@ -456,8 +440,7 @@ try {
             (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
             FROM licenses n WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
-        $batchNotice = $_SESSION['batch_notice'] ?? '';
-        unset($_SESSION['new_key'], $_SESSION['batch_notice']);
+        unset($_SESSION['new_key']);
     }
     if ($page === 'watch') {
         $browser = browserHash();

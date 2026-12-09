@@ -89,12 +89,11 @@
                     <legend data-batch-row-title>لایسنس</legend>
                     <div class="batch-grid">
                         <label>نام لایسنس<input data-batch-name maxlength="180" required></label>
-                        <label>راه تماس (اختیاری)<input data-batch-contact maxlength="254"></label>
                     </div>
                     <label>دوره‌ها
                         <select data-batch-course multiple required>
                             <?php foreach ($bulkCourses as $courseId => $name): ?>
-                                <option value="<?= (int) $courseId ?>"><?= e($name) ?> · <?= (int) $courseId ?></option>
+                                <option value="<?= (int) $courseId ?>"><?= e($name) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>

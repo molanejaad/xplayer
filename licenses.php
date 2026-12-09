@@ -20,7 +20,7 @@ function licenseIds(mixed $values): array
     return array_values($ids);
 }
 
-function normalizeLicense(array $input): array
+function normalizeLicense(array $input, bool $fullOnly = false): array
 {
     $label = $input['label'] ?? '';
     $contact = $input['viewer_contact'] ?? '';
@@ -45,6 +45,9 @@ function normalizeLicense(array $input): array
         }
         [$id] = licenseIds([$course['id']]);
         $mode = $course['mode'] ?? 'full';
+        if ($fullOnly && $mode !== 'full') {
+            throw new DomainException('API فقط دسترسی کامل به دوره می‌دهد.');
+        }
         $visibility = $course['locked_visibility'] ?? 'show';
         if (isset($grants[$id]) || !in_array($mode, ['full', 'selected'], true) ||
             !in_array($visibility, ['show', 'hide'], true)) {
@@ -65,7 +68,8 @@ function normalizeLicense(array $input): array
         }
         ksort($states, SORT_NUMERIC);
         if ($mode === 'full' && ($chapters || $lessons || $excluded || $states)) {
-            throw new DomainException('برای استثناها یا قسمت‌های مشخص، حالت انتخابی را انتخاب کنید.');
+            throw new DomainException($fullOnly ? 'API فقط دسترسی کامل به دوره می‌دهد.' :
+                'برای استثناها یا قسمت‌های مشخص، حالت انتخابی را انتخاب کنید.');
         }
         $grant = [
             'id' => $id,
@@ -126,7 +130,7 @@ function licenseForm(): array
         $limits[$platform] = filter_var($_POST[$platform . '_device_limit'] ?? null, FILTER_VALIDATE_INT);
     }
     return normalizeLicense([
-        'label' => field('label'), 'viewer_contact' => field('viewer_contact', 254, false),
+        'label' => field('label'),
         'device_limits' => $limits,
         'enabled' => isset($_POST['enabled']), 'courses' => $courses,
     ]);
@@ -203,8 +207,8 @@ function writeLicense(int $publisher, int $id, array $input): array
         }
         $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits($license);
         verifyPlatformLimits($id, $limits);
-        query('UPDATE licenses SET label=?,viewer_contact=?,device_limit=?,web_device_limit=?,android_device_limit=?,windows_device_limit=?,enabled=? WHERE id=?',
-            [$input['label'], $input['viewer_contact'], max(1, $limits['web']), $limits['web'], $limits['android'], $limits['windows'], (int) $input['enabled'], $id]);
+        query('UPDATE licenses SET label=?,device_limit=?,web_device_limit=?,android_device_limit=?,windows_device_limit=?,enabled=? WHERE id=?',
+            [$input['label'], max(1, $limits['web']), $limits['web'], $limits['android'], $limits['windows'], (int) $input['enabled'], $id]);
         foreach (['license_courses', 'license_chapters', 'license_lessons', 'license_exclusions', 'license_lesson_visibility'] as $table) {
             query("DELETE FROM $table WHERE license_id=?", [$id]);
         }
@@ -215,7 +219,7 @@ function writeLicense(int $publisher, int $id, array $input): array
         $key = licenseKey($reference, true);
         $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits([]);
         query('INSERT INTO licenses (label,viewer_contact,device_limit,web_device_limit,android_device_limit,windows_device_limit,enabled,publisher_id,key_hash,public_id,copy_ready)
-            VALUES (?,?,?,?,?,?,?,?,?,?,1)', [$input['label'], $input['viewer_contact'], max(1, $limits['web']),
+            VALUES (?,?,?,?,?,?,?,?,?,?,1)', [$input['label'], '', max(1, $limits['web']),
                 $limits['web'], $limits['android'], $limits['windows'], (int) $input['enabled'], $publisher, hash('sha256', $key), $reference]);
         $id = (int) $db->lastInsertId();
     }

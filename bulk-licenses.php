@@ -85,7 +85,6 @@ function previewLicenseBatch(int $publisher, array $rows): array
             }
             $input = normalizeLicense([
                 'label' => $entry['name'] ?? '',
-                'viewer_contact' => $entry['contact'] ?? '',
                 'device_limits' => platformLimits($defaults),
                 'enabled' => (bool) $defaults['enabled'],
                 'courses' => array_map(static fn(int $id): array => ['id' => $id, 'mode' => 'full'], $identifiers),
@@ -151,26 +150,6 @@ function issueLicenseBatch(int $publisher, array $preview, array $limits): array
         query('UPDATE license_batch_issues SET license_ids=? WHERE publisher_id=? AND token=?',
             [json_encode(array_column($results, 'id'), JSON_THROW_ON_ERROR), ...$reference]);
         return $results;
-    });
-}
-
-function editLicenseBatch(int $publisher, array $ids, array $limits, ?int $enabled): int
-{
-    $ids = licenseIds($ids);
-    if (!$ids || count($ids) > LICENSE_BATCH_LIMIT || (!$limits && $enabled === null)) {
-        throw new DomainException('بین ۱ تا ۱۰۰ لایسنس و دست‌کم یک تغییر انتخاب کنید.');
-    }
-    return transaction(function () use ($publisher, $ids, $limits, $enabled): int {
-        foreach ($ids as $id) {
-            $current = row('SELECT web_device_limit,android_device_limit,windows_device_limit,enabled FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE',
-                [$id, $publisher]);
-            if (!$current) throw new DomainException('یکی از لایسنس‌های انتخابی در حساب شما وجود ندارد.');
-            verifyPlatformLimits($id, $limits);
-            $updated = $limits + platformLimits($current);
-            query('UPDATE licenses SET device_limit=?,web_device_limit=?,android_device_limit=?,windows_device_limit=?,enabled=? WHERE id=?',
-                [max(1, $updated['web']), $updated['web'], $updated['android'], $updated['windows'], $enabled ?? $current['enabled'], $id]);
-        }
-        return count($ids);
     });
 }
 

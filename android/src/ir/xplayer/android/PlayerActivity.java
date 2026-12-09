@@ -329,6 +329,7 @@ public final class PlayerActivity extends Activity {
                     add(parts, text(lesson.optString("title") + " · قفل‌شده", 16, MUTED, true));
                     if (!lesson.optString("description").isEmpty())
                         add(parts, text(lesson.optString("description"), 15, MUTED, false));
+                    if (!contact.isEmpty()) add(parts, text("راه تماس برای دسترسی: " + contact, 14, MUTED, false));
                 }
             }
             add(body, parts);

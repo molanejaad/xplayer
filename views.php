@@ -24,20 +24,6 @@ function descriptionInput(string $value = ''): void
     echo '<label>توضیحات<textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
 }
 
-function copyContentId(string $type, string $label, int $id): void
-{
-    $input = $type . '-id-' . $id;
-    $status = $type . '-copy-' . $id;
-    ?>
-    <div class="content-id">
-        <label for="<?= e($input) ?>"><?= e($label) ?></label>
-        <input id="<?= e($input) ?>" dir="ltr" readonly value="<?= $id ?>">
-        <button type="button" class="plain" data-copy="<?= e($input) ?>" data-copy-status="<?= e($status) ?>">کپی شناسه</button>
-        <span id="<?= e($status) ?>" class="muted" role="status"></span>
-    </div>
-    <?php
-}
-
 function deleteForm(string $type, int $id, string $label, string $confirmation): void
 {
     ?>
@@ -95,6 +81,9 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
                                 <details class="watch-locked" data-locked="<?= $lessonId ?>">
                                     <summary><?= e($lesson['title']) ?> <small>قفل‌شده</small></summary>
                                     <p><?= e($lesson['description']) ?></p>
+                                    <?php if ($course['contact'] !== ''): ?>
+                                        <p>پشتیبانی دوره <bdi><?= e($course['contact']) ?></bdi></p>
+                                    <?php endif; ?>
                                 </details>
                             <?php endif; ?>
                         <?php endforeach; ?>
@@ -243,7 +232,7 @@ $playerOnly = $playerHost && $page === 'watch';
         <summary>ساخت دوره</summary>
         <form method="post" class="stack">
             <?php form('course'); titleInput(); descriptionInput(); ?>
-            <label>راه ارتباط با ناشر<input name="contact" maxlength="2000" placeholder="شماره، ایمیل یا آدرس صفحهٔ تماس"></label>
+            <label>راه تماس برای دسترسی به بخش‌های قفل‌شده<input name="contact" maxlength="2000" placeholder="شماره، ایمیل یا آدرس صفحهٔ تماس"></label>
             <button>ایجاد دوره</button>
         </form>
     </details>
@@ -251,19 +240,17 @@ $playerOnly = $playerHost && $page === 'watch';
         <article class="card">
             <h2><?= e($course['title']) ?></h2>
             <p><?= e($course['description']) ?></p>
-            <?php copyContentId('course', 'شناسهٔ دوره', (int) $course['id']); ?>
             <details><summary>تنظیمات دوره</summary>
                 <form method="post" class="stack">
                     <?php form('course', ['id' => $course['id']]); titleInput($course['title']); descriptionInput($course['description']); ?>
-                    <label>راه ارتباط با ناشر<input name="contact" maxlength="2000" value="<?= e($course['contact']) ?>"></label>
+                    <label>راه تماس برای دسترسی به بخش‌های قفل‌شده<input name="contact" maxlength="2000" value="<?= e($course['contact']) ?>"></label>
                     <button>ذخیرهٔ دوره</button>
                 </form>
                 <?php deleteForm('course', (int) $course['id'], 'حذف دوره', 'دوره به همراه همهٔ فصل‌ها، جلسه‌ها و دسترسی‌های مربوط حذف شود؟'); ?>
             </details>
             <?php foreach ($course['chapters'] as $chapter): ?>
                 <details class="chapter" id="chapter-<?= (int) $chapter['id'] ?>"<?= (int) $chapter['id'] === $openChapter ? ' open' : '' ?>>
-                    <summary><?= e($chapter['title']) ?> <small><?= count($chapter['lessons']) ?> جلسه · شناسهٔ فصل <bdi><?= (int) $chapter['id'] ?></bdi></small></summary>
-                    <?php copyContentId('chapter', 'شناسهٔ فصل', (int) $chapter['id']); ?>
+                    <summary><?= e($chapter['title']) ?> <small><?= count($chapter['lessons']) ?> جلسه</small></summary>
                     <details><summary>ویرایش فصل</summary>
                         <form method="post" class="stack">
                             <?php form('chapter', ['id' => $chapter['id']]); titleInput($chapter['title']); positionInput((int) $chapter['position']); ?>
@@ -273,8 +260,7 @@ $playerOnly = $playerHost && $page === 'watch';
                     </details>
                     <?php foreach ($chapter['lessons'] as $lesson): ?>
                         <details class="lesson" id="lesson-<?= (int) $lesson['id'] ?>"<?= (int) $lesson['id'] === $openLesson ? ' open' : '' ?>>
-                            <summary><?= e($lesson['title']) ?> <small>شناسهٔ قسمت <bdi><?= (int) $lesson['id'] ?></bdi></small></summary>
-                            <?php copyContentId('lesson', 'شناسهٔ قسمت', (int) $lesson['id']); ?>
+                            <summary><?= e($lesson['title']) ?></summary>
                             <?php if ($lesson['is_hls']): ?>
                                 <p role="status" data-hls-status="<?= (int) $lesson['id'] ?>"></p>
                             <?php endif; ?>
@@ -326,7 +312,7 @@ $playerOnly = $playerHost && $page === 'watch';
     <section class="card stack">
         <h2><?= $apiKey ? 'کلید API فعال است' : 'کلید API فعال ندارید' ?></h2>
         <?php if ($apiKey): ?><p>ابتدای کلید <bdi><?= e($apiKey['prefix']) ?>…</bdi></p><?php endif; ?>
-        <p>فروشگاه می‌تواند شناسهٔ دوره‌ها، فصل‌ها و قسمت‌ها را بخواند و برای هر سفارش لایسنس صادر کند.</p>
+        <p>فروشگاه می‌تواند شناسهٔ دوره‌ها را بخواند و برای هر سفارش لایسنس با دسترسی کامل صادر کند.</p>
         <div class="actions">
             <form method="post"<?= $apiKey ? ' data-confirm="کلید فعلی باطل شود و کلید تازه صادر شود؟"' : '' ?>>
                 <?php form('rotate_api_key'); ?>
@@ -374,7 +360,6 @@ $playerOnly = $playerHost && $page === 'watch';
         <a href="?page=license" class="button">ساخت لایسنس</a>
         <a href="?page=license-bulk" class="button secondary">صدور دسته‌ای</a>
     </div></div>
-    <?php if ($batchNotice): ?><p class="notice" role="status"><?= e($batchNotice) ?></p><?php endif; ?>
     <?php if ($newKey): ?>
         <section class="notice stack">
             <label>کلید لایسنس ساخته شد.
@@ -386,7 +371,7 @@ $playerOnly = $playerHost && $page === 'watch';
     <?php endif; ?>
     <form method="get" class="card batch-filters">
         <input type="hidden" name="page" value="licenses">
-        <label>جست‌وجو<input name="q" value="<?= e($search) ?>" placeholder="نام، راه تماس یا شناسه"></label>
+        <label>جست‌وجو<input name="q" value="<?= e($search) ?>" placeholder="نام یا شناسه"></label>
         <label>دوره<select name="course">
             <option value="">همهٔ دوره‌ها</option>
             <?php foreach ($filterCourses as $courseId => $title): ?>
@@ -401,35 +386,19 @@ $playerOnly = $playerHost && $page === 'watch';
         <button>اعمال فیلتر</button>
     </form>
     <?php if (!$licenses): ?><p class="card">لایسنسی برای نمایش پیدا نشد.</p><?php endif; ?>
-    <?php if ($licenses): ?>
-        <details class="card">
-            <summary>ویرایش دسته‌ای لایسنس‌های انتخاب‌شده</summary>
-            <form method="post" id="license-batch-edit" class="batch-filters" data-batch-edit>
-                <?php form('batch_edit'); ?>
-                <label>وضعیت<select name="batch_enabled"><option value="">بدون تغییر</option><option value="1">فعال</option><option value="0">غیرفعال</option></select></label>
-                <label>سقف وب<input name="web_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
-                <label>سقف اندروید<input name="android_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
-                <label>سقف ویندوز<input name="windows_device_limit" type="number" min="0" max="9" placeholder="بدون تغییر"></label>
-                <label class="check"><input type="checkbox" data-batch-select-all> انتخاب نتیجه‌های فیلتر</label>
-                <button>ذخیرهٔ تغییرات</button>
-                <span data-batch-edit-status role="status"></span>
-            </form>
-        </details>
-    <?php endif; ?>
     <?php foreach ($licenses as $item): ?>
         <article class="card license-card">
             <div><h2><?= e($item['label']) ?></h2>
-                <?php if ($item['viewer_contact']): ?><p><?= e($item['viewer_contact']) ?></p><?php endif; ?>
                 <div class="license-meta"><span class="badge<?= $item['enabled'] ? ' live' : '' ?>"><?= $item['enabled'] ? 'فعال' : 'غیرفعال' ?></span>
                     <?php if ($item['course_count'] > 1): ?><span class="badge">Full Package · <?= (int) $item['course_count'] ?> دوره</span><?php endif; ?>
                     <span>وب · <?= (int) $item['web_used'] ?> از <?= (int) $item['web_device_limit'] ?></span>
                     <span>اندروید · <?= (int) $item['android_used'] ?> از <?= (int) $item['android_device_limit'] ?></span>
                     <span>ویندوز · <?= (int) $item['windows_used'] ?> از <?= (int) $item['windows_device_limit'] ?></span>
-                    <span>شناسه <code dir="ltr"><?= e($item['public_id']) ?></code></span>
                 </div>
             </div>
             <div class="actions">
-                <label class="check"><input type="checkbox" form="license-batch-edit" name="license_ids[]" value="<?= (int) $item['id'] ?>" data-batch-choice> انتخاب</label>
+                <button type="button" class="secondary" data-copy-license-id="<?= e($item['public_id']) ?>">کپی شناسه</button>
+                <span class="muted" role="status" data-license-id-status></span>
                 <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="button secondary">ویرایش</a>
                 <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
                     <?php form('copy_license', ['id' => $item['id']]); ?>
@@ -447,7 +416,6 @@ $playerOnly = $playerHost && $page === 'watch';
         <form method="post" class="stack card">
             <?php form('license', ['id' => $id]); ?>
             <label>عنوان لایسنس<input name="label" maxlength="180" required value="<?= e($license['label'] ?? '') ?>"></label>
-            <label>مشخصات یا راه تماس بیننده<input name="viewer_contact" maxlength="254" value="<?= e($license['viewer_contact'] ?? '') ?>"></label>
             <div class="batch-grid">
                 <label>سقف وب<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) ($license['web_device_limit'] ?? 1) ?>" required></label>
                 <label>سقف اندروید<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) ($license['android_device_limit'] ?? 1) ?>" required></label>
@@ -463,7 +431,7 @@ $playerOnly = $playerHost && $page === 'watch';
                 $name = 'courses[' . $courseId . ']';
             ?>
                 <fieldset class="grant stack">
-                    <legend><?= e($course['title']) ?> <small>شناسه <?= $courseId ?></small></legend>
+                    <legend><?= e($course['title']) ?></legend>
                     <label class="check"><input type="checkbox" name="<?= $name ?>[enabled]" data-grant-enabled<?= checked($policy !== null) ?>> افزودن این دوره به لایسنس</label>
                     <label>دسترسی به دوره
                         <select name="<?= $name ?>[mode]" data-grant-mode>
@@ -486,7 +454,7 @@ $playerOnly = $playerHost && $page === 'watch';
                             $fullChapter = $inherited && !$hasLegacyExceptions;
                         ?>
                             <details class="chapter" data-grant-chapter>
-                                <summary><?= e($chapter['title']) ?> <small>شناسهٔ فصل <bdi><?= $chapterId ?></bdi></small></summary>
+                                <summary><?= e($chapter['title']) ?></summary>
                                 <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]" data-grant-chapter-all<?= checked($fullChapter) ?>> همهٔ قسمت‌های فعلی و آیندهٔ فصل</label>
                                 <?php if ($hasLegacyExceptions): ?><p>این فصل قبلاً استثنا داشت. هنگام ذخیره، دسترسی قسمت‌های فعلی طبق انتخاب‌های زیر اعمال می‌شود.</p><?php endif; ?>
                                 <?php foreach ($chapter['lessons'] as $lesson):
@@ -496,7 +464,7 @@ $playerOnly = $playerHost && $page === 'watch';
                                     $state = $canPlay ? 'play' : ($policy['lesson_states'][$lessonId] ?? $defaultState);
                                 ?>
                                     <label class="grant-lesson">
-                                        <span><?= e($lesson['title']) ?> <small class="muted">شناسهٔ قسمت <bdi><?= $lessonId ?></bdi></small></span>
+                                        <span><?= e($lesson['title']) ?></span>
                                         <select name="<?= $name ?>[lesson_states][<?= $lessonId ?>]" data-grant-lesson<?= $fullChapter ? ' disabled' : '' ?>>
                                             <option value="play"<?= $state === 'play' ? ' selected' : '' ?>>اجازهٔ پخش</option>
                                             <option value="locked"<?= $state === 'locked' ? ' selected' : '' ?>>قفل برای بیننده</option>
