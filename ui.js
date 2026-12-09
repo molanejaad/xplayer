@@ -3,10 +3,12 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     const file = form.querySelector('[data-file]');
     const url = form.querySelector('[data-url]');
     const text = form.querySelector('[data-text]');
+    const watermark = form.querySelector('[data-lesson-watermark-fields]');
     const sync = () => {
         file.hidden = type.value !== 'upload';
         url.hidden = !['link', 'video'].includes(type.value);
         text.hidden = type.value !== 'text';
+        watermark.hidden = watermark.disabled = !['upload', 'video'].includes(type.value);
         file.querySelector('input').required = !file.hidden;
         url.querySelector('input').required = !url.hidden;
     };
@@ -163,7 +165,8 @@ for (const form of document.querySelectorAll('.lesson-form')) {
 
 for (const button of document.querySelectorAll('[data-copy-license-id]')) {
     button.addEventListener('click', async () => {
-        const status = button.parentElement.querySelector('[data-license-id-status]');
+        const status = button.closest('.license-card').querySelector('.copy-feedback');
+        status.textContent = '';
         try {
             await navigator.clipboard.writeText(button.dataset.copyLicenseId);
             status.textContent = 'شناسه کپی شد.';
@@ -272,7 +275,7 @@ for (const label of document.querySelectorAll('[data-hls-status]')) {
 }
 
 for (const video of document.querySelectorAll('[data-hls-lesson]')) {
-    const message = video.parentElement.querySelector('[data-hls-message]');
+    const message = video.closest('.player').querySelector('[data-hls-message]');
     let timer;
     let pending = false;
     let started = false;
@@ -486,12 +489,15 @@ if (bulkManual) {
 
 for (const watermark of document.querySelectorAll('[data-video-watermark]')) {
     const video = watermark.parentElement.querySelector('video');
+    const fixed = watermark.parentElement.querySelector('[data-fixed-lesson-watermark]');
     const texts = JSON.parse(watermark.dataset.texts);
     let position = 0;
     let timer;
     const display = () => {
         watermark.hidden = false;
-        watermark.dataset.corner = String(position % 4);
+        const top = fixed?.dataset.position.startsWith('bottom-') ||
+            (!fixed?.dataset.position.startsWith('top-') && position % 4 < 2);
+        watermark.dataset.position = (top ? 'top-' : 'bottom-') + (position % 2 === 0 ? 'right' : 'left');
         watermark.textContent = texts[position % texts.length];
         position++;
     };
@@ -503,4 +509,9 @@ for (const watermark of document.querySelectorAll('[data-video-watermark]')) {
     });
     video.addEventListener('pause', stop);
     video.addEventListener('ended', stop);
+}
+
+for (const watermark of document.querySelectorAll('[data-fixed-lesson-watermark]')) {
+    const video = watermark.parentElement.querySelector('video');
+    video.addEventListener('playing', () => { watermark.hidden = false; });
 }

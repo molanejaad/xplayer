@@ -202,14 +202,18 @@ try {
                 if ($lesson['kind'] === 'text') {
                     query('UPDATE lessons SET title=?,description=?,position=?,source=? WHERE id=?', [$title, $description, $position, readLessonText(), $target]);
                 } else {
-                    query('UPDATE lessons SET title=?,description=?,position=? WHERE id=?', [$title, $description, $position, $target]);
+                    $mark = in_array($lesson['kind'], ['upload', 'video'], true) && isset($_POST['watermark_text'])
+                        ? readLessonWatermark() : ($lesson['lesson_watermark'] ?? null);
+                    query('UPDATE lessons SET title=?,description=?,position=?,lesson_watermark=? WHERE id=?',
+                        [$title, $description, $position, $mark, $target]);
                 }
             } else {
                 $chapter = (int) ($_POST['chapter'] ?? 0);
                 owned('chapter', $chapter, $publisher);
                 $kind = $_POST['kind'] ?? '';
+                $mark = in_array($kind, ['upload', 'video'], true) ? readLessonWatermark() : null;
                 $source = null;
-                $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source, $db): int {
+                $create = function () use ($chapter, $title, $description, $position, $kind, $mark, $config, &$source, $db): int {
                     $source = match ($kind) {
                         'upload' => uploadVideo($config, $source),
                         'video', 'link' => webUrl(field('source', 2000)),
@@ -217,11 +221,11 @@ try {
                         default => throw new DomainException('نوع محتوا را انتخاب کنید.'),
                     };
                     if ($kind === 'upload' && hlsAsset($source)) {
-                        query("INSERT INTO lessons (chapter_id,title,description,position,kind,source,video_status) VALUES (?,?,?,?,?,?,'processing')",
-                            [$chapter, $title, $description, $position, $kind, $source]);
+                        query("INSERT INTO lessons (chapter_id,title,description,position,kind,source,lesson_watermark,video_status) VALUES (?,?,?,?,?,?,?,'processing')",
+                            [$chapter, $title, $description, $position, $kind, $source, $mark]);
                     } else {
-                        query('INSERT INTO lessons (chapter_id,title,description,position,kind,source) VALUES (?,?,?,?,?,?)',
-                            [$chapter, $title, $description, $position, $kind, $source]);
+                        query('INSERT INTO lessons (chapter_id,title,description,position,kind,source,lesson_watermark) VALUES (?,?,?,?,?,?,?)',
+                            [$chapter, $title, $description, $position, $kind, $source, $mark]);
                     }
                     return (int) $db->lastInsertId();
                 };

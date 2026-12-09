@@ -24,6 +24,21 @@ function descriptionInput(string $value = ''): void
     echo '<label>توضیحات<textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
 }
 
+function lessonWatermarkFields(?array $mark = null): void
+{
+    ?>
+    <fieldset class="batch-grid" data-lesson-watermark-fields>
+        <legend>واترمارک ویدئو</legend>
+        <label>متن واترمارک<input name="watermark_text" maxlength="180" value="<?= e($mark['text'] ?? '') ?>" placeholder="اختیاری"></label>
+        <label>محل نمایش<select name="watermark_position">
+            <?php foreach (WATERMARK_POSITIONS as $position => $label): ?>
+                <option value="<?= e($position) ?>"<?= ($mark['position'] ?? 'top-right') === $position ? ' selected' : '' ?>><?= e($label) ?></option>
+            <?php endforeach; ?>
+        </select></label>
+    </fieldset>
+    <?php
+}
+
 function deleteForm(string $type, int $id, string $label, string $confirmation): void
 {
     ?>
@@ -267,6 +282,7 @@ $playerOnly = $playerHost && $page === 'watch';
                             <form method="post" class="stack">
                                 <?php form('lesson', ['id' => $lesson['id']]); titleInput($lesson['title']); descriptionInput($lesson['description']); positionInput((int) $lesson['position']); ?>
                                 <?php if ($lesson['kind'] === 'text') textEditor($lesson['body'] ?? ''); ?>
+                                <?php if (in_array($lesson['kind'], ['upload', 'video'], true)) lessonWatermarkFields(videoLessonMark($lesson)); ?>
                                 <button>ذخیرهٔ جلسه</button>
                             </form>
                             <?php deleteForm('lesson', (int) $lesson['id'], 'حذف جلسه', 'این جلسه حذف شود؟'); ?>
@@ -282,6 +298,7 @@ $playerOnly = $playerHost && $page === 'watch';
                             <label data-file>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
                             <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000"></label>
                             <div data-text hidden><?php textEditor(); ?></div>
+                            <?php lessonWatermarkFields(); ?>
                             <button data-lesson-submit>ایجاد جلسه</button>
                             <div class="lesson-progress" data-lesson-progress hidden>
                                 <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
@@ -397,12 +414,17 @@ $playerOnly = $playerHost && $page === 'watch';
                 </div>
             </div>
             <div class="actions">
-                <button type="button" class="secondary" data-copy-license-id="<?= e($item['public_id']) ?>">کپی شناسه</button>
-                <span class="muted" role="status" data-license-id-status></span>
-                <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="button secondary">ویرایش</a>
+                <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="button secondary license-action">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6 4 4M4 20l5-1L20 8l-4-4L5 15z"/></svg>ویرایش
+                </a>
+                <button type="button" class="secondary license-action" data-copy-license-id="<?= e($item['public_id']) ?>">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></svg>کپی شناسه
+                </button>
                 <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
                     <?php form('copy_license', ['id' => $item['id']]); ?>
-                    <button class="secondary">کپی کلید</button>
+                    <button class="secondary license-action">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="16" cy="8" r="4"/><path d="M13 11 4 20m3-3 2 2m0-4 2 2"/></svg>کپی کلید
+                    </button>
                 </form>
             </div>
             <div class="copy-feedback" aria-live="polite"></div>
@@ -504,7 +526,6 @@ $playerOnly = $playerHost && $page === 'watch';
                     <div class="video-frame">
                         <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
                             <video controls playsinline crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
-                            <p role="status" data-hls-message></p>
                         <?php else: ?>
                             <video controls playsinline preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
                         <?php endif; ?>
@@ -513,7 +534,14 @@ $playerOnly = $playerHost && $page === 'watch';
                                 data-texts="<?= e(json_encode($playingWatermark['texts'], JSON_UNESCAPED_UNICODE)) ?>"
                                 data-interval="<?= (int) $playingWatermark['interval_seconds'] ?>"></span>
                         <?php endif; ?>
+                        <?php if ($lessonMark = videoLessonMark($playing)): ?>
+                            <span class="video-watermark" dir="auto" aria-hidden="true" hidden data-fixed-lesson-watermark
+                                data-position="<?= e($lessonMark['position']) ?>"><?= e($lessonMark['text']) ?></span>
+                        <?php endif; ?>
                     </div>
+                    <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
+                        <p role="status" data-hls-message></p>
+                    <?php endif; ?>
                 <?php endif; ?>
             <?php elseif ($id): ?>
                 <h2>جلسه در دسترس نیست</h2><p>برای باز شدن این جلسه باید دسترسی آن در لایسنس شما فعال شود.</p>

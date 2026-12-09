@@ -63,6 +63,7 @@ CREATE TABLE lessons (
     kind ENUM('upload','video','link','text') NOT NULL,
     source MEDIUMTEXT NOT NULL,
     video_status ENUM('processing','ready','failed') DEFAULT NULL,
+    lesson_watermark JSON NULL,
     FOREIGN KEY (chapter_id) REFERENCES chapters(id)
 ) ENGINE=InnoDB;
 
