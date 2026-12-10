@@ -24,6 +24,7 @@ namespace Videro.Windows
         private readonly System.Windows.Forms.Timer monitor = new System.Windows.Forms.Timer { Interval = 500 };
         private readonly Panel playerSurface = new Panel();
         private readonly Panel videoBox = new Panel();
+        private readonly RichTextBox lessonReading = new RichTextBox();
         private readonly Label message = new Label();
         private readonly Label heading = new Label();
         private readonly Label timing = new Label();
@@ -158,6 +159,18 @@ namespace Videro.Windows
             message.BackColor = Color.Black;
             videoBox.Controls.Add(message);
             message.BringToFront();
+            lessonReading.Dock = DockStyle.Fill;
+            lessonReading.AccessibleName = "متن جلسه";
+            lessonReading.ReadOnly = true;
+            lessonReading.DetectUrls = false;
+            lessonReading.RightToLeft = RightToLeft.Yes;
+            lessonReading.WordWrap = true;
+            lessonReading.ScrollBars = RichTextBoxScrollBars.Vertical;
+            lessonReading.BackColor = Ink;
+            lessonReading.ForeColor = Color.White;
+            lessonReading.BorderStyle = BorderStyle.None;
+            lessonReading.Visible = false;
+            videoBox.Controls.Add(lessonReading);
             ConfigureLabel(watermark, "", Color.White, false);
             watermark.Dock = DockStyle.None;
             watermark.AutoSize = true;
@@ -370,7 +383,7 @@ namespace Videro.Windows
                 string kind = PlayerService.Text(response, "kind");
                 if (kind == "text")
                 {
-                    ShowMessage(WebUtility.HtmlDecode(Regex.Replace(PlayerService.Text(response, "body"), "<[^>]*>", " ")), false);
+                    ShowTextLesson(PlayerService.Text(response, "body"));
                     return;
                 }
                 if (kind == "link")
@@ -608,11 +621,28 @@ namespace Videro.Windows
 
         private void ShowMessage(string value, bool blocked)
         {
+            lessonReading.Hide();
             message.Text = value;
             message.ForeColor = blocked ? Orange : Muted;
             message.Visible = true;
             message.BringToFront();
             tasks.Visible = blocked;
+        }
+
+        private void ShowTextLesson(string html)
+        {
+            string lines = Regex.Replace(html, @"<br\s*/?>|</(?:div|p|h[234]|li|blockquote)>", "\n",
+                RegexOptions.IgnoreCase);
+            lines = Regex.Replace(lines, @"<li\b[^>]*>", "• ", RegexOptions.IgnoreCase);
+            lessonReading.Text = WebUtility.HtmlDecode(Regex.Replace(lines, "<[^>]*>", "")).Trim();
+            lessonReading.SelectAll();
+            lessonReading.SelectionAlignment = HorizontalAlignment.Right;
+            lessonReading.Select(0, 0);
+            message.Hide();
+            tasks.Hide();
+            lessonReading.Show();
+            lessonReading.BringToFront();
+            lessonReading.ScrollToCaret();
         }
 
         private static string FormatTime(double value)

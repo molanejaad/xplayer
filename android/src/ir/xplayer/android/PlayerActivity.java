@@ -418,6 +418,9 @@ public final class PlayerActivity extends Activity {
         addDescription(lesson.optString("description"));
         if (content.optString("kind").equals("text")) {
             TextView rich = text("", 17, Color.WHITE, false);
+            rich.setGravity(Gravity.TOP | Gravity.RIGHT);
+            rich.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL);
+            rich.setLineSpacing(dp(4), 1f);
             rich.setText(Html.fromHtml(content.optString("body"), Html.FROM_HTML_MODE_COMPACT));
             add(body, rich);
         } else {

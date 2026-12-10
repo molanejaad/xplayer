@@ -187,12 +187,21 @@ input, select, textarea { border-width: 2px; }
 .toolbar, .toolbar-buttons { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; }
 .toolbar { background: #302018; padding: 12px; }
 .toolbar button, .toolbar input, .toolbar select { background: #211710; border: 1px solid #6c4632; min-height: 36px; padding: 4px 8px; font-size: .85rem; }
+.toolbar button { color: #fff0e4; }
 .toolbar input[type=color] { width: 45px; }
 .editor-surface { min-height: 160px; padding: 14px; outline-offset: -3px; }
 .rich-text { overflow-wrap: anywhere; line-height: 2; }
 .rich-text p { color: inherit; }
 .rich-text h3 { color: #ffbf94; }
-.lesson-reading { margin-top: 20px; padding-top: 18px; border-top: 2px solid var(--line); }
+.lesson-reading {
+    margin-top: 20px;
+    padding: 18px 4px 8px;
+    border-top: 2px solid var(--line);
+    text-align: right;
+    max-height: 65vh;
+    overflow-y: auto;
+}
+.lesson-reading > :first-child { margin-block-start: 0; }
 .otp-note { margin-top: 12px; }
 .otp-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .otp-actions button:disabled { opacity: .65; cursor: default; }

@@ -570,7 +570,7 @@ $playerOnly = $playerHost && $page === 'watch';
                 <h2><?= e($playing['title']) ?></h2>
                 <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
                 <?php if ($playing['kind'] === 'text'): ?>
-                    <article class="rich-text lesson-reading"><?= lessonText($playing['source']) ?></article>
+                    <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
                 <?php elseif ($playing['kind'] === 'video'): ?>
                     <p class="notice">ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p>
                 <?php else: ?>
