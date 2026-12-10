@@ -258,10 +258,10 @@ a.app-download-option:focus-visible .app-download-icon,
 .video-watermark { position: absolute; z-index: 1; pointer-events: none; user-select: none;
     max-width: 75%; overflow-wrap: anywhere; color: #fff; background: #0008; padding: 2px 6px;
     text-shadow: 0 1px 3px #000; border-radius: 4px; font-size: .83em; }
-.video-watermark[data-position^="top-"] { top: 8%; }
+.video-watermark[data-position^="top-"] { top: min(var(--watermark-margin, 8%), 25%); }
 .video-watermark[data-position^="middle-"] { top: 50%; translate: var(--watermark-x, 0) -50%; }
-.video-watermark[data-position^="bottom-"] { bottom: max(52px, 17%); }
-.video-watermark[data-position$="-left"] { left: 5%; }
-.video-watermark[data-position$="-right"] { right: 5%; }
+.video-watermark[data-position^="bottom-"] { bottom: max(52px, min(var(--watermark-margin, 17%), 30%)); }
+.video-watermark[data-position$="-left"] { left: min(var(--watermark-margin, 5%), 25%); }
+.video-watermark[data-position$="-right"] { right: min(var(--watermark-margin, 5%), 25%); }
 .video-watermark[data-position$="-center"] { left: 50%; --watermark-x: -50%; translate: -50% var(--watermark-y, 0); }
 .video-watermark[data-position="middle-center"] { --watermark-y: -50%; }

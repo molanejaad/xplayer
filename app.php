@@ -358,7 +358,9 @@ function activate(string $key): void
     $platform = viewerPlatform();
     $name = PLATFORM_LABELS[$platform];
     transaction(function () use ($key, $browser, $platform, $name) {
-        $license = row('SELECT * FROM licenses WHERE key_hash=? AND enabled=1 FOR UPDATE', [hash('sha256', $key)]);
+        $license = row('SELECT n.* FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id
+            WHERE n.key_hash=? AND n.enabled=1 AND (o.test_expires_at IS NULL OR o.test_expires_at>UNIX_TIMESTAMP()) FOR UPDATE',
+            [hash('sha256', $key)]);
         if (!$license) {
             throw new DomainException('کلید معتبر یا فعال نیست.');
         }

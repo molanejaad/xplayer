@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
@@ -63,9 +64,12 @@ public final class PlayerActivity extends Activity {
     private SeekBar seek;
     private Button play;
     private TextView clock;
-    private TextView watermark;
+    private VideoWatermark watermark;
     private TextView playbackStatus;
     private JSONArray marks;
+    private JSONArray markStyles;
+    private String[] markPositions;
+    private int markMargin;
     private int markEvery;
     private final Random watermarkRandom = new Random();
     private int watermarkStart;
@@ -92,7 +96,7 @@ public final class PlayerActivity extends Activity {
         int version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; }
         catch (android.content.pm.PackageManager.NameNotFoundException error) { throw new IllegalStateException(error); }
-        api = new NativeApi(device(), version);
+        api = new NativeApi(device(), version, cache);
         loadCatalog();
     }
 
@@ -219,13 +223,26 @@ public final class PlayerActivity extends Activity {
         io.execute(() -> {
             try {
                 JSONArray loaded = api.catalog().getJSONArray("courses");
+                cache.save(0, "offline", "catalog", loaded.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 runOnUiThread(() -> {
                     if (!visible(request)) return;
                     courses = loaded;
                     showCourses(null);
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> { if (visible(request) && !requireUpdate(error)) showCourses(message(error)); });
+                JSONArray saved = null;
+                if (error instanceof IOException && !(error instanceof NativeApi.HttpFailure)) {
+                    try {
+                        byte[] bytes = cache.load(0, "offline", "catalog");
+                        if (bytes != null) saved = new JSONArray(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                    } catch (Exception ignored) { }
+                }
+                final JSONArray offline = saved;
+                runOnUiThread(() -> {
+                    if (!visible(request) || requireUpdate(error)) return;
+                    if (offline != null) courses = offline;
+                    showCourses(offline == null ? message(error) : "آفلاین · فقط جلسه‌های ذخیره‌شده با مجوز معتبر پخش می‌شوند.");
+                });
             }
         });
     }
@@ -355,13 +372,28 @@ public final class PlayerActivity extends Activity {
         io.execute(() -> {
             HlsCacheStream opened = null;
             try {
-                JSONObject content = api.lesson(id);
+                boolean offline = false;
+                JSONObject payload;
+                try {
+                    payload = api.lesson(id);
+                } catch (NativeApi.HttpFailure denied) {
+                    throw denied;
+                } catch (IOException unavailable) {
+                    byte[] saved = cache.load(0, "offline", "lesson-" + id);
+                    if (saved == null) throw unavailable;
+                    payload = new JSONObject(new String(saved, java.nio.charset.StandardCharsets.UTF_8));
+                    long now = System.currentTimeMillis() / 1000;
+                    if (now < payload.optLong("offline_checked_at") - 300 || now >= payload.optLong("offline_until"))
+                        throw new IOException("مهلت آفلاین تمام شده است. یک بار آنلاین پخش کنید.");
+                    offline = true;
+                }
+                final JSONObject content = payload;
                 String kind = content.optString("kind");
                 if (kind.equals("hls") && !content.optString("state").equals("ready")) {
                     throw new IOException(content.optString("state").equals("processing")
                         ? "ویدئو هنوز در حال آماده‌سازی است." : "آماده‌سازی ویدئو ناموفق بود.");
                 }
-                if (kind.equals("hls")) opened = new HlsCacheStream(api, cache, course.optLong("id"), id, content);
+                if (kind.equals("hls")) opened = new HlsCacheStream(api, cache, course.optLong("id"), id, content, offline);
                 final HlsCacheStream result = opened;
                 runOnUiThread(() -> {
                     if (!visible(request)) { if (result != null) result.close(); return; }
@@ -406,18 +438,34 @@ public final class PlayerActivity extends Activity {
         watched = savedWatched = prefs.getInt(progressKey, 0);
         lastPosition = prefs.getInt(progressKey + ":resume", 0);
         surface = new SurfaceView(this);
-        surface.setSecure(true);
+        boolean allowRecording = content.optBoolean("allow_recording");
+        if (allowRecording) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        surface.setSecure(!allowRecording);
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.BLACK);
         frame.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        watermark = text("", 13, Color.WHITE, true);
+        watermark = new VideoWatermark(this);
+        watermark.setTextSize(13);
+        watermark.setTextColor(Color.WHITE);
+        watermark.setTypeface(Typeface.DEFAULT_BOLD);
+        watermark.setPadding(dp(6), dp(3), dp(6), dp(3));
         watermark.setBackground(rounded(0x66000000));
         watermark.setVisibility(View.GONE);
         frame.addView(watermark, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         JSONObject mark = content.optJSONObject("watermark");
         marks = mark == null ? null : mark.optJSONArray("texts");
         markEvery = mark == null ? 15 : Math.max(5, mark.optInt("interval_seconds", 15));
-        watermarkStart = watermarkRandom.nextInt(9);
+        JSONObject appearance = mark == null ? null : mark.optJSONObject("appearance");
+        markStyles = appearance == null ? null : appearance.optJSONArray("styles");
+        markMargin = appearance == null ? 12 : appearance.optInt("margin", 12);
+        JSONArray positions = appearance == null ? null : appearance.optJSONArray("positions");
+        markPositions = new String[]{"top-right", "top-center", "top-left", "middle-right", "middle-center",
+            "middle-left", "bottom-right", "bottom-center", "bottom-left"};
+        if (positions != null && positions.length() > 0) {
+            markPositions = new String[positions.length()];
+            for (int i = 0; i < markPositions.length; i++) markPositions[i] = positions.optString(i);
+        }
+        watermarkStart = watermarkRandom.nextInt(markPositions.length);
         watermarkReplay = false;
         body.addView(frame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -538,8 +586,8 @@ public final class PlayerActivity extends Activity {
             play.setText("پخش");
             rememberPosition();
         } else {
-            if (watermarkReplay) {
-                watermarkStart = (watermarkStart + 1 + watermarkRandom.nextInt(8)) % 9;
+            if (watermarkReplay && markPositions.length > 1) {
+                watermarkStart = (watermarkStart + 1 + watermarkRandom.nextInt(markPositions.length - 1)) % markPositions.length;
                 watermarkReplay = false;
             }
             if (duration > 0 && lastPosition >= duration) moveTo(0);
@@ -601,16 +649,26 @@ public final class PlayerActivity extends Activity {
         if (marks == null || marks.length() == 0) return;
         int index = Math.max(0, position / (markEvery * 1000));
         watermark.setVisibility(View.VISIBLE);
-        watermark.setText(marks.optString(0));
+        int mark = index % marks.length();
+        watermark.setText(marks.optString(mark));
+        JSONObject style = markStyles == null ? null : markStyles.optJSONObject(mark);
+        if (style != null) {
+            watermark.setTextColor(Color.parseColor(style.optString("color")));
+            watermark.setTextSize(style.optInt("size", 18));
+            int weight = style.optInt("weight", 600);
+            watermark.setTypeface(android.os.Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.DEFAULT, weight, false) :
+                Typeface.create(Typeface.DEFAULT, weight >= 600 ? Typeface.BOLD : Typeface.NORMAL));
+            watermark.setOutline(dp(style.optInt("stroke", 1)), Color.parseColor(style.optString("stroke_color")));
+        }
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) watermark.getLayoutParams();
-        int slot = (watermarkStart + index) % 9;
-        int vertical = slot < 3 ? Gravity.TOP : (slot < 6 ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM);
-        int column = slot % 3;
-        int horizontal = column == 0 ? Gravity.RIGHT : (column == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.LEFT);
+        String positionName = markPositions[(watermarkStart + index) % markPositions.length];
+        int vertical = positionName.startsWith("top-") ? Gravity.TOP : positionName.startsWith("bottom-") ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL;
+        int horizontal = positionName.endsWith("-right") ? Gravity.RIGHT : positionName.endsWith("-left") ? Gravity.LEFT : Gravity.CENTER_HORIZONTAL;
         int gravity = vertical | horizontal;
-        if (params.gravity != gravity) {
+        int margin = dp(markMargin);
+        if (params.gravity != gravity || params.leftMargin != margin) {
             params.gravity = gravity;
-            params.setMargins(dp(12), dp(9), dp(12), dp(9));
+            params.setMargins(margin, margin, margin, margin);
             watermark.setLayoutParams(params);
         }
     }
@@ -643,6 +701,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void closePlayback() {
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         generation++;
         if (full) toggleFullscreen();
         timer.removeCallbacks(tick);

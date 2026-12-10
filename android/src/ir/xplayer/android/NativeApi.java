@@ -14,9 +14,11 @@ final class NativeApi {
     static final String AGENT = "VideroAndroid";
     private final String device;
     private final String agent;
+    private final VideoCache cache;
 
-    NativeApi(String device, int versionCode) {
+    NativeApi(String device, int versionCode, VideoCache cache) {
         this.device = device;
+        this.cache = cache;
         this.agent = AGENT + "/" + versionCode;
     }
 
@@ -27,7 +29,19 @@ final class NativeApi {
     }
 
     JSONObject lesson(long id) throws Exception {
-        return request("lesson&id=" + id, null);
+        try {
+            JSONObject lesson = request("lesson&id=" + id, null);
+            if (lesson.optLong("offline_until") > lesson.optLong("offline_checked_at")) {
+                JSONObject ticket = new JSONObject(lesson.toString());
+                ticket.remove("session");
+                ticket.remove("token");
+                cache.save(0, "offline", "lesson-" + id, ticket.toString().getBytes(StandardCharsets.UTF_8));
+            } else cache.forget(id);
+            return lesson;
+        } catch (HttpFailure denied) {
+            if (denied.status == 401 || denied.status == 403 || denied.status == 404 || denied.status == 426) cache.forget(id);
+            throw denied;
+        }
     }
 
     void activate(String key) throws Exception {

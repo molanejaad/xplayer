@@ -77,14 +77,23 @@ try {
     if ($type === 'link') androidResponse(['kind' => 'link', 'url' => $lesson['source']]);
     if ($type === 'video') androidResponse(['error' => 'ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.'], 422);
     $mark = lessonWatermark($lessonId);
+    $allowRecording = (bool) ($lesson['allow_recording'] ?? false);
     if ($type === 'upload' && ($asset = hlsAsset($lesson['source']))) {
         $state = hlsRequest($config, 'GET', $asset)['state'] ?? 'failed';
         if (!in_array($state, ['ready', 'processing'], true)) $state = 'failed';
-        $response = ['kind' => 'hls', 'state' => $state, 'watermark' => $mark];
-        if ($state === 'ready') $response += hlsPlaybackSession($config, $asset);
+        $response = ['kind' => 'hls', 'state' => $state, 'watermark' => $mark, 'allow_recording' => $allowRecording];
+        if ($state === 'ready') {
+            $response += hlsPlaybackSession($config, $asset, isset($lesson['test_expires_at']) ? (int) $lesson['test_expires_at'] : null);
+            $days = (int) ($lesson['offline_days'] ?? 0);
+            if ($days > 0 && empty($lesson['test_expires_at'])) {
+                $response['offline_checked_at'] = time();
+                $response['offline_until'] = $response['offline_checked_at'] + $days * 86400;
+            }
+        }
         androidResponse($response);
     }
-    androidResponse(['kind' => 'video', 'url' => '/?page=media&id=' . $lessonId, 'watermark' => $mark]);
+    androidResponse(['kind' => 'video', 'url' => '/?page=media&id=' . $lessonId,
+        'watermark' => $mark, 'allow_recording' => $allowRecording]);
 } catch (DomainException $error) {
     androidResponse(['error' => $error->getMessage()], 422);
 } catch (Throwable $error) {

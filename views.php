@@ -24,6 +24,24 @@ function descriptionInput(string $value = ''): void
     echo '<label>توضیحات<textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
 }
 
+function watermarkEditor(string $index, string $text = '', array $style = []): void
+{
+    $style += markDefaults();
+    $name = 'marks[' . $index . ']';
+    ?>
+    <fieldset class="batch-grid" data-mark-row>
+        <legend>واترمارک</legend>
+        <label>متن<input name="<?= e($name) ?>[text]" maxlength="180" value="<?= e($text) ?>" data-mark-text></label>
+        <label>وزن فونت<input name="<?= e($name) ?>[weight]" type="number" min="100" max="900" value="<?= (int) $style['weight'] ?>"></label>
+        <label>سایز فونت<input name="<?= e($name) ?>[size]" type="number" min="10" max="72" value="<?= (int) $style['size'] ?>"></label>
+        <label>سایز استروک<input name="<?= e($name) ?>[stroke]" type="number" min="0" max="6" value="<?= (int) $style['stroke'] ?>"></label>
+        <label>رنگ استروک<input name="<?= e($name) ?>[stroke_color]" type="color" value="<?= e($style['stroke_color']) ?>"></label>
+        <label>رنگ متن<input name="<?= e($name) ?>[color]" type="color" value="<?= e($style['color']) ?>"></label>
+        <button type="button" class="plain" data-mark-remove>حذف واترمارک</button>
+    </fieldset>
+    <?php
+}
+
 function deleteForm(string $type, int $id, string $label, string $confirmation): void
 {
     ?>
@@ -374,7 +392,7 @@ $playerOnly = $playerHost && $page === 'watch';
     <?php endif; ?>
     <form method="get" class="card batch-filters">
         <input type="hidden" name="page" value="licenses">
-        <label>جست‌وجو<input name="q" value="<?= e($search) ?>" placeholder="نام یا شناسه"></label>
+        <label>جست‌وجو<input name="q" value="<?= e($search) ?>" placeholder="نام، شناسه یا تگ"></label>
         <label>دوره<select name="course">
             <option value="">همهٔ دوره‌ها</option>
             <?php foreach ($filterCourses as $courseId => $title): ?>
@@ -392,7 +410,11 @@ $playerOnly = $playerHost && $page === 'watch';
     <?php foreach ($licenses as $item): ?>
         <article class="card license-card">
             <div><h2><?= e($item['label']) ?></h2>
-                <div class="license-meta"><span class="badge<?= $item['enabled'] ? ' live' : '' ?>"><?= $item['enabled'] ? 'فعال' : 'غیرفعال' ?></span>
+                <div class="license-meta"><span class="badge<?= $item['active_now'] ? ' live' : '' ?>"><?= $item['active_now'] ? 'فعال' : 'غیرفعال' ?></span>
+                    <?php foreach (batchSplit($item['tag'] ?? '') as $tag): ?>
+                        <a class="badge" href="?page=licenses&amp;q=<?= e(rawurlencode($tag)) ?>"><?= e($tag) ?></a>
+                    <?php endforeach; ?>
+                    <?php if ($item['test_expires_at']): ?><span class="badge"><?= (int) $item['test_expires_at'] > time() ? 'تستی' : 'تستی · منقضی' ?></span><?php endif; ?>
                     <?php if ($item['course_count'] > 1): ?><span class="badge">Full Package · <?= (int) $item['course_count'] ?> دوره</span><?php endif; ?>
                     <span>وب · <?= (int) $item['web_used'] ?> از <?= (int) $item['web_device_limit'] ?></span>
                     <span>اندروید · <?= (int) $item['android_used'] ?> از <?= (int) $item['android_device_limit'] ?></span>
@@ -424,19 +446,37 @@ $playerOnly = $playerHost && $page === 'watch';
         <form method="post" class="stack card">
             <?php form('license', ['id' => $id]); ?>
             <label>عنوان لایسنس<input name="label" maxlength="180" required value="<?= e($license['label'] ?? '') ?>"></label>
+            <input type="hidden" name="license_options" value="1">
+            <label>تگ‌ها<input name="license_tag" maxlength="300" value="<?= e($licenseOptions['tag'] ?? '') ?>" placeholder="تگ‌ها را با ویرگول جدا کنید"></label>
+            <label class="check"><input type="checkbox" name="test_license"<?= checked(!empty($licenseOptions['test_expires_at'])) ?>> لایسنس تستی · اعتبار ۷ روز</label>
+            <label>مهلت پخش آفلاین اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required
+                value="<?= (int) ($licenseOptions['offline_days'] ?? 0) ?>"></label>
+            <label class="check"><input type="checkbox" name="allow_recording"<?= checked(!empty($licenseOptions['allow_recording'])) ?>> نمایش برنامه هنگام ضبط در اندروید و ویندوز</label>
             <div class="batch-grid">
                 <label>سقف وب<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) ($license['web_device_limit'] ?? 1) ?>" required></label>
                 <label>سقف اندروید<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) ($license['android_device_limit'] ?? 1) ?>" required></label>
                 <label>سقف ویندوز<input type="number" name="windows_device_limit" min="0" max="9" value="<?= (int) ($license['windows_device_limit'] ?? 1) ?>" required></label>
             </div>
             <p class="muted">۰ یعنی دسترسی در همان پلتفرم بسته است.</p>
-            <fieldset class="batch-grid">
-                <legend>واترمارک لایسنس</legend>
-                <label>متن واترمارک<input name="watermark_text" maxlength="180"
-                    value="<?= e($licenseMarkTexts[0] ?? '') ?>" placeholder="اختیاری"></label>
-                <label>فاصلهٔ جابه‌جایی (ثانیه)<input name="watermark_interval" type="number" min="5" max="120" required
-                    value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
-            </fieldset>
+            <details class="stack" data-mark-editor<?= $licenseMarkTexts ? ' open' : '' ?>>
+                <summary>واترمارک لایسنس</summary>
+                <fieldset class="batch-grid">
+                    <legend>مکان نمایش</legend>
+                    <?php foreach (MARK_POSITIONS as $position => $label): ?>
+                        <label class="check"><input type="checkbox" name="mark_positions[]" value="<?= e($position) ?>"
+                            <?= checked(in_array($position, $markAppearance['positions'] ?? array_keys(MARK_POSITIONS), true)) ?>><?= e($label) ?></label>
+                    <?php endforeach; ?>
+                    <label>فاصلهٔ جابه‌جایی (ثانیه)<input name="watermark_interval" type="number" min="5" max="120" required
+                        value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
+                    <label>حاشیه (پیکسل)<input name="mark_margin" type="number" min="0" max="96" required
+                        value="<?= (int) ($markAppearance['margin'] ?? 12) ?>"></label>
+                </fieldset>
+                <div class="stack" data-mark-rows>
+                    <?php foreach ($licenseMarkTexts ?: [''] as $index => $text) watermarkEditor((string) $index, $text, $markAppearance['styles'][$index] ?? []); ?>
+                </div>
+                <template data-mark-template><?php watermarkEditor('__INDEX__'); ?></template>
+                <button type="button" class="secondary" data-mark-add>افزودن واترمارک +</button>
+            </details>
             <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>> لایسنس فعال است</label>
             <p class="muted">برای Full Package، چند دوره را به همین لایسنس اضافه کنید و دسترسی هرکدام را جدا تنظیم کنید.</p>
             <?php foreach ($courses as $course):
@@ -527,7 +567,8 @@ $playerOnly = $playerHost && $page === 'watch';
                         <?php if (!empty($playingWatermark['texts'])): ?>
                             <span class="video-watermark" dir="auto" aria-hidden="true" hidden data-video-watermark
                                 data-texts="<?= e(json_encode($playingWatermark['texts'], JSON_UNESCAPED_UNICODE)) ?>"
-                                data-interval="<?= (int) $playingWatermark['interval_seconds'] ?>"></span>
+                                data-interval="<?= (int) $playingWatermark['interval_seconds'] ?>"
+                                data-appearance="<?= e(json_encode($playingWatermark['appearance'])) ?>"></span>
                         <?php endif; ?>
                         <button class="player-center-play" type="button" aria-label="پخش" data-center-play disabled>▶</button>
                         <div class="player-controls">

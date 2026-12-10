@@ -61,6 +61,11 @@ namespace Videro.Windows
                 GetWindowDisplayAffinity(window, out affinity) && affinity == ExcludeFromCapture;
         }
 
+        public bool AllowRecording(IntPtr window)
+        {
+            return SetWindowDisplayAffinity(window, 0);
+        }
+
         public string Reason(IntPtr window)
         {
             if (IsRemoteSession()) return "یک نشست Remote Desktop شناسایی شد. برای پخش به نشست محلی ویندوز برگرد.";

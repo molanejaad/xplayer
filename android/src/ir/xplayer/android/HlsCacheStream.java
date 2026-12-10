@@ -46,8 +46,13 @@ final class HlsCacheStream implements AutoCloseable {
     private int preloadedBytes;
     private boolean started;
     private String cookie;
+    private final long offlineUntil;
 
     HlsCacheStream(NativeApi api, VideoCache cache, long course, long lesson, JSONObject grant) throws Exception {
+        this(api, cache, course, lesson, grant, false);
+    }
+
+    HlsCacheStream(NativeApi api, VideoCache cache, long course, long lesson, JSONObject grant, boolean offline) throws Exception {
         this.api = api;
         this.cache = cache;
         this.course = course;
@@ -56,7 +61,11 @@ final class HlsCacheStream implements AutoCloseable {
         Matcher match = PLAYLIST.matcher(playlist.getPath());
         if (!match.matches()) throw new IOException("آدرس فهرست پخش معتبر نیست.");
         asset = match.group(1);
-        authorize(grant);
+        offlineUntil = offline ? grant.optLong("offline_until") : 0;
+        if (offline) {
+            if (offlineUntil <= 0 || expired() || cache.load(course, asset, "index.m3u8") == null)
+                throw new IOException("برای این جلسه فایل آفلاین معتبری در دستگاه وجود ندارد.");
+        } else authorize(grant);
         server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
         Thread listener = new Thread(this::listen, "videro-local-hls");
         listener.setDaemon(true);
@@ -110,11 +119,12 @@ final class HlsCacheStream implements AutoCloseable {
     }
 
     boolean renewalDue() {
-        return SystemClock.elapsedRealtime() - openedAt >= RENEW_AFTER;
+        return offlineUntil == 0 && SystemClock.elapsedRealtime() - openedAt >= RENEW_AFTER;
     }
 
     boolean expired() {
-        return SystemClock.elapsedRealtime() - openedAt >= GRANT_FOR;
+        return offlineUntil > 0 ? System.currentTimeMillis() / 1000 >= offlineUntil :
+            SystemClock.elapsedRealtime() - openedAt >= GRANT_FOR;
     }
 
     synchronized void refresh() throws Exception {
@@ -180,7 +190,9 @@ final class HlsCacheStream implements AutoCloseable {
     }
 
     private byte[] manifest() throws Exception {
-        String text = new String(upstream("index.m3u8", 512 * 1024), StandardCharsets.UTF_8);
+        byte[] source = offlineUntil > 0 ? cache.load(course, asset, "index.m3u8") : upstream("index.m3u8", 512 * 1024);
+        if (source == null || expired()) throw new IOException("فهرست آفلاین ویدئو در دسترس نیست.");
+        String text = new String(source, StandardCharsets.UTF_8);
         if (!text.startsWith("#EXTM3U") || !text.contains("#EXT-X-ENDLIST")) {
             throw new IOException("این فایل، فهرست پخش پشتیبانی‌شدهٔ ویدرو نیست.");
         }
@@ -190,7 +202,8 @@ final class HlsCacheStream implements AutoCloseable {
             if (value.startsWith("#") && !value.contains("URI=")) continue;
             if (!PART.matcher(value).matches()) throw new IOException("ساختار قطعهٔ ویدئو پشتیبانی نمی‌شود.");
         }
-        return text.getBytes(StandardCharsets.UTF_8);
+        if (offlineUntil == 0) cache.save(course, asset, "index.m3u8", source);
+        return source;
     }
 
     private void listen() {
@@ -238,6 +251,7 @@ final class HlsCacheStream implements AutoCloseable {
                     storePreloaded();
                     byte[] data = cache.load(course, asset, name);
                     if (data == null) {
+                        if (offlineUntil > 0) throw new IOException("این بخش قبلاً روی دستگاه ذخیره نشده است.");
                         synchronized (preloaded) {
                             data = preloaded.get(name);
                         }

@@ -27,7 +27,7 @@ namespace Videro.Windows
         private readonly Label message = new Label();
         private readonly Label heading = new Label();
         private readonly Label timing = new Label();
-        private readonly Label watermark = new Label();
+        private readonly VideoWatermark watermark = new VideoWatermark();
         private static readonly string[] WatermarkPositions = {
             "top-right", "top-center", "top-left", "middle-right", "middle-center", "middle-left",
             "bottom-right", "bottom-center", "bottom-left"
@@ -51,6 +51,10 @@ namespace Videro.Windows
         private int lastMark = -1;
         private readonly Random watermarkRandom = new Random();
         private int watermarkStart;
+        private List<string> markPositions;
+        private List<Dictionary<string, object>> markStyles;
+        private int markMargin;
+        private bool recordingAllowed;
         private DateTime startedAt;
         private bool hasMedia;
         private bool settingSeek;
@@ -184,8 +188,8 @@ namespace Videro.Windows
                 {
                     if (player.Flag("eof-reached"))
                     {
-                        watermarkStart = (watermarkStart + 1 + watermarkRandom.Next(WatermarkPositions.Length - 1)) %
-                            WatermarkPositions.Length;
+                        if (markPositions.Count > 1)
+                            watermarkStart = (watermarkStart + 1 + watermarkRandom.Next(markPositions.Count - 1)) % markPositions.Count;
                         player.Run("seek", "0", "absolute");
                         player.Run("set", "pause", "no");
                     }
@@ -278,7 +282,9 @@ namespace Videro.Windows
                     }
                 }
                 finally { catalog.EndUpdate(); }
-                catalogStatus.Text = catalog.Nodes.Count == 0 ? "کلید لایسنس را وارد کن." : "برای باز کردن جلسه دوبار کلیک کن.";
+                catalogStatus.Text = PlayerService.Text(response, "offline_catalog") == "True"
+                    ? "آفلاین · فقط فایل‌های ذخیره‌شده با مجوز معتبر"
+                    : catalog.Nodes.Count == 0 ? "کلید لایسنس را وارد کن." : "برای باز کردن جلسه دوبار کلیک کن.";
             }
             catch (Exception error)
             {
@@ -350,9 +356,6 @@ namespace Videro.Windows
             lesson = item;
             heading.Text = PlayerService.Text(item, "title");
             play.Enabled = true;
-            string kind = PlayerService.Text(item, "kind");
-            bool video = kind == "video" || kind == "upload";
-            if (video && !CheckProtection()) return;
             ShowMessage("در حال دریافت جلسه…", false);
             var current = new CancellationTokenSource();
             playback = current;
@@ -362,9 +365,9 @@ namespace Videro.Windows
             try
             {
                 long id = long.Parse(PlayerService.Text(item, "id"), CultureInfo.InvariantCulture);
-                var response = await service.Lesson(id, cancellation);
+                var response = await service.Lesson(id, cancellation, true);
                 if (playback != current || shuttingDown) return;
-                kind = PlayerService.Text(response, "kind");
+                string kind = PlayerService.Text(response, "kind");
                 if (kind == "text")
                 {
                     ShowMessage(WebUtility.HtmlDecode(Regex.Replace(PlayerService.Text(response, "body"), "<[^>]*>", " ")), false);
@@ -379,6 +382,9 @@ namespace Videro.Windows
                     else ShowMessage("لینک معتبر نیست.", false);
                     return;
                 }
+                recordingAllowed = PlayerService.Text(response, "allow_recording") == "True";
+                if (recordingAllowed && !guard.AllowRecording(Handle))
+                    throw new IOException("تغییر وضعیت حفاظت پنجره ممکن نشد.");
                 if (!CheckProtection()) return;
                 string source;
                 string cookie = null;
@@ -434,9 +440,28 @@ namespace Videro.Windows
             marks = new List<string>();
             markInterval = 15;
             lastMark = -1;
-            watermarkStart = watermarkRandom.Next(WatermarkPositions.Length);
             object value;
             var data = response.TryGetValue("watermark", out value) ? value as Dictionary<string, object> : null;
+            markPositions = new List<string>(WatermarkPositions);
+            markStyles = new List<Dictionary<string, object>>();
+            markMargin = 12;
+            if (data != null && data.TryGetValue("appearance", out value))
+            {
+                var appearance = value as Dictionary<string, object>;
+                if (appearance != null)
+                {
+                    markStyles.AddRange(PlayerService.List(appearance, "styles"));
+                    markMargin = (int) PlayerService.Number(appearance, "margin", 12);
+                    if (appearance.TryGetValue("positions", out value) && value is System.Collections.IEnumerable)
+                    {
+                        var selected = new List<string>();
+                        foreach (var position in (System.Collections.IEnumerable) value)
+                            if (position is string && markPositions.Contains((string) position)) selected.Add((string) position);
+                        if (selected.Count > 0) markPositions = selected;
+                    }
+                }
+            }
+            watermarkStart = watermarkRandom.Next(markPositions.Count);
             if (data == null) return;
             if (data.TryGetValue("texts", out value))
             {
@@ -450,6 +475,7 @@ namespace Videro.Windows
 
         private bool CheckProtection()
         {
+            if (recordingAllowed) return true;
             string reason = guard.Reason(Handle);
             if (reason == null) return true;
             StopPlayback();
@@ -460,6 +486,12 @@ namespace Videro.Windows
         private void MonitorPlayback()
         {
             if (player == null) return;
+            if (relay != null && relay.Expired)
+            {
+                StopPlayback();
+                ShowMessage("مهلت آفلاین تمام شده است.", true);
+                return;
+            }
             if (relay != null && relay.UpdateFailure != null && RequireUpdate(relay.UpdateFailure)) return;
             if (!CheckProtection()) return;
             int engineError = player.PlaybackError();
@@ -503,9 +535,11 @@ namespace Videro.Windows
             if (lastMark != index)
             {
                 lastMark = index;
-                watermark.Text = marks[0];
+                int mark = index % marks.Count;
+                watermark.Apply(mark < markStyles.Count ? markStyles[mark] : null);
+                watermark.Text = marks[mark];
             }
-            PlaceWatermark(watermark, WatermarkPositions[(watermarkStart + index) % WatermarkPositions.Length]);
+            PlaceWatermark(watermark, markPositions[(watermarkStart + index) % markPositions.Count]);
         }
 
         private void PlaceWatermark(Label mark, string position)
@@ -513,10 +547,11 @@ namespace Videro.Windows
             mark.MaximumSize = new Size(Math.Max(1, videoBox.Width * 3 / 4), 0);
             int width = videoBox.Width - mark.Width;
             int height = videoBox.Height - mark.Height;
-            mark.Left = Math.Max(0, position.EndsWith("-left", StringComparison.Ordinal) ? 14 :
-                (position.EndsWith("-right", StringComparison.Ordinal) ? width - 14 : width / 2));
-            mark.Top = Math.Max(0, position.StartsWith("top-", StringComparison.Ordinal) ? 11 :
-                (position.StartsWith("bottom-", StringComparison.Ordinal) ? height - 11 : height / 2));
+            int margin = Math.Min(markMargin, Math.Min(videoBox.Width, videoBox.Height) / 4);
+            mark.Left = Math.Max(0, position.EndsWith("-left", StringComparison.Ordinal) ? margin :
+                (position.EndsWith("-right", StringComparison.Ordinal) ? width - margin : width / 2));
+            mark.Top = Math.Max(0, position.StartsWith("top-", StringComparison.Ordinal) ? margin :
+                (position.StartsWith("bottom-", StringComparison.Ordinal) ? height - margin : height / 2));
             mark.Visible = true;
             mark.BringToFront();
         }
@@ -528,12 +563,18 @@ namespace Videro.Windows
             FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
             WindowState = full ? FormWindowState.Maximized : FormWindowState.Normal;
             fullscreen.Text = full ? "خروج از تمام‌صفحه" : "تمام‌صفحه";
-            guard.Protect(Handle);
+            if (recordingAllowed) guard.AllowRecording(Handle);
+            else guard.Protect(Handle);
             if (player != null) CheckProtection();
         }
 
         private void StopPlayback()
         {
+            if (recordingAllowed)
+            {
+                recordingAllowed = false;
+                guard.Protect(Handle);
+            }
             if (playback != null)
             {
                 var previous = playback;

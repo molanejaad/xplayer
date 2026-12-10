@@ -8,6 +8,7 @@ require __DIR__ . '/access.php';
 require __DIR__ . '/licenses.php';
 require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/license-workbook.php';
+require __DIR__ . '/license-options.php';
 require __DIR__ . '/app-releases.php';
 
 $local = __DIR__ . '/config.local.php';
@@ -276,20 +277,11 @@ try {
                 throw new DomainException('فرم کامل دریافت نشد. محدودیت max_input_vars را در PHP بررسی کنید.');
             }
             $input = licenseForm();
-            $markTexts = null;
-            $interval = 15;
-            if (isset($_POST['watermark_text'])) {
-                $text = field('watermark_text', 180, false);
-                $markTexts = $text === '' ? [] : [$text];
-                $interval = batchInt($_POST['watermark_interval'] ?? '15', 5, 120);
-            }
-            $licenseResult = transaction(function () use ($publisher, $target, $input, $markTexts, $interval): array {
+            $settings = isset($_POST['license_options']) ? readLicenseOptions() : null;
+            $licenseResult = transaction(function () use ($publisher, $target, $input, $settings): array {
+                if ($settings !== null) row('SELECT id FROM publishers WHERE id=? FOR UPDATE', [$publisher]);
                 $result = writeLicense($publisher, $target, $input);
-                if ($markTexts !== null) {
-                    query('INSERT INTO license_watermarks (license_id,texts,interval_seconds) VALUES (?,?,?)
-                        ON DUPLICATE KEY UPDATE texts=VALUES(texts),interval_seconds=VALUES(interval_seconds)',
-                        [$result['id'], json_encode($markTexts, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $interval]);
-                }
+                if ($settings !== null) saveLicenseOptions($publisher, $result['id'], $settings);
                 return $result;
             });
             if ($licenseResult['key'] !== null) {
@@ -361,7 +353,7 @@ try {
             }
             $result = ['state' => $state];
             if ($state === 'ready' && $page === 'hls-session') {
-                $result += hlsPlaybackSession($config, $asset);
+                $result += hlsPlaybackSession($config, $asset, isset($media['test_expires_at']) ? (int) $media['test_expires_at'] : null);
             }
             echo json_encode($result, JSON_THROW_ON_ERROR);
         } catch (DomainException $exception) {
@@ -434,6 +426,8 @@ try {
         $license = $id ? owned('license', $id, $publisher) : null;
         $licenseMark = $license ? row('SELECT texts,interval_seconds FROM license_watermarks WHERE license_id=?', [$id]) : null;
         $licenseMarkTexts = json_decode($licenseMark['texts'] ?? '[]', true) ?: [];
+        $licenseOptions = $license ? row('SELECT * FROM license_options WHERE license_id=?', [$id]) : null;
+        $markAppearance = json_decode($licenseOptions['watermark_options'] ?? 'null', true) ?? [];
         $courseGrants = $id ? licensePolicy($id) : [];
     }
     if ($page === 'license-bulk') {
@@ -454,22 +448,23 @@ try {
         $filters = ['n.publisher_id=?'];
         $params = [$publisher];
         if ($search !== '') {
-            $filters[] = '(n.label LIKE ? OR n.public_id=?)';
-            array_push($params, "%$search%", $search);
+            $filters[] = '(n.label LIKE ? OR n.public_id=? OR o.tag LIKE ?)';
+            array_push($params, "%$search%", $search, "%$search%");
         }
         if (isset($filterCourses[$courseFilter])) {
             $filters[] = 'EXISTS (SELECT 1 FROM license_courses cf WHERE cf.license_id=n.id AND cf.course_id=?)';
             $params[] = $courseFilter;
         }
         if (in_array($stateFilter, ['0', '1'], true)) {
-            $filters[] = 'n.enabled=?';
+            $filters[] = '(n.enabled=1 AND ' . VIEWER_LICENSE_CURRENT . ')=?';
             $params[] = (int) $stateFilter;
         }
-        $licenses = query('SELECT n.*, (SELECT ' . WEB_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS web_used,
+        $licenses = query('SELECT n.*, o.tag,o.test_expires_at, (n.enabled=1 AND ' . VIEWER_LICENSE_CURRENT . ') AS active_now,
+            (SELECT ' . WEB_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS web_used,
             (SELECT ' . ANDROID_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS android_used,
             (SELECT ' . WINDOWS_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS windows_used,
             (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
-            FROM licenses n WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
+            FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
         unset($_SESSION['new_key']);
     }

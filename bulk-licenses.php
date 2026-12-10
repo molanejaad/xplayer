@@ -156,10 +156,15 @@ function issueLicenseBatch(int $publisher, array $preview, array $limits): array
 
 function lessonWatermark(int $lesson): ?array
 {
-    $watermark = row("SELECT w.texts,w.interval_seconds" . VIEWER_LESSON_GRANTS .
+    $watermark = row("SELECT w.texts,w.interval_seconds,o.watermark_options" . VIEWER_LESSON_GRANTS .
         ' JOIN license_watermarks w ON w.license_id=n.id
-        WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . " AND w.texts<>'[]' ORDER BY n.id DESC LIMIT 1",
+        WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . ' AND ' .
+        VIEWER_LICENSE_CURRENT . " AND w.texts<>'[]' ORDER BY n.id DESC LIMIT 1",
         [$lesson, browserHash()]);
-    if ($watermark) $watermark['texts'] = array_slice(json_decode($watermark['texts'], true) ?: [], 0, 1);
+    if ($watermark) {
+        $watermark['texts'] = json_decode($watermark['texts'], true) ?: [];
+        $watermark['appearance'] = json_decode($watermark['watermark_options'] ?? 'null', true);
+        unset($watermark['watermark_options']);
+    }
     return $watermark;
 }

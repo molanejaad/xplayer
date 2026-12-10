@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS license_options (
+    license_id INT UNSIGNED PRIMARY KEY,
+    tag VARCHAR(300) NOT NULL DEFAULT '',
+    test_expires_at BIGINT UNSIGNED DEFAULT NULL,
+    offline_days TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    allow_recording BOOLEAN NOT NULL DEFAULT FALSE,
+    watermark_options TEXT DEFAULT NULL,
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

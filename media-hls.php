@@ -66,10 +66,11 @@ function hlsRequest(array $config, string $method, string $asset, ?string $file 
     }
 }
 
-function hlsPlaybackSession(array $config, string $asset): array
+function hlsPlaybackSession(array $config, string $asset, ?int $licenseExpiry = null): array
 {
     $settings = hlsSettings($config);
     $expires = time() + 600;
+    if ($licenseExpiry !== null) $expires = min($expires, $licenseExpiry);
     $signature = hash_hmac('sha256', "$asset:$expires", hex2bin($settings['signing_key']));
     $path = $settings['origin'] . '/hls/' . $asset . '/';
     return ['session' => $path . 'session', 'token' => "$expires.$signature", 'playlist' => $path . 'index.m3u8'];

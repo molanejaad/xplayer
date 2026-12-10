@@ -283,6 +283,7 @@ function licensePolicy(int $id): array
 const VIEWER_LESSON_GRANTS = ' FROM lessons l JOIN chapters h ON h.id=l.chapter_id
     JOIN license_courses lc ON lc.course_id=h.course_id
     JOIN licenses n ON n.id=lc.license_id AND n.enabled=1
+    LEFT JOIN license_options o ON o.license_id=n.id
     JOIN activations a ON a.license_id=n.id
     LEFT JOIN license_chapters ch ON ch.license_id=n.id AND ch.chapter_id=h.id
     LEFT JOIN license_lessons le ON le.license_id=n.id AND le.lesson_id=l.id
@@ -290,18 +291,21 @@ const VIEWER_LESSON_GRANTS = ' FROM lessons l JOIN chapters h ON h.id=l.chapter_
     LEFT JOIN license_lesson_visibility lv ON lv.license_id=n.id AND lv.lesson_id=l.id';
 
 const VIEWER_CAN_PLAY = '(lc.full_access=1 OR (ex.lesson_id IS NULL AND (ch.chapter_id IS NOT NULL OR le.lesson_id IS NOT NULL)))';
+const VIEWER_LICENSE_CURRENT = '(o.test_expires_at IS NULL OR o.test_expires_at>UNIX_TIMESTAMP())';
 
 function playback(int $id): ?array
 {
-    return row('SELECT l.*,h.course_id' . VIEWER_LESSON_GRANTS .
-        ' WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . ' LIMIT 1', [$id, browserHash()]);
+    return row('SELECT l.*,h.course_id,n.id AS grant_license_id,o.offline_days,o.allow_recording,o.test_expires_at' . VIEWER_LESSON_GRANTS .
+        ' WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . ' AND ' .
+        VIEWER_LICENSE_CURRENT . ' ORDER BY n.id DESC LIMIT 1', [$id, browserHash()]);
 }
 
 function viewerLessonAccess(string $browser): array
 {
     return query('SELECT l.id,MAX(' . VIEWER_CAN_PLAY . ") AS can_play,
         MAX(COALESCE(lv.visibility='locked',lc.locked_visibility='show')) AS show_locked" .
-        VIEWER_LESSON_GRANTS . ' WHERE a.browser_hash=? AND ' . platformAccessSql() . ' GROUP BY l.id', [$browser])->fetchAll(PDO::FETCH_UNIQUE);
+        VIEWER_LESSON_GRANTS . ' WHERE a.browser_hash=? AND ' . platformAccessSql() . ' AND ' .
+        VIEWER_LICENSE_CURRENT . ' GROUP BY l.id', [$browser])->fetchAll(PDO::FETCH_UNIQUE);
 }
 
 function viewerCourses(string $browser, array $access): array
@@ -309,7 +313,8 @@ function viewerCourses(string $browser, array $access): array
     $courses = query("SELECT c.*,g.show_locked FROM courses c JOIN (
         SELECT lc.course_id, MAX(lc.locked_visibility='show') AS show_locked FROM license_courses lc
         JOIN licenses n ON n.id=lc.license_id AND n.enabled=1 JOIN activations a ON a.license_id=n.id
-        WHERE a.browser_hash=? AND " . platformAccessSql() . " GROUP BY lc.course_id
+        LEFT JOIN license_options o ON o.license_id=n.id
+        WHERE a.browser_hash=? AND " . platformAccessSql() . " AND " . VIEWER_LICENSE_CURRENT . " GROUP BY lc.course_id
     ) g ON g.course_id=c.id ORDER BY c.id DESC", [$browser])->fetchAll();
     foreach ($courses as &$course) {
         $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();

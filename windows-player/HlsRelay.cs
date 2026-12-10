@@ -21,6 +21,8 @@ namespace Videro.Windows
         private readonly long lesson;
         private readonly Uri playlist;
         private readonly string asset;
+        private readonly long offlineUntil;
+        private readonly bool cacheMedia;
         private readonly string prefix = "/" + Guid.NewGuid().ToString("N") + "/";
         private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource stop = new CancellationTokenSource();
@@ -42,6 +44,9 @@ namespace Videro.Windows
             Match match = PlaylistPath.Match(playlist.AbsolutePath);
             if (!match.Success || match.Index != 0) throw new IOException("مسیر فهرست پخش معتبر نیست.");
             asset = match.Groups[1].Value;
+            cacheMedia = PlayerService.Number(grant, "offline_until") > 0;
+            offlineUntil = PlayerService.Text(grant, "offline_playback") == "True"
+                ? PlayerService.Number(grant, "offline_until") : 0;
         }
 
         public static async Task<HlsRelay> Start(PlayerService service, long lesson, Dictionary<string, object> grant,
@@ -50,7 +55,12 @@ namespace Videro.Windows
             var relay = new HlsRelay(service, lesson, grant);
             try
             {
-                await relay.Authorize(grant, cancellation).ConfigureAwait(false);
+                if (relay.offlineUntil > 0)
+                {
+                    if (relay.Expired || service.Offline.Read(relay.MediaFile("index.m3u8")) == null)
+                        throw new IOException("برای این جلسه فایل آفلاین معتبری در دستگاه وجود ندارد.");
+                }
+                else await relay.Authorize(grant, cancellation).ConfigureAwait(false);
                 cancellation.ThrowIfCancellationRequested();
                 relay.listener.Start(8);
                 var listening = relay.Listen();
@@ -63,6 +73,10 @@ namespace Videro.Windows
         {
             get { return "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port + prefix + "index.m3u8"; }
         }
+
+        public bool Expired { get { return offlineUntil > 0 && DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= offlineUntil; } }
+
+        private string MediaFile(string file) { return "media-" + asset + "-" + file + ".bin"; }
 
         private static Uri VideoUri(string url)
         {
@@ -177,9 +191,21 @@ namespace Videro.Windows
 
         private async Task<byte[]> Load(string file, bool manifest, CancellationToken cancellation)
         {
+            if (offlineUntil > 0)
+            {
+                if (Expired) throw new IOException("مهلت آفلاین تمام شده است.");
+                var cached = service.Offline.Read(MediaFile(file));
+                if (cached == null) throw new IOException("این بخش قبلاً روی دستگاه ذخیره نشده است.");
+                return cached;
+            }
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 await Refresh(attempt > 0, cancellation).ConfigureAwait(false);
+                if (cacheMedia && attempt == 0)
+                {
+                    var cached = service.Offline.Read(MediaFile(file));
+                    if (cached != null) return cached;
+                }
                 using (var request = new HttpRequestMessage(HttpMethod.Get, new Uri(playlist, file)))
                 {
                     request.Headers.TryAddWithoutValidation("Cookie", Volatile.Read(ref cookie));
@@ -198,6 +224,7 @@ namespace Videro.Windows
                                     !(line.StartsWith("#") && !line.Contains("URI=")) && !Segment.IsMatch(line)))
                                 throw new IOException("قالب فهرست پخش پشتیبانی نمی‌شود.");
                         }
+                        if (cacheMedia) service.Offline.Save(MediaFile(file), bytes);
                         return bytes;
                     }
                 }

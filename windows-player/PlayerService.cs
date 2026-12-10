@@ -14,7 +14,7 @@ namespace Videro.Windows
 {
     internal sealed class PlayerService
     {
-        public const int Version = 3;
+        public const int Version = 4;
         public static readonly string Agent = "VideroWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
         public static readonly Uri Origin = new Uri("https://app.videro.ir/");
         private readonly HttpClient http = new HttpClient(new HttpClientHandler
@@ -24,6 +24,7 @@ namespace Videro.Windows
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         }) { Timeout = TimeSpan.FromSeconds(18) };
         private readonly string device;
+        public readonly OfflineFiles Offline = new OfflineFiles();
 
         static PlayerService()
         {
@@ -57,9 +58,22 @@ namespace Videro.Windows
 
         public string ViewerCookie { get { return "xp_browser=" + device; } }
 
-        public Task<Dictionary<string, object>> Catalog(CancellationToken cancellation)
+        public async Task<Dictionary<string, object>> Catalog(CancellationToken cancellation)
         {
-            return Api("catalog", null, cancellation);
+            try
+            {
+                var catalog = await Api("catalog", null, cancellation).ConfigureAwait(false);
+                Offline.SaveJson("catalog.bin", catalog);
+                return catalog;
+            }
+            catch (Exception failure)
+            {
+                if (!NetworkUnavailable(failure, cancellation)) throw;
+                var saved = Offline.ReadJson("catalog.bin");
+                if (saved == null) throw;
+                saved["offline_catalog"] = true;
+                return saved;
+            }
         }
 
         public Task<Dictionary<string, object>> Activate(string key, CancellationToken cancellation)
@@ -67,9 +81,51 @@ namespace Videro.Windows
             return Api("activate", Json().Serialize(new { key }), cancellation);
         }
 
-        public Task<Dictionary<string, object>> Lesson(long id, CancellationToken cancellation)
+        public async Task<Dictionary<string, object>> Lesson(long id, CancellationToken cancellation, bool permitOffline = false)
         {
-            return Api("lesson&id=" + id, null, cancellation);
+            string path = "lesson-" + id + ".bin";
+            try
+            {
+                var lesson = await Api("lesson&id=" + id, null, cancellation).ConfigureAwait(false);
+                if (Number(lesson, "offline_until") > Number(lesson, "offline_checked_at"))
+                {
+                    var saved = new Dictionary<string, object>(lesson);
+                    saved.Remove("token");
+                    saved.Remove("session");
+                    Offline.SaveJson(path, saved);
+                }
+                else Offline.Delete(path);
+                return lesson;
+            }
+            catch (ApiError denied)
+            {
+                if (denied.Status == 401 || denied.Status == 403 || denied.Status == 404 || denied.Status == 426)
+                    Offline.Delete(path);
+                throw;
+            }
+            catch (Exception failure)
+            {
+                if (!permitOffline || !NetworkUnavailable(failure, cancellation)) throw;
+                var saved = Offline.ReadJson(path);
+                if (saved == null) throw;
+                long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                if (now < Number(saved, "offline_checked_at") - 300 || now >= Number(saved, "offline_until"))
+                    throw new IOException("مهلت آفلاین تمام شده است. یک بار آنلاین پخش کنید.");
+                saved["offline_playback"] = true;
+                return saved;
+            }
+        }
+
+        private static bool NetworkUnavailable(Exception failure, CancellationToken cancellation)
+        {
+            return !cancellation.IsCancellationRequested &&
+                (failure is HttpRequestException || failure is OperationCanceledException);
+        }
+
+        public static long Number(Dictionary<string, object> data, string key, long fallback = 0)
+        {
+            long value;
+            return long.TryParse(Text(data, key), out value) ? value : fallback;
         }
 
         private async Task<Dictionary<string, object>> Api(string query, string body, CancellationToken cancellation)

@@ -474,6 +474,30 @@ if (bulkManual) {
     });
 }
 
+for (const editor of document.querySelectorAll('[data-mark-editor]')) {
+    const rows = editor.querySelector('[data-mark-rows]');
+    const add = editor.querySelector('[data-mark-add]');
+    const template = editor.querySelector('[data-mark-template]');
+    let next = rows.children.length;
+    const sync = () => { add.disabled = rows.children.length >= 5; };
+    add.addEventListener('click', () => {
+        if (rows.children.length >= 5) return;
+        const row = template.content.firstElementChild.cloneNode(true);
+        const index = String(next++);
+        for (const input of row.querySelectorAll('[name]')) input.name = input.name.replace('__INDEX__', index);
+        rows.append(row);
+        row.querySelector('[data-mark-text]').focus();
+        sync();
+    });
+    rows.addEventListener('click', event => {
+        if (event.target.matches('[data-mark-remove]')) {
+            event.target.closest('[data-mark-row]').remove();
+            sync();
+        }
+    });
+    sync();
+}
+
 for (const frame of document.querySelectorAll('[data-player]')) {
     const video = frame.querySelector('video');
     const play = frame.querySelector('[data-player-play]');
@@ -487,8 +511,10 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     const skips = frame.querySelectorAll('[data-player-skip]');
     const watermark = frame.querySelector('[data-video-watermark]');
     const texts = watermark ? JSON.parse(watermark.dataset.texts) : [];
-    const positions = ['top-right', 'top-center', 'top-left', 'middle-right', 'middle-center',
+    const appearance = watermark ? JSON.parse(watermark.dataset.appearance) : null;
+    const positions = appearance?.positions?.length ? appearance.positions : ['top-right', 'top-center', 'top-left', 'middle-right', 'middle-center',
         'middle-left', 'bottom-right', 'bottom-center', 'bottom-left'];
+    if (appearance) watermark.style.setProperty('--watermark-margin', appearance.margin + 'px');
     const interval = watermark ? Number(watermark.dataset.interval) : 15;
     let startPosition = Math.floor(Math.random() * positions.length);
     let replay = false;
@@ -510,7 +536,15 @@ for (const frame of document.querySelectorAll('[data-player]')) {
         time.textContent = format(video.currentTime) + ' / ' + format(video.duration);
         if (texts.length && !watermark.hidden) {
             const step = Math.floor(video.currentTime / interval);
-            watermark.textContent = texts[0];
+            const markIndex = step % texts.length;
+            const style = appearance?.styles?.[markIndex];
+            watermark.textContent = texts[markIndex];
+            if (style) {
+                watermark.style.fontWeight = style.weight;
+                watermark.style.fontSize = style.size + 'px';
+                watermark.style.color = style.color;
+                watermark.style.webkitTextStroke = style.stroke + 'px ' + style.stroke_color;
+            }
             watermark.dataset.position = positions[(startPosition + step) % positions.length];
         }
     };
@@ -548,10 +582,11 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     video.addEventListener('emptied', reset);
     video.addEventListener('error', () => { reset(); setError('بارگیری ویدئو انجام نشد.'); });
     video.addEventListener('playing', () => {
-        if (replay) {
+        if (replay && positions.length > 1) {
             startPosition = (startPosition + 1 + Math.floor(Math.random() * (positions.length - 1))) % positions.length;
             replay = false;
         }
+        replay = false;
         if (texts.length) watermark.hidden = false;
         updateTime();
         updatePlay();

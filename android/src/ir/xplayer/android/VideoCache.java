@@ -43,7 +43,10 @@ final class VideoCache {
     }
 
     private File path(long course, String asset, String part) {
-        if (course < 1 || !asset.matches("[a-f0-9]{48}") || !part.matches("segment-[0-9]+[.]ts")) {
+        if (course == 0 && asset.equals("offline") && part.matches("catalog|lesson-[0-9]+")) {
+            return new File(new File(root, "offline"), part + ".bin");
+        }
+        if (course < 1 || !asset.matches("[a-f0-9]{48}") || !part.matches("index[.]m3u8|segment-[0-9]+[.]ts")) {
             throw new IllegalArgumentException("Invalid cache path");
         }
         return new File(new File(new File(root, Long.toString(course)), asset), part + ".bin");
@@ -69,7 +72,7 @@ final class VideoCache {
 
     synchronized void save(long course, String asset, String part, byte[] data) {
         File target = path(course, asset, part);
-        if (target.exists() || data.length > MAX_PART) return;
+        if ((course != 0 && target.exists()) || data.length > MAX_PART) return;
         File temporary = new File(target.getPath() + ".tmp");
         try {
             if (!target.getParentFile().isDirectory() && !target.getParentFile().mkdirs()) return;
@@ -90,6 +93,10 @@ final class VideoCache {
         } finally {
             if (temporary.exists()) temporary.delete();
         }
+    }
+
+    synchronized void forget(long lesson) {
+        path(0, "offline", "lesson-" + lesson).delete();
     }
 
     private boolean trim(long incoming) {
