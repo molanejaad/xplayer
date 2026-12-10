@@ -212,7 +212,7 @@ input, select, textarea { border-width: 2px; }
 .upload-video-field { display: grid; gap: 8px; }
 .optimizer-tip { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: .9rem; }
 .optimizer-tip p { margin: 0; color: var(--muted); }
-.optimizer-tip a { display: inline-block; margin-block-start: 4px; font-weight: 700; }
+.optimizer-tip a { color: #8bc4ff; font-weight: 700; text-decoration: underline; }
 @media (max-width: 800px) {
     .watch-grid { grid-template-columns: minmax(0, 1fr); }
     .watch-sidebar { position: static; max-height: none; margin-bottom: 0; }

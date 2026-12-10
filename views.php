@@ -306,10 +306,13 @@ $playerOnly = $playerHost && $page === 'watch';
                             <div class="upload-video-field" data-file>
                                 <label>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
                                 <aside class="optimizer-tip">
-                                    <p>برای آپلود سریع‌تر، پیش از انتخاب فایل، حجم ویدئو را با Videro Optimizer کم کنید.</p>
-                                    <?php if ($optimizerDownload): ?>
-                                        <a href="<?= e($optimizerDownload) ?>" download>دانلود Videro Optimizer برای ویندوز</a>
-                                    <?php endif; ?>
+                                    <p>برای آپلود سریع‌تر، پیش از انتخاب فایل، حجم ویدئو را با
+                                        <?php if ($optimizerDownload): ?>
+                                            <a href="<?= e($optimizerDownload) ?>" download dir="ltr">Videro Optimizer</a>
+                                        <?php else: ?>
+                                            <bdi dir="ltr">Videro Optimizer</bdi>
+                                        <?php endif; ?>
+                                        کم کنید.</p>
                                 </aside>
                             </div>
                             <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000"></label>
