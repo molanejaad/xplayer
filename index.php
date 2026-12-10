@@ -120,7 +120,7 @@ try {
                 $mobile = normalizeMobile(field('mobile', 32));
                 $name = $page === 'signup' ? field('name', 120) : null;
                 if ($page === 'login' && !row('SELECT id FROM publishers WHERE mobile=?', [$mobile])) {
-                    throw new DomainException('این شماره به پنل ناشر دسترسی ندارد.');
+                    throw new DomainException(PUBLISHER_UNKNOWN);
                 }
                 requestPublisherOtp($mobile, $name, $page, $settings);
                 go($page);
@@ -132,10 +132,19 @@ try {
                 requestPublisherOtp($pending['mobile'], $pending['name'], $page, $settings);
                 go($page);
             }
-            $code = otpDigits(field('code', 16));
-            if (!preg_match('/\A[0-9]{' . $pending['digits'] . '}\z/', $code) ||
-                !verifyPublisherOtp($pending, $code, $settings)) {
-                throw new DomainException('کد تأیید نامعتبر یا منقضی شده است.');
+            // Pasted codes often carry spaces or invisible direction marks: keep digits only.
+            $code = preg_replace('/\D+/', '', otpDigits(field('code', 40)));
+            if (strlen($code) !== (int) $pending['digits']) {
+                throw new DomainException('کد تأیید ' . strtr((string) $pending['digits'], ['5' => '۵', '4' => '۴', '6' => '۶']) . ' رقمی است؛ همهٔ رقم‌ها را وارد کنید.');
+            }
+            $result = verifyPublisherOtp($pending, $code, $settings);
+            if ($result !== 'ok') {
+                throw new DomainException(match ($result) {
+                    'expired' => 'زمان این کد تمام شده است. «ارسال مجدد» را بزنید تا کد تازه بیاید.',
+                    'replaced' => 'این کد دیگر معتبر نیست، چون کد جدیدتری درخواست شده. کد آخرین پیامک را وارد کنید.',
+                    'locked' => 'تعداد تلاش‌ها زیاد بود. «ارسال مجدد» را بزنید و کد تازه را وارد کنید.',
+                    default => 'کد وارد شده درست نیست. کد آخرین پیامک را دوباره وارد کنید.',
+                });
             }
             unset($_SESSION['publisher_otp']);
             $account = row('SELECT id FROM publishers WHERE mobile=?', [$pending['mobile']]);
@@ -145,11 +154,15 @@ try {
                 $account = row('SELECT id FROM publishers WHERE mobile=?', [$pending['mobile']]);
             }
             if (!$account) {
-                throw new DomainException('برای این شماره حساب ناشر پیدا نشد.');
+                throw new DomainException('برای این شماره حساب مدرس پیدا نشد.');
             }
             rememberPublisher((int) $account['id'], $config);
-            query('INSERT INTO publisher_login_log (publisher_id,ip,user_agent) VALUES (?,?,?)',
-                [(int) $account['id'], substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45), mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255)]);
+            try { // the login history must never block a login
+                query('INSERT INTO publisher_login_log (publisher_id,ip,user_agent) VALUES (?,?,?)',
+                    [(int) $account['id'], substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45), mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255)]);
+            } catch (PDOException $exception) {
+                error_log('Videro login log: ' . $exception->getMessage());
+            }
             go('dashboard');
         }
         if (!$publisher) {

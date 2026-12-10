@@ -230,7 +230,7 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 }
 
 $titles = [
-    'home' => 'انتشار و فروش امن دوره‌های ویدئویی', 'login' => 'ورود ناشر', 'signup' => 'ساخت حساب ناشر',
+    'home' => 'انتشار و فروش امن دوره‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
     'watch' => 'پلیر', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
@@ -292,7 +292,7 @@ if ($page === 'courses') {
         </nav>
         <div class="sidebar-user">
             <span class="avatar" aria-hidden="true"><?= e(mb_substr($publisherName !== '' ? $publisherName : 'ن', 0, 1)) ?></span>
-            <span class="sidebar-user-name"><?= e($publisherName !== '' ? $publisherName : 'ناشر') ?><small>حساب ناشر</small></span>
+            <span class="sidebar-user-name"><?= e($publisherName !== '' ? $publisherName : 'مدرس') ?><small>حساب مدرس</small></span>
             <form method="post"><?php form('logout'); ?><button class="icon-button" title="خروج" aria-label="خروج"><?= icon('logout', 18) ?></button></form>
         </div>
     </aside>
@@ -310,7 +310,7 @@ if ($page === 'courses') {
         <div class="watch-sync">
             <span class="visually-hidden" data-sync-status role="status"></span>
             <button type="button" class="secondary small sync-button" data-sync-catalog><span aria-hidden="true" data-sync-icon>↻</span> همگام‌سازی</button>
-            <?php if ($publisher && !$playerOnly): ?><a class="button plain small" href="?page=dashboard">پنل ناشر</a><?php endif; ?>
+            <?php if ($publisher && !$playerOnly): ?><a class="button plain small" href="?page=dashboard">پنل مدرس</a><?php endif; ?>
         </div>
     </div>
 </header>
@@ -328,12 +328,12 @@ if ($page === 'courses') {
                 <a class="hide-sm" href="#downloads">دانلود</a>
             <?php endif; ?>
             <a href="?page=watch">ورود بیننده</a>
-            <a class="button small <?= $page === 'home' ? 'accent' : '' ?>" href="?page=<?= $publisher ? 'dashboard' : 'login' ?>"><?= $publisher ? 'پنل ناشر' : 'ورود ناشر' ?></a>
+            <a class="button small <?= $page === 'home' ? 'accent' : '' ?>" href="?page=<?= $publisher ? 'dashboard' : 'login' ?>"><?= $publisher ? 'پنل مدرس' : 'ورود مدرس' ?></a>
         </nav>
     </div>
 </header>
 <main class="site-main">
-    <?php if ($error): ?><div class="shell"><p role="alert" class="notice error"><?= e($error) ?></p></div><?php endif; ?>
+    <?php if ($error && !in_array($page, ['login', 'signup'], true)): ?><div class="shell"><p role="alert" class="notice error"><?= e($error) ?></p></div><?php endif; ?>
 <?php endif; ?>
 
 <?php if ($page === 'home'): ?>
@@ -449,8 +449,12 @@ if ($page === 'courses') {
 
     <section class="shell">
         <div class="cta-band">
-            <div><h2>همین امروز اولین دوره‌ات را منتشر کن</h2><p>ساخت حساب با شمارهٔ همراه، کمتر از یک دقیقه.</p></div>
-            <a class="button accent big" href="?page=<?= $publisher ? 'dashboard' : ($signup ? 'signup' : 'login') ?>"><?= $publisher ? 'رفتن به پنل' : ($signup ? 'ساخت حساب ناشر' : 'ورود ناشر') ?></a>
+            <?php if ($signup): ?>
+                <div><h2>دوره‌ات را با خیال راحت منتشر کن</h2><p>ساخت حساب مدرس با شمارهٔ همراه، کمتر از یک دقیقه.</p></div>
+            <?php else: ?>
+                <div><h2>ثبت‌نام مدرس‌ها به‌زودی باز می‌شود</h2><p>ویدرو در مرحلهٔ آزمایشی است. اگر حساب مدرس دارید، از همین‌جا وارد پنل شوید.</p></div>
+            <?php endif; ?>
+            <a class="button accent big" href="?page=<?= $publisher ? 'dashboard' : ($signup ? 'signup' : 'login') ?>"><?= $publisher ? 'رفتن به پنل' : ($signup ? 'ساخت حساب مدرس' : 'ورود مدرس') ?></a>
         </div>
     </section>
 
@@ -463,6 +467,18 @@ if ($page === 'courses') {
         </div>
         <div class="auth-form">
             <h1><?= e($titles[$page]) ?></h1>
+            <?php if ($error): ?>
+                <div class="auth-alert" role="alert">
+                    <span class="auth-alert-icon"><?= icon('lock', 20) ?></span>
+                    <div>
+                        <b><?= e($error) ?></b>
+                        <?php if ($error === PUBLISHER_UNKNOWN): ?>
+                            <p>ویدرو فعلاً در مرحلهٔ آزمایشی است و حساب مدرس فقط از طرف ویدرو ساخته می‌شود. به‌زودی ثبت‌نام برای همهٔ مدرس‌ها باز می‌شود.</p>
+                            <p>خریدار دوره هستید؟ به این صفحه نیازی ندارید؛ کد لایسنس را در <a href="?page=watch">ورود بیننده</a> وارد کنید.</p>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
             <?php if ($page !== 'signup' || $signup): ?>
                 <?php $pending = $_SESSION['publisher_otp'] ?? null; ?>
                 <?php if ($pending && $pending['page'] === $page): ?>
@@ -470,7 +486,7 @@ if ($page === 'courses') {
                     <?php if ($pending['test_code'] !== null): ?><p class="notice">کد آزمایشی محلی <bdi><?= e($pending['test_code']) ?></bdi></p><?php endif; ?>
                     <form method="post" class="stack">
                         <?php form('otp_verify'); ?>
-                        <label>کد تأیید<input class="otp-input" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="<?= (int) $pending['digits'] ?>" required autofocus></label>
+                        <label>کد تأیید<input class="otp-input" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required autofocus></label>
                         <button class="accent block"><?= $page === 'signup' ? 'تأیید و ساخت حساب' : 'تأیید و ورود' ?></button>
                     </form>
                     <div class="otp-actions">
@@ -478,19 +494,19 @@ if ($page === 'courses') {
                         <form method="post"><?php form('otp_restart'); ?><button class="plain small">تغییر شماره</button></form>
                     </div>
                 <?php else: ?>
-                    <p class="muted"><?= $page === 'signup' ? 'برای ساخت حساب، نام و شمارهٔ همراه را وارد کنید.' : 'شمارهٔ همراهی را که با آن ثبت‌نام کرده‌اید وارد کنید.' ?></p>
+                    <p class="muted"><?= $page === 'signup' ? 'برای ساخت حساب، نام و شمارهٔ همراه را وارد کنید.' : 'شمارهٔ همراه حساب مدرس را وارد کنید تا کد ورود برایتان پیامک شود.' ?></p>
                     <form method="post" class="stack">
                         <?php form('otp_request'); ?>
-                        <?php if ($page === 'signup'): ?><label>نام ناشر یا آموزشگاه<input name="name" maxlength="120" autocomplete="organization" required></label><?php endif; ?>
+                        <?php if ($page === 'signup'): ?><label>نام مدرس یا آموزشگاه<input name="name" maxlength="120" autocomplete="organization" required></label><?php endif; ?>
                         <label>شمارهٔ همراه<input type="tel" name="mobile" dir="ltr" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="09123456789" required></label>
                         <button class="accent block">دریافت کد تأیید</button>
                     </form>
                     <p class="auth-switch">
-                        <?php if ($page === 'login' && $signup): ?>حساب ندارید؟ <a href="?page=signup">ساخت حساب ناشر</a><?php endif; ?>
+                        <?php if ($page === 'login' && $signup): ?>حساب ندارید؟ <a href="?page=signup">ساخت حساب مدرس</a><?php elseif ($page === 'login'): ?>خریدار دوره هستید؟ <a href="?page=watch">ورود بیننده</a><?php endif; ?>
                         <?php if ($page === 'signup'): ?>قبلاً ثبت‌نام کرده‌اید؟ <a href="?page=login">ورود</a><?php endif; ?>
                     </p>
                 <?php endif; ?>
-            <?php else: ?><p class="muted">ساخت حساب ناشر فعلاً بسته است.</p><a class="button secondary" href="?page=login">ورود ناشر</a><?php endif; ?>
+            <?php else: ?><p class="muted">ویدرو فعلاً در مرحلهٔ آزمایشی است. به‌زودی ثبت‌نام برای همهٔ مدرس‌ها باز می‌شود.</p><a class="button secondary" href="?page=login">ورود مدرس</a><?php endif; ?>
         </div>
     </section>
 
@@ -1088,7 +1104,7 @@ if ($page === 'courses') {
                         <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
                     </div>
                 <?php elseif ($playing['kind'] === 'video'): ?>
-                    <div class="card reading-card"><h1><?= e($playing['title']) ?></h1><p class="notice">ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p></div>
+                    <div class="card reading-card"><h1><?= e($playing['title']) ?></h1><p class="notice">مدرس باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p></div>
                 <?php else: ?>
                     <div class="video-frame" data-player data-lesson="<?= (int) $playing['id'] ?>" data-csrf="<?= e($_SESSION['csrf']) ?>">
                         <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
@@ -1128,14 +1144,14 @@ if ($page === 'courses') {
                     </div>
                 <?php endif; ?>
             <?php elseif ($id): ?>
-                <div class="card player-placeholder"><span class="placeholder-icon"><?= icon('lock', 30) ?></span><h1>این قسمت برای شما باز نیست</h1><p>برای دسترسی، با ناشر دوره تماس بگیرید.</p></div>
+                <div class="card player-placeholder"><span class="placeholder-icon"><?= icon('lock', 30) ?></span><h1>این قسمت برای شما باز نیست</h1><p>برای دسترسی، با مدرس دوره تماس بگیرید.</p></div>
             <?php elseif ($activeCourse): ?>
                 <div class="card reading-card"><p class="eyebrow">دربارهٔ دوره</p><h1><?= e($activeCourse['title']) ?></h1><p><?= e($activeCourse['description']) ?></p></div>
             <?php else: ?>
                 <div class="card player-placeholder">
                     <span class="placeholder-icon brand"><img src="assets/videro-mark.png" alt="" width="36" height="54"></span>
                     <h1><?= $watchCourses ? 'یک قسمت را انتخاب کنید' : 'خوش آمدید' ?></h1>
-                    <p><?= $watchCourses ? 'از فهرست کنار صفحه، فصل و قسمت مورد نظر را باز کنید.' : 'کلید لایسنسی را که از ناشر گرفته‌اید در کادر «فعال‌سازی کلید» وارد کنید.' ?></p>
+                    <p><?= $watchCourses ? 'از فهرست کنار صفحه، فصل و قسمت مورد نظر را باز کنید.' : 'کلید لایسنسی را که از مدرس گرفته‌اید در کادر «فعال‌سازی کلید» وارد کنید.' ?></p>
                 </div>
             <?php endif; ?>
             <?php if (!empty($activeCourse['contact'])): $contact = $activeCourse['contact']; ?>
@@ -1168,7 +1184,7 @@ if ($page === 'courses') {
 <footer class="site-footer">
     <div class="shell site-footer-inner">
         <a class="brand" href="?page=home"><?= brandLogo() ?></a>
-        <nav aria-label="پیوندهای پایین صفحه"><a href="?page=watch">پلیر وب</a><a href="?page=login">ورود ناشر</a><a href="?page=home#downloads">دانلود اپ‌ها</a></nav>
+        <nav aria-label="پیوندهای پایین صفحه"><a href="?page=watch">پلیر وب</a><a href="?page=login">ورود مدرس</a><a href="?page=home#downloads">دانلود اپ‌ها</a></nav>
         <small>© <?= fa(1405) ?> ویدرو</small>
     </div>
 </footer>

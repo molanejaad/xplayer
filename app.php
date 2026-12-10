@@ -73,6 +73,8 @@ function go(string $page): never
     exit;
 }
 
+const PUBLISHER_UNKNOWN = 'این شماره در ویدرو حساب مدرس ندارد.';
+
 function backToCourse(int $course): never
 {
     header('Location: ?page=courses' . ($course > 0 ? '&course=' . $course : ''), true, 303);

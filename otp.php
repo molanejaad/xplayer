@@ -144,20 +144,26 @@ function requestPublisherOtp(string $mobile, ?string $name, string $page, array 
     ];
 }
 
-function verifyPublisherOtp(array $pending, string $code, array $settings): bool
+/** Returns ok, wrong, expired, replaced or locked. */
+function verifyPublisherOtp(array $pending, string $code, array $settings): string
 {
     return transaction(function () use ($pending, $code, $settings) {
         $otp = row('SELECT * FROM publisher_otps WHERE mobile=? FOR UPDATE', [$pending['mobile']]);
-        if (!$otp || !$otp['sent'] || $otp['challenge'] !== $pending['challenge'] ||
-            (int) $otp['expires_at'] <= time() || (int) $otp['attempts'] >= (int) $settings['max_attempts']) {
-            return false;
+        if (!$otp || !$otp['sent'] || $otp['challenge'] !== $pending['challenge']) {
+            return 'replaced';
+        }
+        if ((int) $otp['expires_at'] <= time()) {
+            return 'expired';
+        }
+        if ((int) $otp['attempts'] >= (int) $settings['max_attempts']) {
+            return 'locked';
         }
         $hash = hash_hmac('sha256', $pending['challenge'] . $code, $_SESSION['csrf']);
         if (!hash_equals($otp['code_hash'], $hash)) {
             query('UPDATE publisher_otps SET attempts=attempts+1 WHERE mobile=?', [$pending['mobile']]);
-            return false;
+            return 'wrong';
         }
         query("UPDATE publisher_otps SET sent=0,code_hash='' WHERE mobile=?", [$pending['mobile']]);
-        return true;
+        return 'ok';
     });
 }
