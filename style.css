@@ -209,9 +209,9 @@ input, select, textarea { border-width: 2px; }
 .lesson-progress [data-lesson-percent] { color: var(--detail); font-weight: 700; }
 .lesson-progress progress { display: block; width: 100%; height: 12px; margin-top: 8px; accent-color: var(--detail); }
 .lesson-form [data-lesson-submit]:disabled { opacity: .65; cursor: wait; }
-.upload-video-field { display: grid; gap: 8px; }
+.upload-video-field { display: grid; gap: 8px; min-width: 0; }
 .optimizer-tip { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: .9rem; }
-.optimizer-tip p { margin: 0; color: var(--muted); }
+.optimizer-tip p { margin: 0; color: var(--muted); white-space: nowrap; overflow-x: auto; }
 .optimizer-tip a { color: #8bc4ff; font-weight: 700; text-decoration: underline; }
 @media (max-width: 800px) {
     .watch-grid { grid-template-columns: minmax(0, 1fr); }
