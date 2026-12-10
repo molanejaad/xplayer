@@ -37,6 +37,8 @@ function watermarkEditor(string $index, string $text = '', array $style = []): v
         <label>سایز استروک<input name="<?= e($name) ?>[stroke]" type="number" min="0" max="6" value="<?= (int) $style['stroke'] ?>"></label>
         <label>رنگ استروک<input name="<?= e($name) ?>[stroke_color]" type="color" value="<?= e($style['stroke_color']) ?>"></label>
         <label>رنگ متن<input name="<?= e($name) ?>[color]" type="color" value="<?= e($style['color']) ?>"></label>
+        <label>شفافیت واترمارک (درصد)<input name="<?= e($name) ?>[opacity]" type="number" min="0" max="100"
+            value="<?= (int) $style['opacity'] ?>" required><small>۰ پنهان، ۱۰۰ کاملاً نمایان</small></label>
         <button type="button" class="plain" data-mark-remove>حذف واترمارک</button>
     </fieldset>
     <?php
@@ -412,7 +414,8 @@ $playerOnly = $playerHost && $page === 'watch';
             <div><h2><?= e($item['label']) ?></h2>
                 <div class="license-meta"><span class="badge<?= $item['active_now'] ? ' live' : '' ?>"><?= $item['active_now'] ? 'فعال' : 'غیرفعال' ?></span>
                     <?php foreach (batchSplit($item['tag'] ?? '') as $tag): ?>
-                        <a class="badge" href="?page=licenses&amp;q=<?= e(rawurlencode($tag)) ?>"><?= e($tag) ?></a>
+                        <a class="badge license-tag" data-color="<?= e(LICENSE_TAG_COLORS[$tag] ?? '') ?>"
+                            href="?page=licenses&amp;q=<?= e(rawurlencode($tag)) ?>"><?= e($tag) ?></a>
                     <?php endforeach; ?>
                     <?php if ($item['test_expires_at']): ?><span class="badge"><?= (int) $item['test_expires_at'] > time() ? 'تستی' : 'تستی · منقضی' ?></span><?php endif; ?>
                     <?php if ($item['course_count'] > 1): ?><span class="badge">Full Package · <?= (int) $item['course_count'] ?> دوره</span><?php endif; ?>
@@ -447,7 +450,20 @@ $playerOnly = $playerHost && $page === 'watch';
             <?php form('license', ['id' => $id]); ?>
             <label>عنوان لایسنس<input name="label" maxlength="180" required value="<?= e($license['label'] ?? '') ?>"></label>
             <input type="hidden" name="license_options" value="1">
-            <label>تگ‌ها<input name="license_tag" maxlength="300" value="<?= e($licenseOptions['tag'] ?? '') ?>" placeholder="تگ‌ها را با ویرگول جدا کنید"></label>
+            <fieldset>
+                <legend>تگ‌ها</legend>
+                <div class="license-tag-list">
+                    <?php
+                    $savedTags = batchSplit($licenseOptions['tag'] ?? '');
+                    $tagChoices = LICENSE_TAG_COLORS + array_fill_keys($savedTags, '');
+                    foreach ($tagChoices as $tag => $color): ?>
+                        <label class="badge license-tag" data-color="<?= e($color) ?>">
+                            <input type="checkbox" name="license_tags[]" value="<?= e((string) $tag) ?>"<?= checked(in_array((string) $tag, $savedTags, true)) ?>>
+                            <?= e((string) $tag) ?>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </fieldset>
             <label class="check"><input type="checkbox" name="test_license"<?= checked(!empty($licenseOptions['test_expires_at'])) ?>> لایسنس تستی · اعتبار ۷ روز</label>
             <label>مهلت پخش آفلاین اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required
                 value="<?= (int) ($licenseOptions['offline_days'] ?? 0) ?>"></label>

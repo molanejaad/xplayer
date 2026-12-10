@@ -1,6 +1,6 @@
 # اپ آزمایشی اندروید ویدرو
 
-نسخهٔ ۰٫۶٫۰ برای Android 8 و بالاتر است. رابط و پخش در خود اپ، با رابط بومی اندروید و `MediaPlayer` اجرا می‌شوند. صفحهٔ دوره‌ها، فعال‌سازی، بخش‌های قفل‌شده و پخش از `https://app.videro.ir/android-api.php` می‌آیند. اپ به اجرای صفحات وب برای نمایش رابط یا پخش وابسته نیست. پنجره و سطح ویدئو هم در حالت عادی و هم تمام‌صفحه محافظت Android را فعال می‌کنند.
+نسخهٔ ۱ برای Android 8 و بالاتر است. رابط و پخش در خود اپ، با رابط بومی اندروید و `MediaPlayer` اجرا می‌شوند. صفحهٔ دوره‌ها، فعال‌سازی، بخش‌های قفل‌شده و پخش از `https://app.videro.ir/android-api.php` می‌آیند. اپ به اجرای صفحات وب برای نمایش رابط یا پخش وابسته نیست. پنجره و سطح ویدئو هم در حالت عادی و هم تمام‌صفحه محافظت Android را فعال می‌کنند.
 
 APK جدید را با همان کلید امضا روی نصب قبلی نصب کنید. اپ تلاش می‌کند شناسهٔ فعال‌سازی قبلی را از داده‌های WebView بردارد. اگر دادهٔ قبلی موجود نباشد باید دوباره لایسنس را فعال کنید. سقف اندروید جداگانه در همان بک‌اند اعمال می‌شود.
 
@@ -20,5 +20,28 @@ APK جدید را با همان کلید امضا روی نصب قبلی نصب 
 ```
 
 خروجی آزمایشی در `android/dist/Videro-Android-test.apk` ساخته می‌شود. کلید امضا فقط برای آزمون محلی است. برای انتشار عمومی از کلید انتشار نگه‌داری‌شدهٔ خود پروژه استفاده کنید.
+
+برای ساخت نسخهٔ انتشار با کلید دارای نام مستعار `videro-release`، از ریشهٔ پروژه در PowerShell اجرا کنید.
+
+```powershell
+$videroKeystore = Read-Host 'Full path to Videro release keystore'
+$videroPassword = Read-Host 'Keystore password' -AsSecureString
+$env:VIDERO_ANDROID_KEYSTORE_PASSWORD = [Net.NetworkCredential]::new('', $videroPassword).Password
+try {
+    & .\android\build.ps1 -ReleaseKeystore $videroKeystore
+} finally {
+    Remove-Item Env:VIDERO_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+خروجی انتشار `android/dist/Videro-Android.apk` است. کلید انتشار و رمز آن را خارج از مخزن و ریشهٔ سایت نگه دارید و پشتیبان بگیرید. اگر نسخهٔ آزمایشی با کلید دیگری نصب شده باشد، نصب نسخهٔ انتشار روی آن ممکن است به حذف نسخهٔ آزمایشی و فعال‌سازی مجدد نیاز داشته باشد.
+
+اگر کلید و فایل رمز در پروفایل ویندوز همین کامپیوتر ساخته شده‌اند، در قطعهٔ بالا دو خط `Read-Host` را با خطوط زیر جایگزین کنید. فایل رمز با حساب ویندوزی که آن را ایجاد کرده قابل خواندن است.
+
+```powershell
+$videroSigningDir = Join-Path $env:LOCALAPPDATA 'Videro\Signing'
+$videroKeystore = Join-Path $videroSigningDir 'videro-release.p12'
+$videroPassword = Import-Clixml -LiteralPath (Join-Path $videroSigningDir 'release-password.xml')
+```
 
 برای بررسی روی گوشی، یک لایسنس دارای سهمیهٔ اندروید فعال کنید. یک جلسهٔ HLS را پخش کنید، تلاش کنید فراتر از بخش تماشاشده بروید، سپس به عقب برگردید. در صفحهٔ دوره حجم روی دستگاه را بررسی و کش را پاک کنید. برای بررسی `FLAG_SECURE` در حالت عادی و تمام‌صفحه اسکرین‌شات و ضبط صفحه را امتحان کنید.

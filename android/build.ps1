@@ -1,6 +1,7 @@
 param(
     [string] $Sdk = $env:ANDROID_HOME,
-    [string] $BuildTools = '35.0.0'
+    [string] $BuildTools = '35.0.0',
+    [string] $ReleaseKeystore
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +38,17 @@ $unsigned = Join-Path $work 'unsigned.apk'
 $aligned = Join-Path $work 'aligned.apk'
 $keystore = Join-Path $work 'debug.keystore'
 $apk = Join-Path $dist 'Videro-Android-test.apk'
+$signingAlias = 'xplayer-dev'
+$signingPassword = 'pass:android'
+if ($ReleaseKeystore) {
+    $keystore = (Get-Item -LiteralPath $ReleaseKeystore).FullName
+    if (-not $env:VIDERO_ANDROID_KEYSTORE_PASSWORD) {
+        throw 'Set VIDERO_ANDROID_KEYSTORE_PASSWORD for this release build.'
+    }
+    $apk = Join-Path $dist 'Videro-Android.apk'
+    $signingAlias = 'videro-release'
+    $signingPassword = 'env:VIDERO_ANDROID_KEYSTORE_PASSWORD'
+}
 
 Invoke-Tool 'javac' (@('--release', '8', '-encoding', 'UTF-8', '-classpath', $buildPlatform, '-d', $classes) + $sources)
 Invoke-Tool 'jar' @('cf', $classesJar, '-C', $classes, '.')
@@ -45,11 +57,11 @@ Invoke-Tool (Join-Path $tools 'aapt2.exe') @('compile', '--dir', $resourceDirect
 Invoke-Tool (Join-Path $tools 'aapt2.exe') @('link', '-I', $buildPlatform, '--manifest', $manifest, '-o', $unsigned, $resources)
 Invoke-Tool 'jar' @('uf', $unsigned, '-C', $dex, 'classes.dex')
 Invoke-Tool (Join-Path $tools 'zipalign.exe') @('-f', '4', $unsigned, $aligned)
-if (-not (Test-Path -LiteralPath $keystore -PathType Leaf)) {
+if (-not $ReleaseKeystore -and -not (Test-Path -LiteralPath $keystore -PathType Leaf)) {
     Invoke-Tool 'keytool' @('-genkeypair', '-keystore', $keystore, '-alias', 'xplayer-dev', '-storepass', 'android',
         '-keypass', 'android', '-dname', 'CN=XPlayer Local Test', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000')
 }
-Invoke-Tool (Join-Path $tools 'apksigner.bat') @('sign', '--ks', $keystore, '--ks-key-alias', 'xplayer-dev',
-    '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--out', $apk, $aligned)
+Invoke-Tool (Join-Path $tools 'apksigner.bat') @('sign', '--ks', $keystore, '--ks-key-alias', $signingAlias,
+    '--ks-pass', $signingPassword, '--key-pass', $signingPassword, '--out', $apk, $aligned)
 Invoke-Tool (Join-Path $tools 'apksigner.bat') @('verify', '--verbose', $apk)
 Write-Output $apk

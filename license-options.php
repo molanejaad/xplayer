@@ -7,16 +7,27 @@ const MARK_POSITIONS = [
     'bottom-right' => 'پایین راست', 'bottom-center' => 'پایین وسط', 'bottom-left' => 'پایین چپ',
 ];
 
+const LICENSE_TAG_COLORS = [
+    'قرمز' => 'red', 'نارنجی' => 'orange', 'زرد' => 'yellow',
+    'سبز' => 'green', 'آبی' => 'blue', 'بنفش' => 'purple',
+];
+
 function markDefaults(): array
 {
-    return ['weight' => 600, 'size' => 18, 'stroke' => 1, 'stroke_color' => '#15100d', 'color' => '#ffffff'];
+    return ['weight' => 600, 'size' => 18, 'stroke' => 1, 'stroke_color' => '#15100d', 'color' => '#ffffff',
+        'opacity' => 100];
 }
 
-function readLicenseOptions(): array
+function readLicenseOptions(string $previousTags = ''): array
 {
-    $tags = array_values(array_unique(batchSplit(field('license_tag', 300, false))));
-    if (count($tags) > 5 || array_filter($tags, static fn(string $tag) => preg_match_all('/./us', $tag) > 59)) {
-        throw new DomainException('حداکثر پنج تگ با حداکثر ۵۹ حرف برای هر تگ وارد کنید.');
+    $allowedTags = array_merge(array_keys(LICENSE_TAG_COLORS), batchSplit($previousTags));
+    $tags = $_POST['license_tags'] ?? [];
+    if (!is_array($tags) || array_filter($tags, static fn($tag) => !is_string($tag) || !in_array($tag, $allowedTags, true))) {
+        throw new DomainException('تگ‌ها را از گزینه‌های لایسنس انتخاب کنید.');
+    }
+    $tagList = implode(',', array_values(array_unique($tags)));
+    if (preg_match_all('/./us', $tagList) > 300) {
+        throw new DomainException('برای افزودن تگ رنگی، تعدادی از تگ‌های قبلی را بردارید.');
     }
     $positions = $_POST['mark_positions'] ?? [];
     $rows = $_POST['marks'] ?? [];
@@ -38,6 +49,7 @@ function readLicenseOptions(): array
             'weight' => batchInt($mark['weight'] ?? null, 100, 900),
             'size' => batchInt($mark['size'] ?? null, 10, 72),
             'stroke' => batchInt($mark['stroke'] ?? null, 0, 6),
+            'opacity' => batchInt(array_key_exists('opacity', $mark) ? $mark['opacity'] : 100, 0, 100),
         ];
         foreach (['color', 'stroke_color'] as $name) {
             $color = $mark[$name] ?? '';
@@ -50,7 +62,7 @@ function readLicenseOptions(): array
         $styles[] = $style;
     }
     return [
-        'tag' => implode(',', $tags),
+        'tag' => $tagList,
         'test' => isset($_POST['test_license']),
         'offline_days' => batchInt($_POST['offline_days'] ?? '0', 0, 30),
         'allow_recording' => isset($_POST['allow_recording']),

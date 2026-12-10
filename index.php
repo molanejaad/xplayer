@@ -277,9 +277,14 @@ try {
                 throw new DomainException('فرم کامل دریافت نشد. محدودیت max_input_vars را در PHP بررسی کنید.');
             }
             $input = licenseForm();
-            $settings = isset($_POST['license_options']) ? readLicenseOptions() : null;
-            $licenseResult = transaction(function () use ($publisher, $target, $input, $settings): array {
-                if ($settings !== null) row('SELECT id FROM publishers WHERE id=? FOR UPDATE', [$publisher]);
+            $licenseResult = transaction(function () use ($publisher, $target, $input): array {
+                $settings = null;
+                if (isset($_POST['license_options'])) {
+                    row('SELECT id FROM publishers WHERE id=? FOR UPDATE', [$publisher]);
+                    $previous = $target ? row('SELECT o.tag FROM license_options o JOIN licenses n ON n.id=o.license_id
+                        WHERE n.id=? AND n.publisher_id=?', [$target, $publisher]) : null;
+                    $settings = readLicenseOptions($previous['tag'] ?? '');
+                }
                 $result = writeLicense($publisher, $target, $input);
                 if ($settings !== null) saveLicenseOptions($publisher, $result['id'], $settings);
                 return $result;

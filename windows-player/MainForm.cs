@@ -539,6 +539,11 @@ namespace Videro.Windows
                 watermark.Apply(mark < markStyles.Count ? markStyles[mark] : null);
                 watermark.Text = marks[mark];
             }
+            if (!watermark.HasVisibleInk)
+            {
+                watermark.Hide();
+                return;
+            }
             PlaceWatermark(watermark, markPositions[(watermarkStart + index) % markPositions.Count]);
         }
 

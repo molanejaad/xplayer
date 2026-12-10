@@ -652,6 +652,7 @@ public final class PlayerActivity extends Activity {
         int mark = index % marks.length();
         watermark.setText(marks.optString(mark));
         JSONObject style = markStyles == null ? null : markStyles.optJSONObject(mark);
+        watermark.setAlpha(style == null ? 1f : Math.max(0, Math.min(100, style.optInt("opacity", 100))) / 100f);
         if (style != null) {
             watermark.setTextColor(Color.parseColor(style.optString("color")));
             watermark.setTextSize(style.optInt("size", 18));

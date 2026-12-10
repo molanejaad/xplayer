@@ -147,6 +147,19 @@ input, select, textarea { border-width: 2px; }
 .license-meta code { display: inline-block; color: var(--detail); overflow-wrap: anywhere; }
 .badge { border: 1px solid #6b4b38; border-radius: 100px; padding: 0 10px; background: #352820; }
 .badge.live { color: #99eee1; border-color: #347974; background: #173a40; }
+.license-tag-list { display: flex; flex-wrap: wrap; gap: .55rem; }
+.license-tag { display: inline-flex; align-items: center; gap: .45rem; color: var(--tag-color, inherit); }
+.license-tag[data-color]:not([data-color=""])::before {
+    content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor;
+}
+.license-tag[data-color="red"] { --tag-color: #ffa5a5; }
+.license-tag[data-color="orange"] { --tag-color: #ffba86; }
+.license-tag[data-color="yellow"] { --tag-color: #f5dc82; }
+.license-tag[data-color="green"] { --tag-color: #9ce8a9; }
+.license-tag[data-color="blue"] { --tag-color: #a7ceff; }
+.license-tag[data-color="purple"] { --tag-color: #d3b3ff; }
+.license-tag-list label { padding-block: .3rem; cursor: pointer; }
+.license-tag input { accent-color: var(--tag-color, auto); }
 .copy-feedback { grid-column: 1 / -1; color: var(--detail); }
 .copy-feedback:empty { display: none; }
 .license-action { display: inline-flex; align-items: center; gap: .4rem; }

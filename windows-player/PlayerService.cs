@@ -10,11 +10,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+
 namespace Videro.Windows
 {
     internal sealed class PlayerService
     {
-        public const int Version = 4;
+        public const int Version = 1;
         public static readonly string Agent = "VideroWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
         public static readonly Uri Origin = new Uri("https://app.videro.ir/");
         private readonly HttpClient http = new HttpClient(new HttpClientHandler

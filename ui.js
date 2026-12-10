@@ -539,12 +539,11 @@ for (const frame of document.querySelectorAll('[data-player]')) {
             const markIndex = step % texts.length;
             const style = appearance?.styles?.[markIndex];
             watermark.textContent = texts[markIndex];
-            if (style) {
-                watermark.style.fontWeight = style.weight;
-                watermark.style.fontSize = style.size + 'px';
-                watermark.style.color = style.color;
-                watermark.style.webkitTextStroke = style.stroke + 'px ' + style.stroke_color;
-            }
+            watermark.style.opacity = (style?.opacity ?? 100) / 100;
+            watermark.style.fontWeight = style?.weight ?? '';
+            watermark.style.fontSize = style ? style.size + 'px' : '';
+            watermark.style.color = style?.color ?? '';
+            watermark.style.webkitTextStroke = style ? style.stroke + 'px ' + style.stroke_color : '';
             watermark.dataset.position = positions[(startPosition + step) % positions.length];
         }
     };

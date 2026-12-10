@@ -29,7 +29,7 @@ return [
     ],
 
     'app_releases' => [
-        'android' => ['minimum_version' => 5, 'download_url' => null],
+        'android' => ['minimum_version' => 1, 'download_url' => null],
         'windows' => ['minimum_version' => 1, 'download_url' => null],
     ],
 
