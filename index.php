@@ -158,9 +158,9 @@ try {
             rememberPublisher((int) $account['id'], $config);
             try { // the login history must never block a login
                 query('INSERT INTO publisher_login_log (publisher_id,ip,user_agent) VALUES (?,?,?)',
-                    [(int) $account['id'], substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45), mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255)]);
-            } catch (PDOException $exception) {
-                error_log('Videro login log: ' . $exception->getMessage());
+                    [(int) $account['id'], substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45), textStart((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 255)]);
+            } catch (Throwable) {
+                // ignored on purpose: on IIS, writing to the error log turns the response into a 500
             }
             go('dashboard');
         }

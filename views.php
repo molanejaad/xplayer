@@ -291,7 +291,7 @@ if ($page === 'courses') {
             <a href="?page=watch" target="_blank" rel="noopener"><?= icon('play') ?><span>پلیر وب</span></a>
         </nav>
         <div class="sidebar-user">
-            <span class="avatar" aria-hidden="true"><?= e(mb_substr($publisherName !== '' ? $publisherName : 'ن', 0, 1)) ?></span>
+            <span class="avatar" aria-hidden="true"><?= e(textStart($publisherName !== '' ? $publisherName : 'ن', 1)) ?></span>
             <span class="sidebar-user-name"><?= e($publisherName !== '' ? $publisherName : 'مدرس') ?><small>حساب مدرس</small></span>
             <form method="post"><?php form('logout'); ?><button class="icon-button" title="خروج" aria-label="خروج"><?= icon('logout', 18) ?></button></form>
         </div>
@@ -643,7 +643,7 @@ if ($page === 'courses') {
             <?php foreach ($courses as $courseIndex => $course):
                 $lessonCount = array_sum(array_map(fn ($chapter) => count($chapter['lessons']), $course['chapters'])); ?>
                 <a class="course-card" href="?page=courses&amp;course=<?= (int) $course['id'] ?>">
-                    <span class="course-cover tone-<?= (int) $course['id'] % 4 ?>"><span><?= e(mb_substr($course['title'], 0, 1)) ?></span><img src="assets/videro-mark-white.png" alt="" width="40" height="60"></span>
+                    <span class="course-cover tone-<?= (int) $course['id'] % 4 ?>"><span><?= e(textStart($course['title'], 1)) ?></span><img src="assets/videro-mark-white.png" alt="" width="40" height="60"></span>
                     <span class="course-body">
                         <strong><?= e($course['title']) ?></strong>
                         <small class="course-desc"><?= e($course['description'] !== '' ? $course['description'] : 'بدون توضیحات') ?></small>
@@ -677,7 +677,7 @@ if ($page === 'courses') {
     <a class="back-link" href="?page=courses"><?= icon('chevron', 16) ?>همهٔ دوره‌ها</a>
     <div class="page-head">
         <div class="course-title-head">
-            <span class="course-cover small tone-<?= $courseId % 4 ?>"><span><?= e(mb_substr($course['title'], 0, 1)) ?></span></span>
+            <span class="course-cover small tone-<?= $courseId % 4 ?>"><span><?= e(textStart($course['title'], 1)) ?></span></span>
             <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس</p></div>
         </div>
         <div class="actions">
@@ -892,7 +892,7 @@ if ($page === 'courses') {
             <?php foreach ($licenses as $item): ?>
                 <article class="license-card">
                     <div class="license-main">
-                        <span class="avatar small" aria-hidden="true"><?= e(mb_substr($item['label'], 0, 1)) ?></span>
+                        <span class="avatar small" aria-hidden="true"><?= e(textStart($item['label'], 1)) ?></span>
                         <div>
                             <a class="license-name" href="?page=license&amp;id=<?= (int) $item['id'] ?>"><?= e($item['label']) ?></a>
                             <div class="license-meta">
@@ -968,7 +968,7 @@ if ($page === 'courses') {
                         <fieldset class="grant" data-grant data-title="<?= e($course['title']) ?>">
                             <legend class="visually-hidden"><?= e($course['title']) ?></legend>
                             <div class="grant-head">
-                                <span class="course-cover tiny tone-<?= $courseId % 4 ?>"><span><?= e(mb_substr($course['title'], 0, 1)) ?></span></span>
+                                <span class="course-cover tiny tone-<?= $courseId % 4 ?>"><span><?= e(textStart($course['title'], 1)) ?></span></span>
                                 <div class="grant-title"><?= e($course['title']) ?><small><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت</small></div>
                                 <div class="segmented" role="radiogroup" aria-label="دسترسی به <?= e($course['title']) ?>" data-grant-mode>
                                     <?php foreach (['none' => 'بدون دسترسی', 'full' => 'کامل', 'selected' => 'انتخابی'] as $value => $text): ?>

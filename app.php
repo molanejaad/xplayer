@@ -73,6 +73,12 @@ function go(string $page): never
     exit;
 }
 
+/** First $length characters of a UTF-8 string. The server has no mbstring, so this uses PCRE. */
+function textStart(string $text, int $length): string
+{
+    return preg_match('/\A.{0,' . max(0, $length) . '}/us', $text, $match) ? $match[0] : '';
+}
+
 const PUBLISHER_UNKNOWN = 'این شماره در ویدرو حساب مدرس ندارد.';
 
 function backToCourse(int $course): never

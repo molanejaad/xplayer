@@ -142,8 +142,6 @@ function requestPublisherOtp(string $mobile, ?string $name, string $page, array 
         return [$challenge, true, true];
     });
     $code = publisherOtpCode($mobile, $challenge, $digits);
-    error_log(sprintf('Videro OTP %s for ...%s, challenge %s, %s', $resend ? 'resend' : 'request', substr($mobile, -4),
-        substr($challenge, 0, 8), $fresh ? 'new code' : ($send ? 'same code sent again' : 'duplicate, no SMS')));
     if ($send && !$test) {
         try {
             sendPublisherSms($mobile, $code, $settings);
