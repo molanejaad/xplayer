@@ -817,3 +817,19 @@ for (const time of document.querySelectorAll('[data-fa-date]')) {
         time.textContent = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
     }
 }
+
+// Home page: fade sections in as they scroll into view.
+if ("IntersectionObserver" in window) {
+    const items = document.querySelectorAll(".how-steps li, .security-item, .feature, .download-card, .section-head, .security-head");
+    if (items.length) {
+        document.documentElement.classList.add("reveal-ready");
+        const seen = new IntersectionObserver((entries) => {
+            for (const entry of entries) if (entry.isIntersecting) { entry.target.classList.add("in"); seen.unobserve(entry.target); }
+        }, { threshold: .15 });
+        for (const item of items) {
+            item.dataset.reveal = "";
+            item.style.setProperty("--i", [...item.parentElement.children].indexOf(item) % 3);
+            seen.observe(item);
+        }
+    }
+}

@@ -322,8 +322,9 @@ if ($page === 'courses') {
         <a class="brand" href="?page=home"><?= brandLogo($page === 'home') ?></a>
         <nav aria-label="منوی اصلی">
             <?php if ($page === 'home'): ?>
+                <a class="hide-sm" href="#how">ویدرو چیست</a>
+                <a class="hide-sm" href="#security">امنیت</a>
                 <a class="hide-sm" href="#features">امکانات</a>
-                <a class="hide-sm" href="#access">دسترسی</a>
                 <a class="hide-sm" href="#downloads">دانلود</a>
             <?php endif; ?>
             <a href="?page=watch">ورود بیننده</a>
@@ -339,71 +340,92 @@ if ($page === 'courses') {
     <section class="landing-hero">
         <div class="shell landing-hero-inner">
             <div class="landing-copy">
-                <span class="pill"><?= icon('shield', 16) ?> پخش امن با لایسنس اختصاصی</span>
-                <h1>دوره‌هایت را <em>امن</em> بفروش،<br>دسترسی را <em>ساده</em> بده.</h1>
-                <p>ویدئوها را آپلود کن، برای هر خریدار یک کلید بساز و مشخص کن کدام دوره یا فصل را ببیند. هر قسمتی که بعداً اضافه کنی، خودکار برای خریداران همان فصل باز می‌شود.</p>
+                <span class="pill"><?= icon('shield', 16) ?> پلتفرم پخش امن دوره‌های ویدئویی</span>
+                <h1>ساخت دوره از تو،<br><em>محافظت</em> از دوره با ما.</h1>
+                <p>ویدرو ویدئوهای آموزشی را روی وب، اندروید و ویندوز پخش می‌کند؛ با کد لایسنس اختصاصی، قفل روی دستگاه و واترمارکی که نام خریدار را روی تصویر نگه می‌دارد.</p>
                 <div class="actions">
-                    <a class="button accent big" href="?page=<?= $publisher ? 'dashboard' : ($signup ? 'signup' : 'login') ?>"><?= $publisher ? 'رفتن به پنل' : 'شروع کنید' ?></a>
-                    <a class="button ghost big" href="?page=watch">کلید دارم، می‌خواهم ببینم</a>
+                    <a class="button accent big" href="?page=<?= $publisher ? 'dashboard' : 'login' ?>"><?= $publisher ? 'رفتن به پنل' : 'ورود مدرس' ?></a>
+                    <a class="button ghost big" href="#downloads">کد لایسنس دارم، دیدن دوره</a>
                 </div>
             </div>
-            <div class="mock-window" aria-hidden="true">
-                <div class="mock-bar"><i></i><i></i><i></i></div>
-                <div class="mock-body">
-                    <div class="mock-player">
-                        <div class="mock-video"><span><?= icon('play', 24) ?></span><em>علی رضایی · ۰۹۱۲</em></div>
-                        <div class="mock-progress"><i></i></div>
-                        <div class="mock-lines"><i></i><i></i></div>
-                    </div>
-                    <div class="mock-list">
-                        <b>فصل ۱: شروع</b>
-                        <span class="on"><?= icon('play', 11) ?> معرفی دوره</span>
-                        <span>نصب و راه‌اندازی</span>
-                        <span class="new">آپدیت جدید <small>خودکار باز شد</small></span>
-                        <b>فصل ۲: پیشرفته</b>
-                        <span class="locked"><?= icon('lock', 11) ?> تکنیک‌های حرفه‌ای</span>
-                        <span class="locked"><?= icon('lock', 11) ?> پروژهٔ پایانی</span>
+            <div class="mock-stage" aria-hidden="true">
+                <div class="mock-window">
+                    <div class="mock-bar"><i></i><i></i><i></i></div>
+                    <div class="mock-body">
+                        <div class="mock-player">
+                            <div class="mock-video">
+                                <span class="mock-play"><?= icon('play', 24) ?></span>
+                                <em class="mock-mark">علی رضایی · ۰۹۱۲</em>
+                                <i class="mock-scan"></i>
+                            </div>
+                            <div class="mock-progress"><i></i></div>
+                            <div class="mock-lines"><i></i><i></i></div>
+                        </div>
+                        <div class="mock-list">
+                            <b>فصل ۱: شروع</b>
+                            <span class="on"><?= icon('play', 11) ?> معرفی دوره</span>
+                            <span>نصب و راه‌اندازی</span>
+                            <span>ابزارهای اصلی</span>
+                            <b>فصل ۲: پیشرفته</b>
+                            <span class="locked"><?= icon('lock', 11) ?> تکنیک‌های حرفه‌ای</span>
+                            <span class="locked"><?= icon('lock', 11) ?> پروژهٔ پایانی</span>
+                        </div>
                     </div>
                 </div>
+                <span class="mock-chip chip-a"><?= icon('shield', 16) ?>ضبط صفحه مسدود شد</span>
+                <span class="mock-chip chip-b"><?= icon('monitor', 16) ?>دستگاه ۱ از ۲ فعال</span>
+                <span class="mock-chip chip-c"><?= icon('key', 16) ?>لایسنس تأیید شد</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="landing-section" id="how">
+        <div class="shell">
+            <div class="section-head"><span class="kicker">ویدرو چه می‌کند</span><h2>دوره‌ات را آپلود کن، به هر خریدار یک کلید بده</h2><p>ویدرو جای امنی برای نگه‌داری و پخش دوره‌های ویدئویی است. هر خریدار فقط با کد لایسنس خودش و فقط روی دستگاه‌های خودش دوره را می‌بیند.</p></div>
+            <ol class="how-steps">
+                <li><span class="how-num">۱</span><span class="how-icon"><?= icon('video', 24) ?></span><h3>دوره را بارگذاری کن</h3><p>ویدئوها را فصل‌به‌فصل آپلود کن. ویدئو برای پخش امن آماده می‌شود و هیچ‌جا لینک مستقیم ندارد.</p></li>
+                <li><span class="how-num">۲</span><span class="how-icon"><?= icon('key', 24) ?></span><h3>برای خریدار لایسنس بساز</h3><p>مشخص کن کدام دوره‌ها را ببیند و روی چند دستگاه. کلید را برایش بفرست.</p></li>
+                <li><span class="how-num">۳</span><span class="how-icon"><?= icon('play', 24) ?></span><h3>خریدار تماشا می‌کند</h3><p>با وارد کردن کد در سایت یا اپ اندروید و ویندوز، دوره برایش باز می‌شود. تو در داشبورد آمار تماشا را می‌بینی.</p></li>
+            </ol>
+        </div>
+    </section>
+
+    <section class="landing-section security" id="security">
+        <div class="shell">
+            <div class="security-head">
+                <span class="kicker">امنیت</span>
+                <h2>ویدئوهایت فقط به دست خریدار خودت می‌رسد</h2>
+                <p>چند لایه محافظت کنار هم کار می‌کنند تا دوره‌ات کپی، دانلود یا بین چند نفر پخش نشود.</p>
+            </div>
+            <div class="security-grid">
+                <?php foreach ([
+                    ['link', 'بدون لینک دانلود', 'ویدئو تکه‌تکه و با مجوزهای امضاشده‌ای پخش می‌شود که بعد از چند دقیقه باطل می‌شوند. لینکی برای دانلود یا اشتراک‌گذاری وجود ندارد.'],
+                    ['monitor', 'قفل روی دستگاه', 'هر کلید فقط روی تعداد دستگاهی که تو تعیین کرده‌ای فعال می‌شود؛ جدا برای وب، اندروید و ویندوز. دادن کد به دیگران فایده‌ای ندارد.'],
+                    ['drop', 'واترمارک متحرک', 'نام یا شمارهٔ خریدار مدام جای خود را روی ویدئو عوض می‌کند. اگر فیلمی منتشر شود، معلوم است از کدام لایسنس بوده.'],
+                    ['shield', 'جلوگیری از ضبط صفحه', 'اپ‌های اندروید و ویندوز جلوی اسکرین‌شات و نرم‌افزارهای ضبط صفحه را می‌گیرند؛ تصویر ضبط‌شده سیاه است.'],
+                    ['lock', 'قطع فوری دسترسی', 'هر لایسنس را هر وقت بخواهی غیرفعال کن؛ پخش روی همهٔ دستگاه‌های آن خریدار همان لحظه متوقف می‌شود.'],
+                    ['clock', 'لایسنس آزمایشی', 'برای معرفی دوره، لایسنس تستی بساز که بعد از ۷ روز خودبه‌خود منقضی می‌شود.'],
+                ] as [$iconName, $heading, $text]): ?>
+                    <article class="security-item"><span class="security-icon"><?= icon($iconName, 22) ?></span><div><h3><?= $heading ?></h3><p><?= $text ?></p></div></article>
+                <?php endforeach; ?>
             </div>
         </div>
     </section>
 
     <section class="landing-section" id="features">
         <div class="shell">
-            <div class="section-head"><span class="kicker">چرا ویدرو</span><h2>هر چیزی که برای فروش دوره لازم داری</h2></div>
+            <div class="section-head"><span class="kicker">امکانات پنل مدرس</span><h2>مدیریت دوره و خریدار، ساده و یک‌جا</h2></div>
             <div class="feature-grid">
                 <?php foreach ([
-                    ['key', 'لایسنس اختصاصی', 'برای هر خریدار یک کلید جدا. تعداد دستگاه را برای وب، اندروید و ویندوز جداگانه تعیین کن.'],
-                    ['folder', 'دسترسی فصل‌محور', 'یک دوره، یک فصل یا چند قسمت مشخص را باز کن. بدون شماره‌گذاری و بازه‌های گیج‌کننده.'],
-                    ['drop', 'واترمارک متحرک', 'نام یا شمارهٔ خریدار روی ویدئو حرکت می‌کند تا انتشار غیرمجاز قابل ردیابی باشد.'],
-                    ['shield', 'جلوگیری از ضبط', 'اپ‌های اندروید و ویندوز جلوی اسکرین‌شات و برنامه‌های ضبط صفحه را می‌گیرند.'],
+                    ['users', 'مدیریت خریداران', 'همهٔ لایسنس‌ها را با جست‌وجو، تگ رنگی و وضعیت دستگاه‌ها یک‌جا ببین و ویرایش کن.'],
+                    ['book', 'چند دوره با یک کلید', 'خریداری که چند دوره خریده، همه را با یک کد لایسنس می‌بیند.'],
+                    ['trend', 'آمار تماشا', 'لایسنس‌های جدید، دستگاه‌ها، بازدید و ساعت تماشای هر دوره و قسمت را در داشبورد ببین.'],
                     ['layers', 'صدور دسته‌ای', 'تا صد لایسنس را یک‌جا یا با فایل اکسل بساز.'],
-                    ['plug', 'اتصال به فروشگاه', 'بعد از خرید در سایتت، لایسنس خودکار ساخته و برای مشتری فرستاده شود.'],
+                    ['plug', 'اتصال به فروشگاه', 'بعد از خرید در سایتت، لایسنس خودکار ساخته و برای مشتری فرستاده می‌شود.'],
+                    ['globe', 'وب، اندروید و ویندوز', 'خریدار هر جا راحت‌تر است تماشا می‌کند؛ در مرورگر یا با اپ‌های ویدرو.'],
                 ] as [$iconName, $heading, $text]): ?>
                     <article class="feature"><span class="feature-icon"><?= icon($iconName, 22) ?></span><h3><?= $heading ?></h3><p><?= $text ?></p></article>
                 <?php endforeach; ?>
-            </div>
-        </div>
-    </section>
-
-    <section class="landing-section alt" id="access">
-        <div class="shell split">
-            <div class="split-copy">
-                <span class="kicker">دسترسی هوشمند</span>
-                <h2>قسمت جدید اضافه کردی؟ لازم نیست دوباره به کسی دسترسی بدهی.</h2>
-                <p>در ویدرو دسترسی به خودِ فصل داده می‌شود، نه به شمارهٔ قسمت‌ها. اگر خریداری فصل ۱ را دارد، هر آپدیت یا قسمت تازه‌ای که به فصل ۱ اضافه کنی، همان لحظه برایش باز است.</p>
-                <ul class="checklist">
-                    <li><?= icon('check', 18) ?> دسترسی کامل به یک یا چند دوره با یک کلید</li>
-                    <li><?= icon('check', 18) ?> باز کردن فصل‌های مشخص، همراه قسمت‌های آینده</li>
-                    <li><?= icon('check', 18) ?> قسمت‌های بسته، قفل‌دار یا کاملاً مخفی</li>
-                </ul>
-            </div>
-            <div class="access-demo" aria-hidden="true">
-                <div class="access-demo-head"><b>آموزش فتوشاپ</b><span class="segmented-demo"><i>بدون دسترسی</i><i>کامل</i><i class="on">انتخابی</i></span></div>
-                <div class="access-demo-row on"><span class="box"><?= icon('check', 14) ?></span><span>فصل ۱: آشنایی<small>قسمت‌های بعدی هم باز می‌شوند</small></span></div>
-                <div class="access-demo-row on"><span class="box"><?= icon('check', 14) ?></span><span>فصل ۲: ابزارها<small>قسمت‌های بعدی هم باز می‌شوند</small></span></div>
-                <div class="access-demo-row"><span class="box"></span><span>فصل ۳: پروژه‌ها</span></div>
             </div>
         </div>
     </section>

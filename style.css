@@ -753,6 +753,68 @@ video { display: block; width: 100%; background: #000; }
 .auth-art .auth-logo { height: 64px; margin-bottom: 8px; }
 .sidebar-brand { padding-bottom: 30px; }
 
+/* Home: animated hero mock */
+.mock-stage { position: relative; animation: float 7s ease-in-out infinite; }
+.mock-window { position: relative; }
+@keyframes float { 50% { transform: translateY(-12px); } }
+.mock-play { position: relative; z-index: 1; }
+.mock-play::before, .mock-play::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--orange); animation: ripple 2.4s ease-out infinite; }
+.mock-play::after { animation-delay: 1.2s; }
+@keyframes ripple { from { transform: scale(1); opacity: .8; } to { transform: scale(2.1); opacity: 0; } }
+.mock-video { overflow: hidden; }
+.mock-mark { animation: mark-move 9s steps(1) infinite; }
+@keyframes mark-move { 0% { top: 12%; left: 8%; } 33% { top: 70%; left: 52%; } 66% { top: 40%; left: 14%; } }
+.mock-scan { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, #ffffff14 50%, transparent 60%); background-size: 250% 100%; animation: scan 4.5s ease-in-out infinite; }
+@keyframes scan { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.mock-progress i { animation: progress 9s linear infinite; }
+@keyframes progress { from { width: 4%; } to { width: 96%; } }
+.mock-list span.new { animation: unlock 9s ease-in-out infinite; }
+@keyframes unlock { 0%, 30% { opacity: .35; transform: translateX(8px); background: #f6f7fa; color: var(--faint); } 40%, 100% { opacity: 1; transform: none; } }
+.mock-list span.new small { animation: unlock-text 9s ease-in-out infinite; }
+@keyframes unlock-text { 0%, 36% { opacity: 0; } 46%, 100% { opacity: 1; } }
+.mock-chip { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 12px; background: #fff; color: var(--navy); font-size: .8rem; font-weight: 700; white-space: nowrap; box-shadow: 0 14px 36px -10px #07104099; animation: chip 9s ease-in-out infinite; opacity: 0; }
+.mock-chip .icon { color: var(--green); }
+.chip-a { top: 18%; right: -26px; }
+.chip-b { bottom: 14%; left: -30px; animation-delay: 3s; }
+.chip-c { top: -18px; left: 22%; animation-delay: 6s; }
+.chip-c .icon { color: var(--orange); }
+@keyframes chip { 0% { opacity: 0; transform: translateY(10px) scale(.95); } 6%, 30% { opacity: 1; transform: none; } 36%, 100% { opacity: 0; transform: translateY(-6px); } }
+
+/* Home: how it works */
+.section-head p { margin-top: 10px; font-size: 1.02rem; }
+.how-steps { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; counter-reset: step; }
+.how-steps::before { content: ""; position: absolute; top: 46px; right: 16%; left: 16%; border-top: 2px dashed var(--navy-100); }
+.how-steps li { position: relative; display: grid; justify-items: center; gap: 8px; padding: 28px 22px; text-align: center; border-radius: var(--r-lg); background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.how-num { position: absolute; top: 14px; right: 16px; color: var(--navy-100); font-size: 1.6rem; font-weight: 900; }
+.how-icon { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 8px; border-radius: 20px; background: var(--navy); color: #fff; box-shadow: 0 12px 26px -10px #0c1a5a99; }
+.how-steps li:nth-child(2) .how-icon { background: var(--orange); box-shadow: 0 12px 26px -10px #ff5a0099; }
+.how-steps li:nth-child(3) .how-icon { background: var(--green); box-shadow: 0 12px 26px -10px #0c8a5c99; }
+.how-steps p { font-size: .92rem; }
+
+/* Home: security */
+.landing-section.security { position: relative; overflow: hidden; color: #fff; background: radial-gradient(700px 400px at 100% 0, #2a3c9a 0, transparent 65%), radial-gradient(600px 400px at 0 100%, #ff5a0026 0, transparent 60%), linear-gradient(180deg, var(--navy), var(--navy-900)); }
+.security::before { content: ""; position: absolute; inset: 0; opacity: .4; background-image: linear-gradient(#ffffff0d 1px, transparent 1px), linear-gradient(90deg, #ffffff0d 1px, transparent 1px); background-size: 44px 44px; mask-image: radial-gradient(ellipse at 50% 0, #000, transparent 70%); }
+.security .shell { position: relative; }
+.security-head { max-width: 640px; margin: 0 auto 44px; text-align: center; }
+.security-head h2 { color: #fff; font-size: clamp(1.4rem, 2.8vw, 2rem); font-weight: 800; line-height: 1.5; }
+.security-head p { margin-top: 10px; color: #c3cbec; font-size: 1.02rem; }
+.security-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.security-item { display: flex; gap: 14px; padding: 22px; border-radius: var(--r-lg); background: #ffffff0b; border: 1px solid #ffffff1c; backdrop-filter: blur(6px); transition: background .25s, border-color .25s, transform .25s var(--ease); }
+.security-item:hover { background: #ffffff14; border-color: #ff5a0066; transform: translateY(-3px); }
+.security-icon { display: grid; place-items: center; flex-shrink: 0; width: 46px; height: 46px; border-radius: 14px; background: #ff5a001f; color: var(--orange); }
+.security-item h3 { color: #fff; margin-bottom: 4px; }
+.security-item p { color: #b7c0e6; font-size: .9rem; }
+
+/* Scroll reveal (only when JS runs) */
+.reveal-ready [data-reveal] { transition: opacity .7s var(--ease) calc(var(--i, 0) * 90ms), transform .7s var(--ease) calc(var(--i, 0) * 90ms), background .25s, border-color .25s, box-shadow .2s; }
+.reveal-ready [data-reveal]:not(.in) { opacity: 0; transform: translateY(22px); }
+.landing-copy > * { animation: rise .8s var(--ease) both; }
+.landing-copy > :nth-child(2) { animation-delay: .1s; } .landing-copy > :nth-child(3) { animation-delay: .2s; } .landing-copy > :nth-child(4) { animation-delay: .3s; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+@media (max-width: 960px) { .how-steps, .security-grid { grid-template-columns: minmax(0, 1fr); } .how-steps::before { display: none; } .chip-a { right: 0; } .chip-b { left: 0; } }
+@media (min-width: 641px) and (max-width: 960px) { .security-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .mock-chip { opacity: 1; } .reveal-ready [data-reveal] { opacity: 1; transform: none; } }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
     .license-layout { grid-template-columns: minmax(0, 1fr); }
