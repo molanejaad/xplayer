@@ -29,6 +29,7 @@ return [
     ],
 
     'app_releases' => [
+        'optimizer' => ['download_url' => null],
         'android' => ['minimum_version' => 1, 'download_url' => null],
         'windows' => ['minimum_version' => 1, 'download_url' => null],
     ],

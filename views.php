@@ -237,6 +237,7 @@ $playerOnly = $playerHost && $page === 'watch';
         <?php else: ?><p>ثبت‌نام ناشر بسته است.</p><?php endif; ?>
     </section>
 <?php elseif ($page === 'courses'): ?>
+    <?php $optimizerDownload = appRelease($config, 'optimizer')['download_url']; ?>
     <div class="heading"><h1>دوره‌ها</h1><a class="button secondary" href="?page=licenses">مدیریت لایسنس‌ها</a></div>
     <?php if ($uploadResult): ?>
         <section class="notice upload-result" id="upload-result" role="status">
@@ -302,7 +303,15 @@ $playerOnly = $playerHost && $page === 'watch';
                             <?php endif; ?>
                             <?php form('lesson', ['chapter' => $chapter['id']]); titleInput(); descriptionInput(); positionInput(); ?>
                             <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="link">لینک عادی</option><option value="text">متن قالب‌بندی‌شده</option></select></label>
-                            <label data-file>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
+                            <div class="upload-video-field" data-file>
+                                <label>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
+                                <aside class="optimizer-tip">
+                                    <p>برای آپلود سریع‌تر، پیش از انتخاب فایل، حجم ویدئو را با Videro Optimizer کم کنید.</p>
+                                    <?php if ($optimizerDownload): ?>
+                                        <a href="<?= e($optimizerDownload) ?>" download>دانلود Videro Optimizer برای ویندوز</a>
+                                    <?php endif; ?>
+                                </aside>
+                            </div>
                             <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000"></label>
                             <div data-text hidden><?php textEditor(); ?></div>
                             <button data-lesson-submit>ایجاد جلسه</button>

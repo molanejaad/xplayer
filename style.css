@@ -209,6 +209,10 @@ input, select, textarea { border-width: 2px; }
 .lesson-progress [data-lesson-percent] { color: var(--detail); font-weight: 700; }
 .lesson-progress progress { display: block; width: 100%; height: 12px; margin-top: 8px; accent-color: var(--detail); }
 .lesson-form [data-lesson-submit]:disabled { opacity: .65; cursor: wait; }
+.upload-video-field { display: grid; gap: 8px; }
+.optimizer-tip { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: .9rem; }
+.optimizer-tip p { margin: 0; color: var(--muted); }
+.optimizer-tip a { display: inline-block; margin-block-start: 4px; font-weight: 700; }
 @media (max-width: 800px) {
     .watch-grid { grid-template-columns: minmax(0, 1fr); }
     .watch-sidebar { position: static; max-height: none; margin-bottom: 0; }
