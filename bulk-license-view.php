@@ -1,7 +1,7 @@
 <?php if (!isset($bulkDefaults)) { http_response_code(404); exit; } ?>
-<div class="heading">
-    <h1>صدور دسته‌ای لایسنس</h1>
-    <a class="button secondary" href="?page=licenses">بازگشت به لایسنس‌ها</a>
+<a class="back-link" href="?page=licenses">‹ همهٔ لایسنس‌ها</a>
+<div class="page-head">
+    <div><h1>صدور دسته‌ای لایسنس</h1><p>تا ۱۰۰ لایسنس را یک‌جا، دستی یا با فایل Excel بسازید.</p></div>
 </div>
 <?php if ($batchNotice): ?><p class="notice" role="status"><?= e($batchNotice) ?></p><?php endif; ?>
 <?php if ($bulkResults): ?>

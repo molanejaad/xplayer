@@ -1,18 +1,77 @@
+// Lesson type picker (radio cards) shows the matching fields.
 for (const form of document.querySelectorAll('.lesson-form')) {
-    const type = form.elements.kind;
     const file = form.querySelector('[data-file]');
     const url = form.querySelector('[data-url]');
     const text = form.querySelector('[data-text]');
     const sync = () => {
-        file.hidden = type.value !== 'upload';
-        url.hidden = !['link', 'video'].includes(type.value);
-        text.hidden = type.value !== 'text';
+        const type = form.elements.kind.value;
+        file.hidden = type !== 'upload';
+        url.hidden = !['link', 'video'].includes(type);
+        text.hidden = type !== 'text';
         file.querySelector('input').required = !file.hidden;
         url.querySelector('input').required = !url.hidden;
     };
-    type.addEventListener('change', sync);
+    form.addEventListener('change', (event) => {
+        if (event.target.name === 'kind') sync();
+    });
     sync();
 }
+
+// Show the chosen file's name in the drop zone.
+for (const zone of document.querySelectorAll('.dropzone')) {
+    const input = zone.querySelector('input[type=file]');
+    const label = zone.querySelector('[data-file-name]');
+    const original = label ? label.textContent : '';
+    input.addEventListener('change', () => {
+        const chosen = input.files && input.files[0];
+        zone.classList.toggle('has-file', Boolean(chosen));
+        if (label) label.textContent = chosen ? chosen.name : original;
+    });
+    for (const type of ['dragenter', 'dragover']) zone.addEventListener(type, () => zone.classList.add('dragging'));
+    for (const type of ['dragleave', 'drop']) zone.addEventListener(type, () => zone.classList.remove('dragging'));
+}
+
+// Modal dialogs: [data-dialog-open="x"] opens #x-dialog.
+document.addEventListener('click', (event) => {
+    const opener = event.target.closest('[data-dialog-open]');
+    if (opener) {
+        const dialog = document.getElementById(opener.dataset.dialogOpen + '-dialog');
+        if (dialog && !dialog.open) {
+            dialog.showModal();
+            dialog.querySelector('input:not([type=hidden]):not([type=radio]), textarea')?.focus();
+        }
+        return;
+    }
+    if (event.target.closest('[data-dialog-close]')) {
+        event.target.closest('dialog')?.close();
+        return;
+    }
+    if (event.target instanceof HTMLDialogElement) event.target.close();
+});
+
+// Mobile sidebar.
+const sidebar = document.getElementById('sidebar');
+const backdrop = document.querySelector('.sidebar-backdrop');
+for (const toggle of document.querySelectorAll('[data-sidebar-toggle]')) {
+    toggle.addEventListener('click', () => {
+        const open = !document.body.classList.contains('sidebar-open');
+        document.body.classList.toggle('sidebar-open', open);
+        if (backdrop) backdrop.hidden = !open;
+        for (const button of document.querySelectorAll('button[data-sidebar-toggle]')) button.setAttribute('aria-expanded', String(open));
+        if (open) sidebar?.querySelector('a')?.focus();
+    });
+}
+
+// Number steppers.
+document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-step]');
+    if (!button) return;
+    const input = button.parentElement.querySelector('input[type=number]');
+    const next = Math.min(Number(input.max), Math.max(Number(input.min), Number(input.value || 0) + Number(button.dataset.step)));
+    input.value = String(next);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+});
+
 
 for (const form of document.querySelectorAll('[data-confirm]')) {
     form.addEventListener('submit', (event) => {
@@ -348,26 +407,80 @@ for (const video of document.querySelectorAll('[data-hls-lesson]')) {
     refresh();
 }
 
-for (const group of document.querySelectorAll('.grant')) {
-    const mode = group.querySelector('[data-grant-mode]');
-    const selection = group.querySelector('[data-grant-selection]');
-    const updateControls = () => {
-        selection.hidden = mode.value !== 'selected';
-        for (const input of selection.querySelectorAll('input, select')) input.disabled = selection.hidden;
+const licenseForm = document.querySelector('[data-license-form]');
+if (licenseForm) {
+    const summary = licenseForm.querySelector('[data-access-summary]');
+    const modeOf = (group) => group.querySelector('[data-grant-mode] input:checked')?.value || 'none';
+    const updateGrant = (group) => {
+        const mode = modeOf(group);
+        const selection = group.querySelector('[data-grant-selection]');
+        group.querySelector('[data-grant-full]').hidden = mode !== 'full';
+        selection.hidden = mode !== 'selected';
+        const fallback = group.querySelector('[data-grant-visibility]').value === 'hide' ? 'hidden' : 'locked';
+        group.querySelector('[data-grant-visibility]').disabled = selection.hidden;
         for (const chapter of selection.querySelectorAll('[data-grant-chapter]')) {
             const all = chapter.querySelector('[data-grant-chapter-all]');
-            for (const part of chapter.querySelectorAll('[data-grant-lesson]')) {
-                part.disabled = selection.hidden || all.checked;
+            all.disabled = selection.hidden;
+            for (const row of chapter.querySelectorAll('.grant-lesson')) {
+                const play = row.querySelector('[data-grant-play]');
+                const state = row.querySelector('[data-grant-lesson]');
+                if (all.checked) play.checked = true;
+                play.disabled = selection.hidden || all.checked;
+                if (play.checked) state.value = 'play';
+                else if (state.value === 'play') state.value = fallback;
+                state.hidden = play.checked;
+                state.disabled = selection.hidden || all.checked;
             }
         }
     };
-    updateControls();
-    group.addEventListener('change', (event) => {
-        const changed = event.target;
-        if (changed === mode || changed.matches('[data-grant-chapter-all]')) {
-            updateControls();
+    const describe = () => {
+        const items = [];
+        for (const group of licenseForm.querySelectorAll("[data-grant]")) {
+            const mode = modeOf(group);
+            const title = escapeHtml(group.dataset.title);
+            if (mode === "full") items.push(`<div class="summary-item full"><span>✓</span><span><b>${title}</b><small>دسترسی کامل</small></span></div>`);
+            if (mode === "selected") {
+                const chapters = group.querySelectorAll("[data-grant-chapter-all]:checked").length;
+                const lessons = [...group.querySelectorAll("[data-grant-chapter]")]
+                    .filter((chapter) => !chapter.querySelector("[data-grant-chapter-all]").checked)
+                    .reduce((sum, chapter) => sum + chapter.querySelectorAll("[data-grant-play]:checked").length, 0);
+                const bits = [];
+                if (chapters) bits.push(`${chapters.toLocaleString("fa-IR")} فصل کامل`);
+                if (lessons) bits.push(`${lessons.toLocaleString("fa-IR")} قسمت`);
+                items.push(`<div class="summary-item"><span>◐</span><span><b>${title}</b><small>${bits.length ? bits.join(" + ") : "هنوز چیزی انتخاب نشده"}</small></span></div>`);
+            }
         }
-    });
+        summary.innerHTML = items.length ? items.join("") : "<div class=\"summary-item\">هنوز دوره‌ای انتخاب نشده است.</div>";
+    };
+    const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    for (const group of licenseForm.querySelectorAll('[data-grant]')) {
+        for (const chapter of group.querySelectorAll('[data-grant-chapter]')) {
+            const all = chapter.querySelector('[data-grant-chapter-all]');
+            const lessons = chapter.querySelector('[data-grant-lessons]');
+            if (lessons && !all.checked && lessons.querySelector('[data-grant-play]:checked')) lessons.open = true;
+        }
+        updateGrant(group);
+        group.addEventListener('change', (event) => {
+            const target = event.target;
+            if (target.matches('[data-grant-chapter-all]') && !target.checked) {
+                for (const play of target.closest('[data-grant-chapter]').querySelectorAll('[data-grant-play]')) play.checked = false;
+            }
+            updateGrant(group);
+            describe();
+        });
+        group.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-grant-all]');
+            if (!button) return;
+            const on = button.dataset.grantAll === '1';
+            for (const all of group.querySelectorAll('[data-grant-chapter-all]')) {
+                all.checked = on;
+                if (!on) for (const play of all.closest('[data-grant-chapter]').querySelectorAll('[data-grant-play]')) play.checked = false;
+            }
+            updateGrant(group);
+            describe();
+        });
+    }
+    describe();
 }
 
 const licenseTest = document.querySelector('[data-license-test]');
@@ -574,6 +687,36 @@ for (const frame of document.querySelectorAll('[data-player]')) {
         updateTime();
     };
 
+    // Watch time for the publisher dashboard: counts only seconds actually played.
+    let watched = 0;
+    let lastTick = 0;
+    let started = false;
+    const ping = (start = false) => {
+        const seconds = Math.round(watched);
+        if (!frame.dataset.lesson || !frame.dataset.csrf || (!seconds && !start)) return;
+        watched -= seconds;
+        const body = new FormData();
+        body.append("csrf", frame.dataset.csrf);
+        body.append("action", "watch_ping");
+        body.append("id", frame.dataset.lesson);
+        body.append("seconds", String(seconds));
+        if (start) body.append("start", "1");
+        const url = location.pathname + "?page=watch";
+        if (!navigator.sendBeacon?.(url, body)) fetch(url, { method: "POST", body, credentials: "same-origin", keepalive: true }).catch(() => {});
+    };
+    video.addEventListener("timeupdate", () => {
+        const now = performance.now();
+        if (!video.paused && !video.seeking && lastTick) watched += Math.min(2, (now - lastTick) / 1000) * 1;
+        lastTick = now;
+        if (watched >= 60) ping();
+    });
+    video.addEventListener("playing", () => {
+        lastTick = performance.now();
+        if (!started) { started = true; ping(true); }
+    });
+    for (const event of ["pause", "ended", "seeking"]) video.addEventListener(event, () => { lastTick = 0; ping(); });
+    addEventListener("pagehide", () => ping());
+    document.addEventListener("visibilitychange", () => { if (document.hidden) ping(); });
     for (const button of [play, center]) button.addEventListener('click', togglePlay);
     video.addEventListener('click', togglePlay);
     video.addEventListener('contextmenu', event => event.preventDefault());
@@ -616,4 +759,61 @@ for (const frame of document.querySelectorAll('[data-player]')) {
         fullscreen.setAttribute('aria-label', document.fullscreenElement === frame ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه');
     });
     if (video.readyState >= 1) ready();
+}
+
+for (const card of document.querySelectorAll('[data-trend]')) {
+    const data = JSON.parse(card.dataset.trend);
+    const bars = card.querySelector('[data-trend-bars]');
+    const grid = card.querySelector('[data-trend-grid]');
+    const axis = card.querySelector('[data-trend-axis]');
+    const tip = card.querySelector('[data-trend-tip]');
+    const total = card.querySelector('[data-trend-total]');
+    const unit = card.querySelector('[data-trend-unit]');
+    const num = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
+    const dayName = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long' });
+    const weekday = new Intl.DateTimeFormat('fa-IR', { weekday: 'long' });
+    const dates = data.days.map((day) => new Date(day + 'T12:00:00'));
+    const units = { licenses: 'لایسنس ساخته شد', activations: 'دستگاه فعال شد', plays: 'بازدید', seconds: 'ساعت تماشا' };
+    const value = (metric, raw) => (metric === 'seconds' ? raw / 3600 : raw);
+    const render = (metric) => {
+        const values = data[metric].map((raw) => value(metric, raw));
+        const max = Math.max(...values);
+        const top = max <= 0 ? 4 : (() => {
+            const step = Math.pow(10, Math.floor(Math.log10(max)));
+            return Math.ceil(max / step / (max / step > 5 ? 2 : 1)) * step * (max / step > 5 ? 2 : 1);
+        })();
+        grid.innerHTML = [4, 3, 2, 1, 0].map((i) => `<span><em>${num.format(top * i / 4)}</em></span>`).join('');
+        bars.innerHTML = values.map((v, i) => `<button type="button" class="trend-bar${i === values.length - 1 ? ' today' : ''}" data-i="${i}" aria-label="${dayName.format(dates[i])}: ${num.format(v)}"><i style="height:${top ? Math.max(v > 0 ? 3 : 0, v / top * 100) : 0}%"></i></button>`).join('');
+        total.textContent = num.format(values.reduce((a, b) => a + b, 0));
+        unit.textContent = units[metric];
+        card.dataset.metric = metric;
+        tip.hidden = true;
+    };
+    axis.innerHTML = dates.map((date, i) => `<span>${i % 5 === 4 || i === dates.length - 1 ? dayName.format(date) : ''}</span>`).join('');
+    bars.addEventListener('pointerover', (event) => {
+        const bar = event.target.closest('.trend-bar');
+        if (!bar) return;
+        const i = Number(bar.dataset.i);
+        const metric = card.dataset.metric;
+        tip.innerHTML = `<small>${weekday.format(dates[i])}، ${dayName.format(dates[i])}</small><b>${num.format(value(metric, data[metric][i]))}</b> ${units[metric]}`;
+        tip.hidden = false;
+        const left = bar.offsetLeft + bar.offsetWidth / 2;
+        tip.style.left = Math.min(Math.max(left, 70), bars.offsetWidth - 70) + 'px';
+        tip.style.top = Math.max(40, bars.offsetHeight - bar.firstElementChild.offsetHeight - 8) + 'px';
+    });
+    bars.addEventListener('pointerleave', () => { tip.hidden = true; });
+    for (const tab of card.querySelectorAll('[data-trend-tab]')) {
+        tab.addEventListener('click', () => {
+            for (const other of card.querySelectorAll('[data-trend-tab]')) other.setAttribute('aria-selected', String(other === tab));
+            render(tab.dataset.trendTab);
+        });
+    }
+    render('licenses');
+}
+
+for (const time of document.querySelectorAll('[data-fa-date]')) {
+    const date = new Date(time.dateTime.replace(' ', 'T'));
+    if (!Number.isNaN(date.getTime())) {
+        time.textContent = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
+    }
 }

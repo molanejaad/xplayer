@@ -83,6 +83,7 @@ CREATE TABLE licenses (
     android_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (android_device_limit BETWEEN 0 AND 9),
     windows_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (windows_device_limit BETWEEN 0 AND 9),
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id)
 ) ENGINE=InnoDB;
 
@@ -190,5 +191,28 @@ CREATE TABLE IF NOT EXISTS license_batch_issues (
     token CHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     license_ids TEXT NOT NULL,
     PRIMARY KEY (publisher_id, token),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS lesson_views (
+    license_id INT UNSIGNED NOT NULL,
+    lesson_id INT UNSIGNED NOT NULL,
+    day DATE NOT NULL,
+    platform ENUM('web','android','windows') NOT NULL,
+    plays INT UNSIGNED NOT NULL DEFAULT 0,
+    seconds INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (license_id, lesson_id, day, platform),
+    INDEX lesson_views_day (day),
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE,
+    FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS publisher_login_log (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    publisher_id INT UNSIGNED NOT NULL,
+    logged_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ip VARCHAR(45) CHARACTER SET ascii NOT NULL,
+    user_agent VARCHAR(255) NOT NULL,
+    INDEX (publisher_id, logged_at),
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

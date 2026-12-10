@@ -9,19 +9,118 @@ function checked(bool $enabled): string
     return $enabled ? ' checked' : '';
 }
 
-function titleInput(string $value = ''): void
+/** Persian digits for display. */
+function fa(int|string $value): string
 {
-    echo '<label>عنوان<input name="title" maxlength="180" required value="' . e($value) . '"></label>';
+    return strtr((string) $value, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']);
+}
+
+/** Inline stroke icon. */
+function sparkline(array $values): string
+{
+    $max = max(1, ...$values);
+    $count = max(2, count($values));
+    $points = [];
+    foreach (array_values($values) as $i => $value) {
+        $points[] = round($i * 100 / ($count - 1), 2) . ',' . round(30 - $value / $max * 26, 2);
+    }
+    $line = 'M' . implode(' L', $points);
+    return '<svg class="spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><path class="spark-area" d="' .
+        $line . ' L100,32 L0,32 Z"/><path class="spark-line" d="' . $line . '" vector-effect="non-scaling-stroke"/></svg>';
+}
+
+function delta(int $now, int $before): string
+{
+    if ($now === $before) return '<span class="delta flat">بدون تغییر</span>';
+    if ($before === 0) return '<span class="delta up">جدید</span>';
+    $percent = (int) round(($now - $before) / $before * 100);
+    return '<span class="delta ' . ($percent >= 0 ? 'up' : 'down') . '">' . ($percent >= 0 ? '▲ ' : '▼ ') . fa(abs($percent)) . '٪</span>';
+}
+
+function watchHours(int $seconds): string
+{
+    if ($seconds < 3600) return fa((int) round($seconds / 60)) . '<small>دقیقه</small>';
+    $hours = $seconds / 3600;
+    return fa($hours >= 100 ? (int) round($hours) : str_replace('.', '٫', (string) round($hours, 1))) . '<small>ساعت</small>';
+}
+
+function agentName(string $agent): string
+{
+    $browser = match (true) {
+        str_contains($agent, 'Edg/') => 'Edge', str_contains($agent, 'OPR/') => 'Opera', str_contains($agent, 'Firefox/') => 'Firefox',
+        str_contains($agent, 'Chrome/') => 'Chrome', str_contains($agent, 'Safari/') => 'Safari', default => 'مرورگر',
+    };
+    $system = match (true) {
+        str_contains($agent, 'Android') => 'Android', str_contains($agent, 'iPhone') || str_contains($agent, 'iPad') => 'iOS',
+        str_contains($agent, 'Windows') => 'Windows', str_contains($agent, 'Mac OS') => 'macOS', str_contains($agent, 'Linux') => 'Linux',
+        default => '',
+    };
+    return $browser . ($system !== '' ? ' · ' . $system : '');
+}
+
+// Full brand logo. $dark picks the white version for navy backgrounds.
+function brandLogo(bool $dark = false, string $class = ''): string
+{
+    $file = $dark ? 'videro-logo-light.png' : 'videro-logo.png';
+    return '<img class="logo' . ($class !== '' ? " $class" : '') . '" src="assets/' . $file . '" alt="ویدرو" width="802" height="240">';
+}
+
+function icon(string $name, int $size = 20): string
+{
+    static $paths = [
+        'grid' => '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+        'book' => '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v0A1.5 1.5 0 0 0 6.5 21H19"/><path d="M5 4.5v15"/>',
+        'key' => '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5l2 2"/>',
+        'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>',
+        'plug' => '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v5"/>',
+        'play' => '<path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
+        'logout' => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/>',
+        'plus' => '<path d="M12 5v14M5 12h14"/>',
+        'edit' => '<path d="m14 6 4 4M4 20l5-1L20 8l-4-4L5 15l-1 5Z"/>',
+        'trash' => '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+        'copy' => '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
+        'lock' => '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+        'check' => '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+        'video' => '<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+        'link' => '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+        'text' => '<path d="M5 6h14M5 11h14M5 16h9"/>',
+        'search' => '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
+        'globe' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+        'phone' => '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+        'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'eye' => '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><circle cx="12" cy="12" r="3"/>',
+        'trend' => '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+        'monitor' => '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+        'shield' => '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
+        'drop' => '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
+        'folder' => '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
+        'settings' => '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>',
+        'sparkle' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+        'users' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
+        'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
+        'chevron' => '<path d="m9 6 6 6-6 6"/>',
+    ];
+    return '<svg class="icon" aria-hidden="true" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' . ($paths[$name] ?? '') . '</svg>';
+}
+
+function lessonIcon(string $kind): string
+{
+    return icon(['text' => 'text', 'link' => 'link'][$kind] ?? 'video', 18);
+}
+
+function titleInput(string $value = '', string $placeholder = ''): void
+{
+    echo '<label>عنوان<input name="title" maxlength="180" required value="' . e($value) . '"' . ($placeholder !== '' ? ' placeholder="' . e($placeholder) . '"' : '') . '></label>';
 }
 
 function positionInput(int $value = 0): void
 {
-    echo '<label>ترتیب نمایش<input type="number" name="position" min="0" max="999999" value="' . $value . '"></label>';
+    echo '<label>ترتیب نمایش<input type="number" name="position" min="0" max="999999" value="' . $value . '"><small>عدد کوچک‌تر بالاتر نمایش داده می‌شود.</small></label>';
 }
 
 function descriptionInput(string $value = ''): void
 {
-    echo '<label>توضیحات<textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
+    echo '<label>توضیحات <small>(اختیاری)</small><textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
 }
 
 function watermarkEditor(string $index, string $text = '', array $style = []): void
@@ -29,27 +128,28 @@ function watermarkEditor(string $index, string $text = '', array $style = []): v
     $style += markDefaults();
     $name = 'marks[' . $index . ']';
     ?>
-    <fieldset class="batch-grid" data-mark-row>
-        <legend>واترمارک</legend>
-        <label>متن<input name="<?= e($name) ?>[text]" maxlength="180" value="<?= e($text) ?>" data-mark-text></label>
-        <label>وزن فونت<input name="<?= e($name) ?>[weight]" type="number" min="100" max="900" value="<?= (int) $style['weight'] ?>"></label>
-        <label>سایز فونت<input name="<?= e($name) ?>[size]" type="number" min="10" max="72" value="<?= (int) $style['size'] ?>"></label>
-        <label>سایز استروک<input name="<?= e($name) ?>[stroke]" type="number" min="0" max="6" value="<?= (int) $style['stroke'] ?>"></label>
-        <label>رنگ استروک<input name="<?= e($name) ?>[stroke_color]" type="color" value="<?= e($style['stroke_color']) ?>"></label>
-        <label>رنگ متن<input name="<?= e($name) ?>[color]" type="color" value="<?= e($style['color']) ?>"></label>
-        <label>شفافیت واترمارک (درصد)<input name="<?= e($name) ?>[opacity]" type="number" min="0" max="100"
-            value="<?= (int) $style['opacity'] ?>" required><small>۰ پنهان، ۱۰۰ کاملاً نمایان</small></label>
-        <button type="button" class="plain" data-mark-remove>حذف واترمارک</button>
+    <fieldset class="mark-row" data-mark-row>
+        <legend>متن واترمارک</legend>
+        <label>متن<input name="<?= e($name) ?>[text]" maxlength="180" value="<?= e($text) ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"></label>
+        <div class="mark-grid">
+            <label>وزن قلم<input name="<?= e($name) ?>[weight]" type="number" min="100" max="900" step="100" value="<?= (int) $style['weight'] ?>"></label>
+            <label>اندازه<input name="<?= e($name) ?>[size]" type="number" min="10" max="72" value="<?= (int) $style['size'] ?>"></label>
+            <label>دورخط<input name="<?= e($name) ?>[stroke]" type="number" min="0" max="6" value="<?= (int) $style['stroke'] ?>"></label>
+            <label>شفافیت ٪<input name="<?= e($name) ?>[opacity]" type="number" min="0" max="100" value="<?= (int) $style['opacity'] ?>" required></label>
+            <label>رنگ متن<input name="<?= e($name) ?>[color]" type="color" value="<?= e($style['color']) ?>"></label>
+            <label>رنگ دورخط<input name="<?= e($name) ?>[stroke_color]" type="color" value="<?= e($style['stroke_color']) ?>"></label>
+        </div>
+        <button type="button" class="plain small danger-text" data-mark-remove><?= icon('trash', 16) ?>حذف این متن</button>
     </fieldset>
     <?php
 }
 
-function deleteForm(string $type, int $id, string $label, string $confirmation): void
+function deleteForm(string $type, int $id, string $label, string $confirmation, int $returnCourse = 0): void
 {
     ?>
     <form method="post" class="delete-form" data-confirm="<?= e($confirmation) ?>">
-        <?php form('delete_content', ['type' => $type, 'id' => $id]); ?>
-        <button class="danger"><?= e($label) ?></button>
+        <?php form('delete_content', ['type' => $type, 'id' => $id, 'return_course' => $returnCourse]); ?>
+        <button class="plain small danger-text"><?= icon('trash', 16) ?><?= e($label) ?></button>
     </form>
     <?php
 }
@@ -59,17 +159,17 @@ function textEditor(string $value = ''): void
     ?>
     <div class="editor" data-editor>
         <div class="toolbar" role="group" aria-label="قالب‌بندی متن">
-            <label>نوع متن<select data-command="formatBlock"><option value="p">پاراگراف</option><option value="h2">تیتر اصلی</option><option value="h3">زیرعنوان</option></select></label>
-            <label>اندازه<select data-command="fontSize"><option value="3">عادی</option><option value="2">کوچک</option><option value="5">بزرگ</option><option value="6">خیلی بزرگ</option></select></label>
-            <label>رنگ<input type="color" value="#ffad75" data-command="foreColor"></label>
+            <select data-command="formatBlock" aria-label="نوع متن"><option value="p">پاراگراف</option><option value="h2">تیتر اصلی</option><option value="h3">زیرعنوان</option></select>
+            <select data-command="fontSize" aria-label="اندازه"><option value="3">عادی</option><option value="2">کوچک</option><option value="5">بزرگ</option><option value="6">خیلی بزرگ</option></select>
+            <input type="color" value="#0c1a5a" data-command="foreColor" aria-label="رنگ">
             <div class="toolbar-buttons">
-                <button type="button" data-command="bold">پررنگ</button>
-                <button type="button" data-command="italic">مورب</button>
-                <button type="button" data-command="underline">زیرخط</button>
-                <button type="button" data-command="justifyRight">راست‌چین</button>
-                <button type="button" data-command="justifyCenter">وسط‌چین</button>
-                <button type="button" data-command="justifyLeft">چپ‌چین</button>
-                <button type="button" data-command="insertUnorderedList">فهرست</button>
+                <button type="button" data-command="bold" title="پررنگ"><b>B</b></button>
+                <button type="button" data-command="italic" title="مورب"><i>I</i></button>
+                <button type="button" data-command="underline" title="زیرخط"><u>U</u></button>
+                <button type="button" data-command="justifyRight" title="راست‌چین">راست</button>
+                <button type="button" data-command="justifyCenter" title="وسط‌چین">وسط</button>
+                <button type="button" data-command="justifyLeft" title="چپ‌چین">چپ</button>
+                <button type="button" data-command="insertUnorderedList" title="فهرست">• فهرست</button>
             </div>
         </div>
         <div class="editor-surface rich-text" contenteditable="true" role="textbox" aria-label="متن جلسه" aria-multiline="true"><?= lessonText($value) ?></div>
@@ -81,29 +181,29 @@ function textEditor(string $value = ''): void
 function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error): void
 {
     ?>
-    <aside class="card watch-sidebar" aria-label="فهرست دوره‌ها" data-watch-catalog data-can-watch="<?= !$id || $playing ? '1' : '0' ?>">
-        <h2>دوره‌های من</h2>
-        <?php if (!$watchCourses): ?><p>پس از فعال‌سازی، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
+    <aside class="playlist" aria-label="فهرست دوره‌ها" data-watch-catalog data-can-watch="<?= !$id || $playing ? '1' : '0' ?>">
+        <div class="playlist-head"><h2>دوره‌های من</h2><span class="muted"><?= fa(count($watchCourses)) ?> دوره</span></div>
+        <?php if (!$watchCourses): ?><p class="playlist-empty">پس از فعال‌سازی کلید، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
         <?php foreach ($watchCourses as $course): ?>
-            <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
+            <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] || count($watchCourses) === 1 ? ' open' : '' ?>>
                 <summary><?= e($course['title']) ?></summary>
                 <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره</a>
-                <?php foreach ($course['chapters'] as $chapter): ?>
-                    <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
+                <?php foreach ($course['chapters'] as $chapterIndex => $chapter): ?>
+                    <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] || (!$playing && $chapterIndex === 0) ? ' open' : '' ?>>
                         <summary><?= e($chapter['title']) ?></summary>
-                        <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
+                        <?php $number = 0; foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; $number++; ?>
                             <?php if (isset($allowed[$lessonId])): ?>
                                 <a class="watch-item" href="<?= $lesson['kind'] === 'link' ? "?page=media&amp;id=$lessonId" : "?page=watch&amp;id=$lessonId#lesson" ?>"
                                     <?= $lesson['kind'] === 'link' ? 'target="_blank" rel="noopener noreferrer"' : '' ?><?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
-                                    <span><?= e($lesson['title']) ?></span><small><?= $lesson['kind'] === 'link' ? '↗' : ($lesson['kind'] === 'text' ? 'متن' : 'پخش') ?></small>
+                                    <span class="watch-num"><?= $id === $lessonId ? icon('play', 12) : fa($number) ?></span>
+                                    <span class="watch-title"><?= e($lesson['title']) ?></span>
+                                    <small><?= $lesson['kind'] === 'link' ? 'لینک ↗' : ($lesson['kind'] === 'text' ? 'متن' : 'ویدئو') ?></small>
                                 </a>
                             <?php else: ?>
                                 <details class="watch-locked" data-locked="<?= $lessonId ?>">
-                                    <summary><?= e($lesson['title']) ?> <small>قفل‌شده</small></summary>
-                                    <p><?= e($lesson['description']) ?></p>
-                                    <?php if ($course['contact'] !== ''): ?>
-                                        <p>پشتیبانی دوره <bdi><?= e($course['contact']) ?></bdi></p>
-                                    <?php endif; ?>
+                                    <summary><span class="watch-num"><?= icon('lock', 13) ?></span><span class="watch-title"><?= e($lesson['title']) ?></span></summary>
+                                    <?php if ($lesson['description']): ?><p><?= e($lesson['description']) ?></p><?php endif; ?>
+                                    <p>این قسمت در لایسنس شما باز نیست.<?php if ($course['contact'] !== ''): ?> برای دسترسی: <bdi><?= e($course['contact']) ?></bdi><?php endif; ?></p>
                                 </details>
                             <?php endif; ?>
                         <?php endforeach; ?>
@@ -112,11 +212,12 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
             </details>
         <?php endforeach; ?>
         <details class="activation"<?= !$watchCourses || $error ? ' open' : '' ?>>
-            <summary>فعال‌سازی کلید</summary>
+            <summary><?= $watchCourses ? 'افزودن کلید دیگر' : 'فعال‌سازی کلید' ?></summary>
             <form method="post" action="?page=watch" class="stack">
                 <?php form('activate'); ?>
-                <label>کلید لایسنس<input name="key" dir="ltr" required maxlength="128" spellcheck="false" autocomplete="off"></label>
-                <button>فعال‌سازی</button>
+                <label class="visually-hidden" for="activation-key">کلید لایسنس</label>
+                <input id="activation-key" name="key" dir="ltr" required maxlength="128" spellcheck="false" autocomplete="off" placeholder="XP-…">
+                <button class="accent block">فعال‌سازی</button>
             </form>
         </details>
     </aside>
@@ -129,464 +230,845 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 }
 
 $titles = [
-    'home' => 'انتشار و تماشای دوره', 'login' => 'ورود ناشر', 'signup' => 'ثبت‌نام ناشر',
-    'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
-    'publisher-api' => 'اتصال API', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
-    'watch' => 'پلیر وب', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
+    'home' => 'انتشار و فروش امن دوره‌های ویدئویی', 'login' => 'ورود ناشر', 'signup' => 'ساخت حساب ناشر',
+    'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
+    'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
+    'watch' => 'پلیر', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
 $playerOnly = $playerHost && $page === 'watch';
+$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test'];
+$layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : ($page === 'watch' ? 'player' : 'site');
+$publisherName = $publisherName ?? '';
+
+// Courses page shows either the course grid or one course's curriculum.
+$currentCourse = null;
+if ($page === 'courses') {
+    $courseView = (int) ($_GET['course'] ?? 0);
+    foreach ($courses as $candidate) {
+        if (!$courseView && $openChapter) {
+            foreach ($candidate['chapters'] as $chapter) {
+                if ((int) $chapter['id'] === $openChapter) $courseView = (int) $candidate['id'];
+            }
+        }
+    }
+    foreach ($courses as $candidate) {
+        if ((int) $candidate['id'] === $courseView) $currentCourse = $candidate;
+    }
+}
 ?>
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#14100e">
+    <meta name="theme-color" content="<?= $page === 'home' ? '#0c1a5a' : '#ffffff' ?>">
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | ویدرو</title>
-    <link rel="icon" type="image/svg+xml" href="assets/videro-icon.svg">
+    <link rel="icon" type="image/png" href="assets/videro-favicon.png">
     <link rel="stylesheet" href="style.css?v=<?= (int) filemtime(__DIR__ . '/style.css') ?>">
     <?php if (!empty($playing) && $playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
         <script defer src="assets/hls.min.js"></script>
     <?php endif; ?>
     <script defer src="ui.js?v=<?= (int) filemtime(__DIR__ . '/ui.js') ?>"></script>
 </head>
-<body>
-<header class="top">
-    <div class="shell nav">
-        <a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><img class="brand-icon" src="assets/videro-icon.svg" alt="" width="42" height="42"><b>ویدرو</b></a>
-        <?php if (!$playerOnly): ?>
-            <nav aria-label="منوی اصلی">
-                <?php if ($publisher): ?>
-                    <a href="?page=courses"<?= $page === 'courses' ? ' aria-current="page"' : '' ?>>دوره‌ها</a>
-                    <a href="?page=licenses"<?= in_array($page, ['licenses', 'license', 'license-bulk'], true) ? ' aria-current="page"' : '' ?>>لایسنس‌ها</a>
-                    <a href="?page=publisher-api"<?= $page === 'publisher-api' ? ' aria-current="page"' : '' ?>>اتصال API</a>
-                <?php else: ?>
-                    <a href="?page=login">پنل ناشر</a>
-                <?php endif; ?>
-                <a href="?page=watch"<?= $page === 'watch' ? ' aria-current="page"' : '' ?>>پلیر وب</a>
-                <?php if ($publisher): ?>
-                    <form method="post"><?php form('logout'); ?><button class="plain">خروج</button></form>
-                <?php endif; ?>
-            </nav>
-        <?php endif; ?>
+<body class="layout-<?= $layout ?> page-<?= e($page) ?>">
+<?php if ($layout === 'panel'): ?>
+<div class="app">
+    <aside class="sidebar" id="sidebar">
+        <a class="sidebar-brand" href="?page=dashboard"><?= brandLogo(true) ?></a>
+        <nav class="sidebar-nav" aria-label="منوی پنل">
+            <?php
+            $menu = [
+                ['dashboard', 'grid', 'داشبورد', ['dashboard']],
+                ['courses', 'book', 'دوره‌ها', ['courses']],
+                ['licenses', 'key', 'لایسنس‌ها', ['licenses', 'license']],
+                ['license-bulk', 'layers', 'صدور دسته‌ای', ['license-bulk']],
+                ['publisher-api', 'plug', 'اتصال به فروشگاه', ['publisher-api', 'license-test']],
+            ];
+            foreach ($menu as [$target, $iconName, $label, $active]): ?>
+                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= $label ?></span></a>
+            <?php endforeach; ?>
+            <span class="sidebar-sep"></span>
+            <a href="?page=watch" target="_blank" rel="noopener"><?= icon('play') ?><span>پلیر وب</span></a>
+        </nav>
+        <div class="sidebar-user">
+            <span class="avatar" aria-hidden="true"><?= e(mb_substr($publisherName !== '' ? $publisherName : 'ن', 0, 1)) ?></span>
+            <span class="sidebar-user-name"><?= e($publisherName !== '' ? $publisherName : 'ناشر') ?><small>حساب ناشر</small></span>
+            <form method="post"><?php form('logout'); ?><button class="icon-button" title="خروج" aria-label="خروج"><?= icon('logout', 18) ?></button></form>
+        </div>
+    </aside>
+    <div class="app-main">
+        <header class="mobile-bar">
+            <a class="sidebar-brand" href="?page=dashboard"><?= brandLogo() ?></a>
+            <button type="button" class="icon-button" aria-controls="sidebar" aria-expanded="false" data-sidebar-toggle aria-label="منو"><?= icon('menu') ?></button>
+        </header>
+        <main class="content">
+            <?php if ($error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
+<?php elseif ($layout === 'player'): ?>
+<header class="player-top">
+    <div class="shell player-top-inner">
+        <a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><?= brandLogo() ?></a>
+        <div class="watch-sync">
+            <span class="visually-hidden" data-sync-status role="status"></span>
+            <button type="button" class="secondary small sync-button" data-sync-catalog><span aria-hidden="true" data-sync-icon>↻</span> همگام‌سازی</button>
+            <?php if ($publisher && !$playerOnly): ?><a class="button plain small" href="?page=dashboard">پنل ناشر</a><?php endif; ?>
+        </div>
     </div>
 </header>
-<main class="shell">
-<?php if ($error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
+<main class="shell player-page">
+    <?php if ($error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
+<?php else: ?>
+<header class="site-top<?= $page === 'home' ? ' on-dark' : '' ?>">
+    <div class="shell site-nav">
+        <a class="brand" href="?page=home"><?= brandLogo($page === 'home') ?></a>
+        <nav aria-label="منوی اصلی">
+            <?php if ($page === 'home'): ?>
+                <a class="hide-sm" href="#features">امکانات</a>
+                <a class="hide-sm" href="#access">دسترسی</a>
+                <a class="hide-sm" href="#downloads">دانلود</a>
+            <?php endif; ?>
+            <a href="?page=watch">ورود بیننده</a>
+            <a class="button small <?= $page === 'home' ? 'accent' : '' ?>" href="?page=<?= $publisher ? 'dashboard' : 'login' ?>"><?= $publisher ? 'پنل ناشر' : 'ورود ناشر' ?></a>
+        </nav>
+    </div>
+</header>
+<main class="site-main">
+    <?php if ($error): ?><div class="shell"><p role="alert" class="notice error"><?= e($error) ?></p></div><?php endif; ?>
+<?php endif; ?>
+
 <?php if ($page === 'home'): ?>
-    <section class="hero">
-        <div>
-            <h1>دوره‌هایت را منتشر کن.<br><em>دسترسی را دقیق تنظیم کن.</em></h1>
-            <p>از ساخت فصل و آپلود ویدئو تا صدور کلید برای یک دورهٔ کامل یا چند جلسهٔ مشخص.</p>
-            <div class="actions">
-                <a class="button" href="?page=<?= $publisher ? 'courses' : ($signup ? 'signup' : 'login') ?>"><?= $publisher ? 'مدیریت دوره‌ها' : 'ورود به پنل ناشر' ?></a>
-                <a class="button secondary" href="?page=watch">وارد کردن کلید</a>
+    <section class="landing-hero">
+        <div class="shell landing-hero-inner">
+            <div class="landing-copy">
+                <span class="pill"><?= icon('shield', 16) ?> پخش امن با لایسنس اختصاصی</span>
+                <h1>دوره‌هایت را <em>امن</em> بفروش،<br>دسترسی را <em>ساده</em> بده.</h1>
+                <p>ویدئوها را آپلود کن، برای هر خریدار یک کلید بساز و مشخص کن کدام دوره یا فصل را ببیند. هر قسمتی که بعداً اضافه کنی، خودکار برای خریداران همان فصل باز می‌شود.</p>
+                <div class="actions">
+                    <a class="button accent big" href="?page=<?= $publisher ? 'dashboard' : ($signup ? 'signup' : 'login') ?>"><?= $publisher ? 'رفتن به پنل' : 'شروع کنید' ?></a>
+                    <a class="button ghost big" href="?page=watch">کلید دارم، می‌خواهم ببینم</a>
+                </div>
+            </div>
+            <div class="mock-window" aria-hidden="true">
+                <div class="mock-bar"><i></i><i></i><i></i></div>
+                <div class="mock-body">
+                    <div class="mock-player">
+                        <div class="mock-video"><span><?= icon('play', 24) ?></span><em>علی رضایی · ۰۹۱۲</em></div>
+                        <div class="mock-progress"><i></i></div>
+                        <div class="mock-lines"><i></i><i></i></div>
+                    </div>
+                    <div class="mock-list">
+                        <b>فصل ۱: شروع</b>
+                        <span class="on"><?= icon('play', 11) ?> معرفی دوره</span>
+                        <span>نصب و راه‌اندازی</span>
+                        <span class="new">آپدیت جدید <small>خودکار باز شد</small></span>
+                        <b>فصل ۲: پیشرفته</b>
+                        <span class="locked"><?= icon('lock', 11) ?> تکنیک‌های حرفه‌ای</span>
+                        <span class="locked"><?= icon('lock', 11) ?> پروژهٔ پایانی</span>
+                    </div>
+                </div>
             </div>
         </div>
-        <div class="hero-preview" aria-hidden="true">
-            <div class="preview-screen"><span>▶</span></div>
-            <div class="preview-line"><i></i></div>
-            <div class="preview-bars"><i></i><i></i><i></i></div>
+    </section>
+
+    <section class="landing-section" id="features">
+        <div class="shell">
+            <div class="section-head"><span class="kicker">چرا ویدرو</span><h2>هر چیزی که برای فروش دوره لازم داری</h2></div>
+            <div class="feature-grid">
+                <?php foreach ([
+                    ['key', 'لایسنس اختصاصی', 'برای هر خریدار یک کلید جدا. تعداد دستگاه را برای وب، اندروید و ویندوز جداگانه تعیین کن.'],
+                    ['folder', 'دسترسی فصل‌محور', 'یک دوره، یک فصل یا چند قسمت مشخص را باز کن. بدون شماره‌گذاری و بازه‌های گیج‌کننده.'],
+                    ['drop', 'واترمارک متحرک', 'نام یا شمارهٔ خریدار روی ویدئو حرکت می‌کند تا انتشار غیرمجاز قابل ردیابی باشد.'],
+                    ['shield', 'جلوگیری از ضبط', 'اپ‌های اندروید و ویندوز جلوی اسکرین‌شات و برنامه‌های ضبط صفحه را می‌گیرند.'],
+                    ['layers', 'صدور دسته‌ای', 'تا صد لایسنس را یک‌جا یا با فایل اکسل بساز.'],
+                    ['plug', 'اتصال به فروشگاه', 'بعد از خرید در سایتت، لایسنس خودکار ساخته و برای مشتری فرستاده شود.'],
+                ] as [$iconName, $heading, $text]): ?>
+                    <article class="feature"><span class="feature-icon"><?= icon($iconName, 22) ?></span><h3><?= $heading ?></h3><p><?= $text ?></p></article>
+                <?php endforeach; ?>
+            </div>
         </div>
     </section>
-    <section class="app-downloads" id="downloads" aria-labelledby="downloads-title">
-        <h2 id="downloads-title">دریافت ویدرو</h2>
-        <div class="app-downloads-list">
-            <?php foreach (['web' => 'وب', 'android' => 'اندروید', 'windows' => 'ویندوز'] as $platform => $label): ?>
-                <?php $download = $platform === 'web' ? (playerOrigin($config) ?? 'https://app.videro.ir') . '/' : appRelease($config, $platform)['download_url']; ?>
-                <div class="app-download-item" id="download-<?= e($platform) ?>">
-                    <?php if ($download): ?>
-                        <a class="app-download-option" href="<?= e($download) ?>">
-                    <?php else: ?>
-                        <div class="app-download-option">
-                    <?php endif; ?>
-                        <span class="app-download-icon"><img src="assets/platform-<?= e($platform) ?>.svg" alt="" width="34" height="34"></span>
-                        <strong><?= e($label) ?></strong>
-                    <?php if ($download): ?></a><?php else: ?></div><?php endif; ?>
-                </div>
-            <?php endforeach; ?>
+
+    <section class="landing-section alt" id="access">
+        <div class="shell split">
+            <div class="split-copy">
+                <span class="kicker">دسترسی هوشمند</span>
+                <h2>قسمت جدید اضافه کردی؟ لازم نیست دوباره به کسی دسترسی بدهی.</h2>
+                <p>در ویدرو دسترسی به خودِ فصل داده می‌شود، نه به شمارهٔ قسمت‌ها. اگر خریداری فصل ۱ را دارد، هر آپدیت یا قسمت تازه‌ای که به فصل ۱ اضافه کنی، همان لحظه برایش باز است.</p>
+                <ul class="checklist">
+                    <li><?= icon('check', 18) ?> دسترسی کامل به یک یا چند دوره با یک کلید</li>
+                    <li><?= icon('check', 18) ?> باز کردن فصل‌های مشخص، همراه قسمت‌های آینده</li>
+                    <li><?= icon('check', 18) ?> قسمت‌های بسته، قفل‌دار یا کاملاً مخفی</li>
+                </ul>
+            </div>
+            <div class="access-demo" aria-hidden="true">
+                <div class="access-demo-head"><b>آموزش فتوشاپ</b><span class="segmented-demo"><i>بدون دسترسی</i><i>کامل</i><i class="on">انتخابی</i></span></div>
+                <div class="access-demo-row on"><span class="box"><?= icon('check', 14) ?></span><span>فصل ۱: آشنایی<small>قسمت‌های بعدی هم باز می‌شوند</small></span></div>
+                <div class="access-demo-row on"><span class="box"><?= icon('check', 14) ?></span><span>فصل ۲: ابزارها<small>قسمت‌های بعدی هم باز می‌شوند</small></span></div>
+                <div class="access-demo-row"><span class="box"></span><span>فصل ۳: پروژه‌ها</span></div>
+            </div>
         </div>
     </section>
+
+    <section class="landing-section" id="downloads">
+        <div class="shell">
+            <div class="section-head"><span class="kicker">روی همهٔ دستگاه‌ها</span><h2>دریافت ویدرو</h2></div>
+            <div class="download-grid">
+                <?php foreach (['web' => ['وب', 'بدون نصب، در مرورگر', 'globe'], 'android' => ['اندروید', 'اندروید ۸ و بالاتر', 'phone'], 'windows' => ['ویندوز', 'ویندوز ۱۰ و ۱۱', 'monitor']] as $platform => [$label, $hint, $iconName]): ?>
+                    <?php $download = $platform === 'web' ? (playerOrigin($config) ?? 'https://app.videro.ir') . '/' : appRelease($config, $platform)['download_url']; ?>
+                    <div class="app-download-item" id="download-<?= e($platform) ?>">
+                        <?php if ($download): ?><a class="download-card" href="<?= e($download) ?>"><?php else: ?><div class="download-card soon"><?php endif; ?>
+                            <span class="feature-icon"><?= icon($iconName, 24) ?></span>
+                            <span class="download-text"><strong><?= e($label) ?></strong><small><?= $download ? $hint : 'به‌زودی' ?></small></span>
+                        <?php if ($download): ?></a><?php else: ?></div><?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+
+    <section class="shell">
+        <div class="cta-band">
+            <div><h2>همین امروز اولین دوره‌ات را منتشر کن</h2><p>ساخت حساب با شمارهٔ همراه، کمتر از یک دقیقه.</p></div>
+            <a class="button accent big" href="?page=<?= $publisher ? 'dashboard' : ($signup ? 'signup' : 'login') ?>"><?= $publisher ? 'رفتن به پنل' : ($signup ? 'ساخت حساب ناشر' : 'ورود ناشر') ?></a>
+        </div>
+    </section>
+
 <?php elseif (in_array($page, ['login', 'signup'], true)): ?>
-    <section class="card narrow">
-        <h1><?= e($titles[$page]) ?></h1>
-        <?php if ($page !== 'signup' || $signup): ?>
-            <?php $pending = $_SESSION['publisher_otp'] ?? null; ?>
-            <?php if ($pending && $pending['page'] === $page): ?>
-                <p class="otp-note">کد تأیید برای <bdi dir="ltr"><?= e($pending['mobile']) ?></bdi> درخواست شد.</p>
-                <?php if ($pending['test_code'] !== null): ?><p>کد آزمایشی محلی <bdi><?= e($pending['test_code']) ?></bdi></p><?php endif; ?>
-                <form method="post" class="stack">
-                    <?php form('otp_verify'); ?>
-                    <label>کد تأیید<input name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="<?= (int) $pending['digits'] ?>" required autofocus></label>
-                    <button><?= $page === 'signup' ? 'تأیید و ساخت حساب' : 'تأیید و ورود' ?></button>
-                </form>
-                <div class="otp-actions">
-                    <form method="post"><?php form('otp_resend'); ?><button class="secondary" data-otp-resend="<?= max(0, $pending['resend_at'] - time()) ?>">ارسال مجدد</button></form>
-                    <form method="post"><?php form('otp_restart'); ?><button class="plain">تغییر شماره</button></form>
+    <section class="auth">
+        <div class="auth-art" aria-hidden="true">
+            <?= brandLogo(true, 'auth-logo') ?>
+            <h2>دوره‌هایت، امن و مرتب.</h2>
+            <p>لایسنس بساز، دسترسی بده و خیالت از ویدئوهایت راحت باشد.</p>
+        </div>
+        <div class="auth-form">
+            <h1><?= e($titles[$page]) ?></h1>
+            <?php if ($page !== 'signup' || $signup): ?>
+                <?php $pending = $_SESSION['publisher_otp'] ?? null; ?>
+                <?php if ($pending && $pending['page'] === $page): ?>
+                    <p class="otp-note">کد تأیید به <bdi dir="ltr"><?= e($pending['mobile']) ?></bdi> پیامک شد.</p>
+                    <?php if ($pending['test_code'] !== null): ?><p class="notice">کد آزمایشی محلی <bdi><?= e($pending['test_code']) ?></bdi></p><?php endif; ?>
+                    <form method="post" class="stack">
+                        <?php form('otp_verify'); ?>
+                        <label>کد تأیید<input class="otp-input" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="<?= (int) $pending['digits'] ?>" required autofocus></label>
+                        <button class="accent block"><?= $page === 'signup' ? 'تأیید و ساخت حساب' : 'تأیید و ورود' ?></button>
+                    </form>
+                    <div class="otp-actions">
+                        <form method="post"><?php form('otp_resend'); ?><button class="secondary small" data-otp-resend="<?= max(0, $pending['resend_at'] - time()) ?>">ارسال مجدد</button></form>
+                        <form method="post"><?php form('otp_restart'); ?><button class="plain small">تغییر شماره</button></form>
+                    </div>
+                <?php else: ?>
+                    <p class="muted"><?= $page === 'signup' ? 'برای ساخت حساب، نام و شمارهٔ همراه را وارد کنید.' : 'شمارهٔ همراهی را که با آن ثبت‌نام کرده‌اید وارد کنید.' ?></p>
+                    <form method="post" class="stack">
+                        <?php form('otp_request'); ?>
+                        <?php if ($page === 'signup'): ?><label>نام ناشر یا آموزشگاه<input name="name" maxlength="120" autocomplete="organization" required></label><?php endif; ?>
+                        <label>شمارهٔ همراه<input type="tel" name="mobile" dir="ltr" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="09123456789" required></label>
+                        <button class="accent block">دریافت کد تأیید</button>
+                    </form>
+                    <p class="auth-switch">
+                        <?php if ($page === 'login' && $signup): ?>حساب ندارید؟ <a href="?page=signup">ساخت حساب ناشر</a><?php endif; ?>
+                        <?php if ($page === 'signup'): ?>قبلاً ثبت‌نام کرده‌اید؟ <a href="?page=login">ورود</a><?php endif; ?>
+                    </p>
+                <?php endif; ?>
+            <?php else: ?><p class="muted">ساخت حساب ناشر فعلاً بسته است.</p><a class="button secondary" href="?page=login">ورود ناشر</a><?php endif; ?>
+        </div>
+    </section>
+
+<?php elseif ($page === 'dashboard'): ?>
+    <div class="page-head">
+        <div><h1>سلام<?= $publisherName !== '' ? '، ' . e($publisherName) : '' ?> 👋</h1><p>آمار ۳۰ روز اخیر دوره‌ها و لایسنس‌هایتان.</p></div>
+        <div class="actions">
+            <a class="button secondary" href="?page=courses"><?= icon('book', 18) ?>دوره‌ها</a>
+            <a class="button accent" href="?page=license"><?= icon('plus', 18) ?>لایسنس جدید</a>
+        </div>
+    </div>
+    <?php if ($flash !== ''): ?><p class="notice success" role="status"><?= e($flash) ?></p><?php endif; ?>
+    <div class="kpi-grid">
+        <?php foreach ([
+            ['licenses', 'key', 'لایسنس جدید', fa($kpi['licenses']['now']), 'از ' . fa((int) $stats['active_licenses']) . ' لایسنس فعال'],
+            ['activations', 'monitor', 'دستگاه فعال‌شده', fa($kpi['activations']['now']), 'روی هم ' . fa((int) $stats['devices']) . ' دستگاه'],
+            ['plays', 'eye', 'بازدید قسمت‌ها', fa($kpi['plays']['now']), 'در ' . fa((int) $stats['lessons']) . ' قسمت'],
+            ['seconds', 'clock', 'زمان تماشا', watchHours($kpi['seconds']['now']), 'میانگین روزانه ' . strip_tags(str_replace('<small>', ' ', watchHours(intdiv($kpi['seconds']['now'], 30))))],
+        ] as [$metric, $iconName, $label, $value, $note]): ?>
+            <article class="kpi kpi-<?= $metric ?>">
+                <div class="kpi-top"><span class="kpi-icon"><?= icon($iconName, 19) ?></span><span class="kpi-label"><?= $label ?></span><?= delta($kpi[$metric]['now'], $kpi[$metric]['before']) ?></div>
+                <b class="kpi-value"><?= $value ?></b>
+                <small class="kpi-note"><?= $note ?></small>
+                <?= sparkline($trend[$metric]) ?>
+            </article>
+        <?php endforeach; ?>
+    </div>
+    <div class="dash-row">
+        <section class="card trend-card" data-trend='<?= e(json_encode($trend, JSON_THROW_ON_ERROR)) ?>'>
+            <div class="trend-head">
+                <h2>روند ۳۰ روز اخیر</h2>
+                <div class="trend-tabs" role="tablist">
+                    <button type="button" role="tab" aria-selected="true" data-trend-tab="licenses">لایسنس</button>
+                    <button type="button" role="tab" aria-selected="false" data-trend-tab="activations">فعال‌سازی</button>
+                    <button type="button" role="tab" aria-selected="false" data-trend-tab="plays">بازدید</button>
+                    <button type="button" role="tab" aria-selected="false" data-trend-tab="seconds">تماشا</button>
                 </div>
+            </div>
+            <div class="trend-total"><b data-trend-total>۰</b><span data-trend-unit></span></div>
+            <div class="trend-chart">
+                <div class="trend-grid" data-trend-grid></div>
+                <div class="trend-bars" data-trend-bars></div>
+                <div class="trend-tip" data-trend-tip hidden></div>
+            </div>
+            <div class="trend-axis" data-trend-axis></div>
+        </section>
+        <section class="card device-card">
+            <h2>دستگاه‌ها</h2>
+            <?php
+            $deviceTotal = array_sum($platforms);
+            $colors = ['web' => '#1b2b78', 'android' => '#0c8a5c', 'windows' => '#ff5a00'];
+            $stops = [];
+            $offset = 0;
+            foreach ($colors as $key => $color) {
+                $share = $deviceTotal ? ($platforms[$key] ?? 0) / $deviceTotal * 100 : 0;
+                $stops[] = "$color $offset% " . ($offset + $share) . '%';
+                $offset += $share;
+            }
+            ?>
+            <div class="donut" style="--ring: conic-gradient(<?= $deviceTotal ? implode(',', $stops) : '#e4e7f0 0 100%' ?>)">
+                <span><b><?= fa($deviceTotal) ?></b><small>دستگاه</small></span>
+            </div>
+            <ul class="legend">
+                <?php foreach (['web' => ['globe', 'وب'], 'android' => ['phone', 'اندروید'], 'windows' => ['monitor', 'ویندوز']] as $key => [$iconName, $label]):
+                    $count = (int) ($platforms[$key] ?? 0); ?>
+                    <li><i style="background: <?= $colors[$key] ?>"></i><?= icon($iconName, 16) ?><span><?= $label ?></span><b><?= fa($count) ?></b><small><?= fa($deviceTotal ? (int) round($count / $deviceTotal * 100) : 0) ?>٪</small></li>
+                <?php endforeach; ?>
+            </ul>
+        </section>
+    </div>
+    <div class="dash-row three">
+        <?php foreach ([
+            ['پربیننده‌ترین دوره‌ها', $topCourses, 'seconds', 'book'],
+            ['پربازدیدترین قسمت‌ها', $topLessons, 'plays', 'play'],
+        ] as [$heading, $items, $measure, $iconName]):
+            $top = max(1, ...array_map(fn ($item) => (int) $item[$measure], $items ?: [['seconds' => 0, 'plays' => 0]])); ?>
+            <section class="card rank-card">
+                <h2><?= $heading ?></h2>
+                <?php if (!$items): ?>
+                    <div class="empty"><?= icon($iconName, 26) ?><p>بعد از اولین تماشای خریدارها اینجا پر می‌شود.</p></div>
+                <?php else: ?>
+                    <ol class="rank">
+                        <?php foreach ($items as $index => $item): ?>
+                            <li>
+                                <span class="rank-num"><?= fa($index + 1) ?></span>
+                                <span class="rank-body">
+                                    <span class="rank-title"><?= e($item['title']) ?><?php if (isset($item['course'])): ?><small><?= e($item['course']) ?></small><?php endif; ?></span>
+                                    <span class="rank-bar"><i style="width: <?= max(4, round((int) $item[$measure] / $top * 100)) ?>%"></i></span>
+                                </span>
+                                <b class="rank-value"><?= $measure === 'plays' ? fa((int) $item['plays']) . '<small>بازدید</small>' : watchHours((int) $item['seconds']) ?></b>
+                            </li>
+                        <?php endforeach; ?>
+                    </ol>
+                <?php endif; ?>
+            </section>
+        <?php endforeach; ?>
+        <section class="card login-card">
+            <div class="card-head"><h2>ورودهای اخیر به پنل</h2></div>
+            <?php if (!$logins): ?>
+                <div class="empty"><?= icon('shield', 26) ?><p>ورودهای بعدی اینجا ثبت می‌شوند.</p></div>
             <?php else: ?>
-                <form method="post" class="stack">
-                    <?php form('otp_request'); ?>
-                    <?php if ($page === 'signup'): ?><label>نام ناشر<input name="name" maxlength="120" autocomplete="organization" required></label><?php endif; ?>
-                    <label>شمارهٔ همراه<input type="tel" name="mobile" dir="ltr" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="09123456789" required></label>
-                    <button>دریافت کد تأیید</button>
-                    <?php if ($page === 'login' && $signup): ?><a href="?page=signup">ساخت حساب ناشر</a><?php endif; ?>
-                    <?php if ($page === 'signup'): ?><a href="?page=login">قبلاً حساب ساخته‌ام</a><?php endif; ?>
+                <ul class="login-list">
+                    <?php foreach ($logins as $index => $login): ?>
+                        <li>
+                            <span class="login-icon"><?= icon(preg_match('/Android|iPhone|iPad/', $login['user_agent']) ? 'phone' : 'monitor', 17) ?></span>
+                            <span class="login-text"><b><?= e(agentName($login['user_agent'])) ?></b><small dir="ltr"><?= e($login['ip']) ?></small></span>
+                            <time datetime="<?= e($login['logged_at']) ?>" data-fa-date><?= e($login['logged_at']) ?></time>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+            <?php if ($otherSessions): ?>
+                <form method="post" class="login-out" data-confirm="از همهٔ دستگاه‌های دیگر خارج شوید؟"><?php form('logout_others'); ?>
+                    <button class="danger small block"><?= icon('logout', 16) ?>خروج از <?= fa($otherSessions) ?> دستگاه دیگر</button>
                 </form>
             <?php endif; ?>
-        <?php else: ?><p>ثبت‌نام ناشر بسته است.</p><?php endif; ?>
-    </section>
+        </section>
+    </div>
+
+<?php elseif ($page === 'courses' && !$currentCourse): ?>
+    <div class="page-head">
+        <div><h1>دوره‌ها</h1><p>یک دوره را باز کنید تا فصل‌ها و قسمت‌هایش را مدیریت کنید.</p></div>
+        <button type="button" class="accent" data-dialog-open="new-course"><?= icon('plus', 18) ?>دورهٔ جدید</button>
+    </div>
+    <?php if (!$courses): ?>
+        <div class="card empty big">
+            <?= icon('book', 36) ?>
+            <h2>هنوز دوره‌ای ندارید</h2>
+            <p>اولین دوره را بسازید، بعد فصل‌ها و ویدئوها را اضافه کنید.</p>
+            <button type="button" class="accent" data-dialog-open="new-course"><?= icon('plus', 18) ?>ساخت اولین دوره</button>
+        </div>
+    <?php else: ?>
+        <div class="course-grid">
+            <?php foreach ($courses as $courseIndex => $course):
+                $lessonCount = array_sum(array_map(fn ($chapter) => count($chapter['lessons']), $course['chapters'])); ?>
+                <a class="course-card" href="?page=courses&amp;course=<?= (int) $course['id'] ?>">
+                    <span class="course-cover tone-<?= (int) $course['id'] % 4 ?>"><span><?= e(mb_substr($course['title'], 0, 1)) ?></span><img src="assets/videro-mark-white.png" alt="" width="40" height="60"></span>
+                    <span class="course-body">
+                        <strong><?= e($course['title']) ?></strong>
+                        <small class="course-desc"><?= e($course['description'] !== '' ? $course['description'] : 'بدون توضیحات') ?></small>
+                        <span class="course-meta">
+                            <span><?= icon('folder', 15) ?><?= fa(count($course['chapters'])) ?> فصل</span>
+                            <span><?= icon('video', 15) ?><?= fa($lessonCount) ?> قسمت</span>
+                            <span><?= icon('key', 15) ?><?= fa((int) ($courseLicenses[$course['id']] ?? 0)) ?> لایسنس</span>
+                        </span>
+                    </span>
+                </a>
+            <?php endforeach; ?>
+            <button type="button" class="course-card add" data-dialog-open="new-course"><?= icon('plus', 28) ?><span>دورهٔ جدید</span></button>
+        </div>
+    <?php endif; ?>
+    <dialog class="modal" id="new-course-dialog">
+        <form method="post" class="stack">
+            <div class="modal-head"><h2>دورهٔ جدید</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+            <?php form('course'); titleInput('', 'مثلاً آموزش فتوشاپ از صفر'); descriptionInput(); ?>
+            <label>راه تماس برای خرید بخش‌های قفل‌شده <small>(اختیاری)</small><input name="contact" maxlength="2000" placeholder="شماره، آیدی تلگرام یا لینک صفحهٔ خرید"></label>
+            <div class="modal-actions"><button class="accent">ساخت دوره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+        </form>
+    </dialog>
+
 <?php elseif ($page === 'courses'): ?>
-    <?php $optimizerDownload = appRelease($config, 'optimizer')['download_url']; ?>
-    <div class="heading"><h1>دوره‌ها</h1><a class="button secondary" href="?page=licenses">مدیریت لایسنس‌ها</a></div>
+    <?php
+    $course = $currentCourse;
+    $courseId = (int) $course['id'];
+    $optimizerDownload = appRelease($config, 'optimizer')['download_url'];
+    $lessonCount = array_sum(array_map(fn ($chapter) => count($chapter['lessons']), $course['chapters']));
+    ?>
+    <a class="back-link" href="?page=courses"><?= icon('chevron', 16) ?>همهٔ دوره‌ها</a>
+    <div class="page-head">
+        <div class="course-title-head">
+            <span class="course-cover small tone-<?= $courseId % 4 ?>"><span><?= e(mb_substr($course['title'], 0, 1)) ?></span></span>
+            <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس</p></div>
+        </div>
+        <div class="actions">
+            <button type="button" class="secondary" data-dialog-open="course-settings"><?= icon('settings', 18) ?>تنظیمات دوره</button>
+            <button type="button" class="accent" data-dialog-open="new-chapter"><?= icon('plus', 18) ?>فصل جدید</button>
+        </div>
+    </div>
     <?php if ($uploadResult): ?>
-        <section class="notice upload-result" id="upload-result" role="status">
-            <h2>آپلود موفق بود و جلسه ایجاد شد.</h2>
-            <?php if ($uploadResult['processing']): ?><p>ویدئو در سرور در حال آماده‌سازی برای پخش است.</p><?php endif; ?>
-            <div class="actions">
-                <a class="button secondary" href="?page=courses&amp;chapter=<?= (int) $uploadResult['chapter'] ?>#chapter-<?= (int) $uploadResult['chapter'] ?>">بازگشت به فصل</a>
-                <a class="button secondary" href="?page=courses&amp;chapter=<?= (int) $uploadResult['chapter'] ?>&amp;lesson=<?= (int) $uploadResult['lesson'] ?>#lesson-<?= (int) $uploadResult['lesson'] ?>">به‌روزرسانی وضعیت</a>
-            </div>
+        <section class="notice success upload-result" id="upload-result" role="status">
+            <b><?= icon('check', 18) ?> ویدئو آپلود شد و قسمت ساخته شد.</b>
+            <?php if ($uploadResult['processing']): ?><p>ویدئو روی سرور در حال آماده‌سازی است و چند دقیقه بعد قابل پخش می‌شود.</p><?php endif; ?>
         </section>
     <?php endif; ?>
-    <details class="card"<?= !$courses ? ' open' : '' ?>>
-        <summary>ساخت دوره</summary>
-        <form method="post" class="stack">
-            <?php form('course'); titleInput(); descriptionInput(); ?>
-            <label>راه تماس برای دسترسی به بخش‌های قفل‌شده<input name="contact" maxlength="2000" placeholder="شماره، ایمیل یا آدرس صفحهٔ تماس"></label>
-            <button>ایجاد دوره</button>
-        </form>
-    </details>
-    <?php foreach ($courses as $course): ?>
-        <article class="card">
-            <h2><?= e($course['title']) ?></h2>
-            <p><?= e($course['description']) ?></p>
-            <details><summary>تنظیمات دوره</summary>
-                <form method="post" class="stack">
-                    <?php form('course', ['id' => $course['id']]); titleInput($course['title']); descriptionInput($course['description']); ?>
-                    <label>راه تماس برای دسترسی به بخش‌های قفل‌شده<input name="contact" maxlength="2000" value="<?= e($course['contact']) ?>"></label>
-                    <button>ذخیرهٔ دوره</button>
-                </form>
-                <?php deleteForm('course', (int) $course['id'], 'حذف دوره', 'دوره به همراه همهٔ فصل‌ها، جلسه‌ها و دسترسی‌های مربوط حذف شود؟'); ?>
-            </details>
-            <?php foreach ($course['chapters'] as $chapter): ?>
-                <details class="chapter" id="chapter-<?= (int) $chapter['id'] ?>"<?= (int) $chapter['id'] === $openChapter ? ' open' : '' ?>>
-                    <summary><?= e($chapter['title']) ?> <small><?= count($chapter['lessons']) ?> جلسه</small></summary>
-                    <details><summary>ویرایش فصل</summary>
-                        <form method="post" class="stack">
-                            <?php form('chapter', ['id' => $chapter['id']]); titleInput($chapter['title']); positionInput((int) $chapter['position']); ?>
-                            <button>ذخیرهٔ فصل</button>
-                        </form>
-                        <?php deleteForm('chapter', (int) $chapter['id'], 'حذف فصل', 'این فصل و همهٔ جلسه‌های آن حذف شوند؟'); ?>
-                    </details>
-                    <?php foreach ($chapter['lessons'] as $lesson): ?>
-                        <details class="lesson" id="lesson-<?= (int) $lesson['id'] ?>"<?= (int) $lesson['id'] === $openLesson ? ' open' : '' ?>>
-                            <summary><?= e($lesson['title']) ?></summary>
-                            <?php if ($lesson['is_hls']): ?>
-                                <p role="status" data-hls-status="<?= (int) $lesson['id'] ?>"></p>
-                            <?php endif; ?>
+    <?php if (!$course['chapters']): ?>
+        <div class="card empty big">
+            <?= icon('folder', 36) ?>
+            <h2>این دوره هنوز فصلی ندارد</h2>
+            <p>قسمت‌ها داخل فصل‌ها قرار می‌گیرند. اول یک فصل بسازید.</p>
+            <button type="button" class="accent" data-dialog-open="new-chapter"><?= icon('plus', 18) ?>ساخت فصل</button>
+        </div>
+    <?php endif; ?>
+    <div class="curriculum">
+    <?php foreach ($course['chapters'] as $chapterIndex => $chapter): $chapterId = (int) $chapter['id']; ?>
+        <section class="chapter-block" id="chapter-<?= $chapterId ?>">
+            <header class="chapter-head">
+                <span class="chapter-num"><?= fa($chapterIndex + 1) ?></span>
+                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= fa(count($chapter['lessons'])) ?> قسمت</small></div>
+                <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="ویرایش فصل" aria-label="ویرایش فصل"><?= icon('edit', 18) ?></button>
+            </header>
+            <ul class="lesson-list">
+                <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
+                    <li class="lesson-row" id="lesson-<?= $lessonId ?>">
+                        <span class="lesson-kind kind-<?= e($lesson['kind']) ?>"><?= lessonIcon($lesson['kind']) ?></span>
+                        <span class="lesson-name"><?= e($lesson['title']) ?>
+                            <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن'][$lesson['kind']] ?? '' ?></small></span>
+                        <?php if ($lesson['is_hls']): ?><span class="badge" role="status" data-hls-status="<?= $lessonId ?>"></span><?php endif; ?>
+                        <button type="button" class="icon-button" data-dialog-open="lesson-<?= $lessonId ?>" title="ویرایش" aria-label="ویرایش <?= e($lesson['title']) ?>"><?= icon('edit', 18) ?></button>
+                        <dialog class="modal<?= $lesson['kind'] === 'text' ? ' wide' : '' ?>" id="lesson-<?= $lessonId ?>-dialog">
                             <form method="post" class="stack"<?= $lesson['kind'] === 'video' ? ' enctype="multipart/form-data"' : '' ?>>
-                                <?php form('lesson', ['id' => $lesson['id']]); titleInput($lesson['title']); descriptionInput($lesson['description']); positionInput((int) $lesson['position']); ?>
+                                <div class="modal-head"><h2>ویرایش قسمت</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+                                <?php form('lesson', ['id' => $lessonId, 'return_course' => $courseId]); titleInput($lesson['title']); descriptionInput($lesson['description']); positionInput((int) $lesson['position']); ?>
                                 <?php if ($lesson['kind'] === 'text') textEditor($lesson['body'] ?? ''); ?>
                                 <?php if ($lesson['kind'] === 'video'): ?>
-                                    <label>جایگزینی لینک مستقیم با ویدئوی آپلودشده<input type="file" name="video" accept="video/mp4,.mp4"></label>
+                                    <label>جایگزینی لینک قدیمی با ویدئوی آپلودی<input type="file" name="video" accept="video/mp4,.mp4"></label>
                                 <?php endif; ?>
-                                <button>ذخیرهٔ جلسه</button>
+                                <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
                             </form>
-                            <?php deleteForm('lesson', (int) $lesson['id'], 'حذف جلسه', 'این جلسه حذف شود؟'); ?>
-                        </details>
-                    <?php endforeach; ?>
-                    <details><summary>افزودن جلسه</summary>
-                        <form method="post" enctype="multipart/form-data" class="stack lesson-form">
-                            <?php if (ini_get('session.upload_progress.enabled')): ?>
-                                <input type="hidden" name="<?= e(ini_get('session.upload_progress.name')) ?>" value="<?= bin2hex(random_bytes(16)) ?>" data-upload-token>
-                            <?php endif; ?>
-                            <?php form('lesson', ['chapter' => $chapter['id']]); titleInput(); descriptionInput(); positionInput(); ?>
-                            <label>نوع محتوا<select name="kind"><option value="upload">آپلود MP4</option><option value="link">لینک عادی</option><option value="text">متن قالب‌بندی‌شده</option></select></label>
-                            <div class="upload-video-field" data-file>
-                                <label>فایل ویدئو<input type="file" name="video" accept="video/mp4,.mp4"></label>
-                                <aside class="optimizer-tip">
-                                    <p>برای آپلود سریع‌تر، پیش از انتخاب فایل، حجم ویدئو را با
-                                        <?php if ($optimizerDownload): ?>
-                                            <a href="<?= e($optimizerDownload) ?>" download dir="ltr">Videro Optimizer</a>
-                                        <?php else: ?>
-                                            <bdi dir="ltr">Videro Optimizer</bdi>
-                                        <?php endif; ?>
-                                        کم کنید.</p>
-                                </aside>
-                            </div>
-                            <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000"></label>
-                            <div data-text hidden><?php textEditor(); ?></div>
-                            <button data-lesson-submit>ایجاد جلسه</button>
-                            <div class="lesson-progress" data-lesson-progress hidden>
-                                <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
-                                <progress max="100" aria-label="پیشرفت ایجاد جلسه"></progress>
-                            </div>
-                        </form>
-                    </details>
-                </details>
-            <?php endforeach; ?>
-            <details><summary>افزودن فصل</summary>
+                            <?php deleteForm('lesson', $lessonId, 'حذف این قسمت', 'این قسمت حذف شود؟', $courseId); ?>
+                        </dialog>
+                    </li>
+                <?php endforeach; ?>
+                <li class="lesson-add">
+                    <button type="button" class="plain" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 18) ?>افزودن قسمت</button>
+                </li>
+            </ul>
+            <dialog class="modal" id="chapter-<?= $chapterId ?>-dialog">
                 <form method="post" class="stack">
-                    <?php form('chapter', ['course' => $course['id']]); titleInput(); positionInput(); ?>
-                    <button>ایجاد فصل</button>
+                    <div class="modal-head"><h2>ویرایش فصل</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+                    <?php form('chapter', ['id' => $chapterId, 'return_course' => $courseId]); titleInput($chapter['title']); positionInput((int) $chapter['position']); ?>
+                    <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
                 </form>
-            </details>
-        </article>
+                <?php deleteForm('chapter', $chapterId, 'حذف فصل', 'این فصل و همهٔ قسمت‌های آن حذف شوند؟', $courseId); ?>
+            </dialog>
+            <dialog class="modal wide" id="add-lesson-<?= $chapterId ?>-dialog">
+                <form method="post" enctype="multipart/form-data" class="stack lesson-form">
+                    <div class="modal-head"><h2>قسمت جدید در «<?= e($chapter['title']) ?>»</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+                    <?php if (ini_get('session.upload_progress.enabled')): ?>
+                        <input type="hidden" name="<?= e(ini_get('session.upload_progress.name')) ?>" value="<?= bin2hex(random_bytes(16)) ?>" data-upload-token>
+                    <?php endif; ?>
+                    <?php form('lesson', ['chapter' => $chapterId, 'return_course' => $courseId]); ?>
+                    <div class="kind-picker" role="radiogroup" aria-label="نوع محتوا">
+                        <label><input type="radio" name="kind" value="upload" checked><span><?= icon('video', 22) ?><b>ویدئو</b><small>آپلود فایل MP4</small></span></label>
+                        <label><input type="radio" name="kind" value="text"><span><?= icon('text', 22) ?><b>متن</b><small>نوشته با قالب‌بندی</small></span></label>
+                        <label><input type="radio" name="kind" value="link"><span><?= icon('link', 22) ?><b>لینک</b><small>آدرس صفحه‌ای دیگر</small></span></label>
+                    </div>
+                    <?php titleInput('', 'مثلاً قسمت ۱: معرفی'); ?>
+                    <div class="upload-video-field" data-file>
+                        <label class="dropzone">
+                            <span class="dropzone-icon"><?= icon('video', 26) ?></span>
+                            <b data-file-name>فایل ویدئو را انتخاب کنید یا اینجا رها کنید</b>
+                            <small>فرمت MP4</small>
+                            <input type="file" name="video" accept="video/mp4,.mp4">
+                        </label>
+                        <p class="optimizer-tip"><?= icon('sparkle', 16) ?> برای آپلود سریع‌تر، اول حجم ویدئو را با
+                            <?php if ($optimizerDownload): ?><a href="<?= e($optimizerDownload) ?>" download dir="ltr">Videro Optimizer</a><?php else: ?><bdi dir="ltr">Videro Optimizer</bdi><?php endif; ?>
+                            کم کنید.</p>
+                    </div>
+                    <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000" placeholder="https://"></label>
+                    <div data-text hidden><?php textEditor(); ?></div>
+                    <details class="more">
+                        <summary>توضیحات و ترتیب نمایش</summary>
+                        <div class="stack"><?php descriptionInput(); positionInput(count($chapter['lessons']) + 1); ?></div>
+                    </details>
+                    <div class="lesson-progress" data-lesson-progress hidden>
+                        <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
+                        <progress max="100" aria-label="پیشرفت آپلود"></progress>
+                    </div>
+                    <div class="modal-actions"><button class="accent" data-lesson-submit>افزودن قسمت</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+                </form>
+            </dialog>
+        </section>
     <?php endforeach; ?>
+    </div>
+    <dialog class="modal" id="new-chapter-dialog">
+        <form method="post" class="stack">
+            <div class="modal-head"><h2>فصل جدید</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+            <?php form('chapter', ['course' => $courseId, 'return_course' => $courseId]); titleInput('', 'مثلاً فصل ۱: آشنایی'); positionInput(count($course['chapters']) + 1); ?>
+            <div class="modal-actions"><button class="accent">ساخت فصل</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+        </form>
+    </dialog>
+    <dialog class="modal" id="course-settings-dialog">
+        <form method="post" class="stack">
+            <div class="modal-head"><h2>تنظیمات دوره</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+            <?php form('course', ['id' => $courseId]); titleInput($course['title']); descriptionInput($course['description']); ?>
+            <label>راه تماس برای خرید بخش‌های قفل‌شده<input name="contact" maxlength="2000" value="<?= e($course['contact']) ?>" placeholder="شماره، آیدی تلگرام یا لینک صفحهٔ خرید"></label>
+            <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+        </form>
+        <?php deleteForm('course', $courseId, 'حذف کل دوره', 'دوره همراه همهٔ فصل‌ها، قسمت‌ها و دسترسی‌های مربوط حذف شود؟'); ?>
+    </dialog>
+
 <?php elseif ($page === 'publisher-api'): ?>
-    <div class="heading"><h1>اتصال API</h1></div>
+    <div class="page-head"><div><h1>اتصال به فروشگاه</h1><p>با این کلید، سایت فروشگاهی شما بعد از هر خرید خودکار لایسنس صادر می‌کند.</p></div></div>
     <?php if ($newApiKey): ?>
-        <section class="notice stack">
-            <label>کلید جدید API<input id="publisher-api-token" dir="ltr" readonly value="<?= e($newApiKey) ?>"></label>
-            <p>کلید کامل فقط همین‌جا نمایش داده می‌شود. آن را در تنظیمات سرور فروشگاه ذخیره کنید.</p>
-            <button type="button" class="secondary" data-copy="publisher-api-token">کپی کلید API</button>
+        <section class="notice success stack">
+            <b><?= icon('check', 18) ?> کلید جدید ساخته شد</b>
+            <div class="copy-field"><input id="publisher-api-token" dir="ltr" readonly value="<?= e($newApiKey) ?>"><button type="button" class="secondary" data-copy="publisher-api-token"><?= icon('copy', 16) ?>کپی</button></div>
+            <p>این کلید فقط همین یک بار نمایش داده می‌شود. آن را در تنظیمات سرور فروشگاه ذخیره کنید.</p>
             <span id="copy-status" role="status"></span>
         </section>
     <?php endif; ?>
-    <section class="card stack">
-        <h2><?= $apiKey ? 'کلید API فعال است' : 'کلید API فعال ندارید' ?></h2>
-        <?php if ($apiKey): ?><p>ابتدای کلید <bdi><?= e($apiKey['prefix']) ?>…</bdi></p><?php endif; ?>
-        <p>فروشگاه می‌تواند شناسهٔ دوره‌ها را بخواند و برای هر سفارش لایسنس با دسترسی کامل صادر کند.</p>
+    <section class="card stack narrow-card">
+        <div class="api-status"><span class="dot<?= $apiKey ? ' on' : '' ?>"></span><h2><?= $apiKey ? 'کلید API فعال است' : 'کلید API ندارید' ?></h2><?php if ($apiKey): ?><code dir="ltr"><?= e($apiKey['prefix']) ?>…</code><?php endif; ?></div>
         <div class="actions">
             <form method="post"<?= $apiKey ? ' data-confirm="کلید فعلی باطل شود و کلید تازه صادر شود؟"' : '' ?>>
                 <?php form('rotate_api_key'); ?>
-                <button><?= $apiKey ? 'جایگزینی کلید' : 'ساخت کلید API' ?></button>
+                <button class="accent"><?= $apiKey ? 'ساخت کلید جدید' : 'ساخت کلید API' ?></button>
             </form>
             <?php if ($apiKey): ?>
-                <form method="post" data-confirm="کلید API فعلی باطل شود؟">
-                    <?php form('revoke_api_key'); ?><button class="danger">ابطال کلید</button>
-                </form>
+                <form method="post" data-confirm="کلید API فعلی باطل شود؟"><?php form('revoke_api_key'); ?><button class="danger">ابطال کلید</button></form>
             <?php endif; ?>
         </div>
-        <p>مسیر فهرست محتوا <bdi><code>/api.php?resource=courses</code></bdi></p>
-        <p>مسیر صدور لایسنس <bdi><code>/api.php?resource=licenses</code></bdi></p>
+        <div class="api-endpoints">
+            <div><small>فهرست دوره‌ها</small><code dir="ltr">GET /api.php?resource=courses</code></div>
+            <div><small>صدور لایسنس</small><code dir="ltr">POST /api.php?resource=licenses</code></div>
+        </div>
+        <p class="muted">راهنمای کامل در فایل README پروژه است؛ آن را به برنامه‌نویس فروشگاه بدهید.</p>
     </section>
+
 <?php elseif ($page === 'license-test'): ?>
-    <div class="heading"><h1>تست صدور لایسنس با API</h1></div>
+    <div class="page-head"><div><h1>تست صدور لایسنس با API</h1><p>تست موفق یک لایسنس واقعی می‌سازد.</p></div></div>
     <?php if (!$testCourses): ?>
-        <p class="card">برای تست، اول در <a href="./?page=courses">پنل یک دوره بسازید</a>.</p>
+        <p class="card">برای تست، اول <a href="?page=courses">یک دوره بسازید</a>.</p>
     <?php else: ?>
-        <section class="card narrow">
-            <p>تست موفق یک لایسنس واقعی ثبت می‌کند.</p>
+        <section class="card narrow-card">
             <form method="post" class="stack" data-license-test data-test-order="<?= e($testOrder) ?>">
                 <label>کلید API<input dir="ltr" type="password" data-test-api-key autocomplete="off" spellcheck="false" required></label>
                 <label>دوره
                     <select name="course_id" required>
-                        <?php foreach ($testCourses as $course): ?>
-                            <option value="<?= (int) $course['id'] ?>"><?= e($course['title']) ?></option>
-                        <?php endforeach; ?>
+                        <?php foreach ($testCourses as $course): ?><option value="<?= (int) $course['id'] ?>"><?= e($course['title']) ?></option><?php endforeach; ?>
                     </select>
                 </label>
-                <button>تست صدور لایسنس</button>
+                <button class="accent">تست صدور لایسنس</button>
                 <p role="status" data-license-test-status></p>
                 <div class="stack" data-license-test-result hidden>
-                    <label>کلید لایسنس<input dir="ltr" id="test-issued-license" data-test-license-key readonly></label>
-                    <button type="button" class="plain" data-copy="test-issued-license">کپی کلید لایسنس</button>
+                    <div class="copy-field"><input dir="ltr" id="test-issued-license" data-test-license-key readonly><button type="button" class="secondary" data-copy="test-issued-license">کپی</button></div>
                     <span id="copy-status" role="status"></span>
                 </div>
             </form>
         </section>
     <?php endif; ?>
+
 <?php elseif ($page === 'license-bulk'): ?>
     <?php require __DIR__ . '/bulk-license-view.php'; ?>
+
 <?php elseif ($page === 'licenses'): ?>
-    <div class="heading"><h1>لایسنس‌ها</h1><div class="actions">
-        <a href="?page=license" class="button">ساخت لایسنس</a>
-        <a href="?page=license-bulk" class="button secondary">صدور دسته‌ای</a>
-    </div></div>
+    <div class="page-head">
+        <div><h1>لایسنس‌ها</h1><p>هر لایسنس یک کلید است که به خریدار می‌دهید.</p></div>
+        <div class="actions">
+            <a href="?page=license-bulk" class="button secondary"><?= icon('layers', 18) ?>صدور دسته‌ای</a>
+            <a href="?page=license" class="button accent"><?= icon('plus', 18) ?>لایسنس جدید</a>
+        </div>
+    </div>
     <?php if ($newKey): ?>
-        <section class="notice stack">
-            <label>کلید لایسنس ساخته شد.
-                <input id="issued-key" dir="ltr" readonly value="<?= e($newKey) ?>">
-            </label>
-            <button type="button" data-copy="issued-key">کپی کلید</button>
+        <section class="notice success stack">
+            <b><?= icon('check', 18) ?> لایسنس ساخته شد. این کلید را برای خریدار بفرستید:</b>
+            <div class="copy-field"><input id="issued-key" dir="ltr" readonly value="<?= e($newKey) ?>"><button type="button" class="accent" data-copy="issued-key"><?= icon('copy', 16) ?>کپی کلید</button></div>
             <span class="muted" role="status" id="copy-status"></span>
         </section>
     <?php endif; ?>
-    <form method="get" class="card batch-filters">
+    <form method="get" class="filters">
         <input type="hidden" name="page" value="licenses">
-        <label>جست‌وجو<input name="q" value="<?= e($search) ?>" placeholder="نام، شناسه یا تگ"></label>
-        <label>دوره<select name="course">
+        <label class="search-field"><?= icon('search', 18) ?><span class="visually-hidden">جست‌وجو</span><input name="q" value="<?= e($search) ?>" placeholder="جست‌وجوی نام، شناسه یا تگ"></label>
+        <select name="course" aria-label="دوره">
             <option value="">همهٔ دوره‌ها</option>
             <?php foreach ($filterCourses as $courseId => $title): ?>
                 <option value="<?= (int) $courseId ?>"<?= $courseFilter === (int) $courseId ? ' selected' : '' ?>><?= e($title) ?></option>
             <?php endforeach; ?>
-        </select></label>
-        <label>وضعیت<select name="state">
-            <option value="">همه</option>
+        </select>
+        <select name="state" aria-label="وضعیت">
+            <option value="">همهٔ وضعیت‌ها</option>
             <option value="1"<?= $stateFilter === '1' ? ' selected' : '' ?>>فعال</option>
             <option value="0"<?= $stateFilter === '0' ? ' selected' : '' ?>>غیرفعال</option>
-        </select></label>
-        <button>اعمال فیلتر</button>
+        </select>
+        <button class="secondary">اعمال</button>
     </form>
-    <?php if (!$licenses): ?><p class="card">لایسنسی برای نمایش پیدا نشد.</p><?php endif; ?>
-    <?php foreach ($licenses as $item): ?>
-        <article class="card license-card">
-            <div><h2><?= e($item['label']) ?></h2>
-                <div class="license-meta"><span class="badge<?= $item['active_now'] ? ' live' : '' ?>"><?= $item['active_now'] ? 'فعال' : 'غیرفعال' ?></span>
-                    <?php foreach (batchSplit($item['tag'] ?? '') as $tag): ?>
-                        <a class="badge license-tag" data-color="<?= e(LICENSE_TAG_COLORS[$tag] ?? '') ?>"
-                            href="?page=licenses&amp;q=<?= e(rawurlencode($tag)) ?>"><?= e($tag) ?></a>
-                    <?php endforeach; ?>
-                    <?php if ($item['test_expires_at']): ?><span class="badge"><?= (int) $item['test_expires_at'] > time() ? 'تستی' : 'تستی · منقضی' ?></span><?php endif; ?>
-                    <?php if ($item['course_count'] > 1): ?><span class="badge">Full Package · <?= (int) $item['course_count'] ?> دوره</span><?php endif; ?>
-                    <span>وب · <?= (int) $item['web_used'] ?> از <?= (int) $item['web_device_limit'] ?></span>
-                    <span>اندروید · <?= (int) $item['android_used'] ?> از <?= (int) $item['android_device_limit'] ?></span>
-                    <span>ویندوز · <?= (int) $item['windows_used'] ?> از <?= (int) $item['windows_device_limit'] ?></span>
-                </div>
-            </div>
-            <div class="actions">
-                <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="button secondary license-action">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6 4 4M4 20l5-1L20 8l-4-4L5 15z"/></svg>ویرایش
-                </a>
-                <button type="button" class="secondary license-action" data-copy-license-id="<?= e($item['public_id']) ?>">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></svg>کپی شناسه
-                </button>
-                <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
-                    <?php form('copy_license', ['id' => $item['id']]); ?>
-                    <button class="secondary license-action">
-                        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="16" cy="8" r="4"/><path d="M13 11 4 20m3-3 2 2m0-4 2 2"/></svg>کپی کلید
-                    </button>
-                </form>
-            </div>
-            <div class="copy-feedback" aria-live="polite"></div>
-        </article>
-    <?php endforeach; ?>
-<?php elseif ($page === 'license'): ?>
-    <div class="heading"><h1><?= $license ? 'ویرایش لایسنس' : 'ساخت لایسنس' ?></h1><a href="?page=licenses">همهٔ لایسنس‌ها</a></div>
-    <?php if (!$courses): ?>
-        <p class="card">برای ساخت لایسنس، ابتدا <a href="?page=courses">یک دوره بسازید</a>.</p>
+    <?php if (!$licenses): ?>
+        <div class="card empty big"><?= icon('key', 36) ?><h2><?= $search !== '' || $courseFilter || $stateFilter !== '' ? 'نتیجه‌ای پیدا نشد' : 'هنوز لایسنسی ندارید' ?></h2>
+            <p>برای هر خریدار یک لایسنس بسازید و کلیدش را برایش بفرستید.</p><a class="button accent" href="?page=license"><?= icon('plus', 18) ?>ساخت لایسنس</a></div>
     <?php else: ?>
-        <form method="post" class="stack card">
-            <?php form('license', ['id' => $id]); ?>
-            <label>عنوان لایسنس<input name="label" maxlength="180" required value="<?= e($license['label'] ?? '') ?>"></label>
-            <input type="hidden" name="license_options" value="1">
-            <fieldset>
-                <legend>تگ‌ها</legend>
-                <div class="license-tag-list">
-                    <?php
-                    $savedTags = batchSplit($licenseOptions['tag'] ?? '');
-                    $tagChoices = LICENSE_TAG_COLORS + array_fill_keys($savedTags, '');
-                    foreach ($tagChoices as $tag => $color): ?>
-                        <label class="badge license-tag" data-color="<?= e($color) ?>">
-                            <input type="checkbox" name="license_tags[]" value="<?= e((string) $tag) ?>"<?= checked(in_array((string) $tag, $savedTags, true)) ?>>
-                            <?= e((string) $tag) ?>
-                        </label>
-                    <?php endforeach; ?>
-                </div>
-            </fieldset>
-            <label class="check"><input type="checkbox" name="test_license"<?= checked(!empty($licenseOptions['test_expires_at'])) ?>> لایسنس تستی · اعتبار ۷ روز</label>
-            <label>مهلت پخش آفلاین اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required
-                value="<?= (int) ($licenseOptions['offline_days'] ?? 0) ?>"></label>
-            <label class="check"><input type="checkbox" name="allow_recording"<?= checked(!empty($licenseOptions['allow_recording'])) ?>> نمایش برنامه هنگام ضبط در اندروید و ویندوز</label>
-            <div class="batch-grid">
-                <label>سقف وب<input type="number" name="web_device_limit" min="0" max="9" value="<?= (int) ($license['web_device_limit'] ?? 1) ?>" required></label>
-                <label>سقف اندروید<input type="number" name="android_device_limit" min="0" max="9" value="<?= (int) ($license['android_device_limit'] ?? 1) ?>" required></label>
-                <label>سقف ویندوز<input type="number" name="windows_device_limit" min="0" max="9" value="<?= (int) ($license['windows_device_limit'] ?? 1) ?>" required></label>
-            </div>
-            <p class="muted">۰ یعنی دسترسی در همان پلتفرم بسته است.</p>
-            <details class="stack" data-mark-editor<?= $licenseMarkTexts ? ' open' : '' ?>>
-                <summary>واترمارک لایسنس</summary>
-                <fieldset class="batch-grid">
-                    <legend>مکان نمایش</legend>
-                    <?php foreach (MARK_POSITIONS as $position => $label): ?>
-                        <label class="check"><input type="checkbox" name="mark_positions[]" value="<?= e($position) ?>"
-                            <?= checked(in_array($position, $markAppearance['positions'] ?? array_keys(MARK_POSITIONS), true)) ?>><?= e($label) ?></label>
-                    <?php endforeach; ?>
-                    <label>فاصلهٔ جابه‌جایی (ثانیه)<input name="watermark_interval" type="number" min="5" max="120" required
-                        value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
-                    <label>حاشیه (پیکسل)<input name="mark_margin" type="number" min="0" max="96" required
-                        value="<?= (int) ($markAppearance['margin'] ?? 12) ?>"></label>
-                </fieldset>
-                <div class="stack" data-mark-rows>
-                    <?php foreach ($licenseMarkTexts ?: [''] as $index => $text) watermarkEditor((string) $index, $text, $markAppearance['styles'][$index] ?? []); ?>
-                </div>
-                <template data-mark-template><?php watermarkEditor('__INDEX__'); ?></template>
-                <button type="button" class="secondary" data-mark-add>افزودن واترمارک +</button>
-            </details>
-            <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>> لایسنس فعال است</label>
-            <p class="muted">برای Full Package، چند دوره را به همین لایسنس اضافه کنید و دسترسی هرکدام را جدا تنظیم کنید.</p>
-            <?php foreach ($courses as $course):
-                $courseId = (int) $course['id'];
-                $policy = $courseGrants[$courseId] ?? null;
-                $mode = $policy['mode'] ?? 'none';
-                $name = 'courses[' . $courseId . ']';
-            ?>
-                <fieldset class="grant stack">
-                    <legend><?= e($course['title']) ?></legend>
-                    <label>دسترسی به دوره
-                        <select name="<?= $name ?>[mode]" data-grant-mode>
-                            <option value="none"<?= $mode === 'none' ? ' selected' : '' ?>>بدون دسترسی</option>
-                            <option value="full"<?= $mode === 'full' ? ' selected' : '' ?>>کامل</option>
-                            <option value="selected"<?= $mode === 'selected' ? ' selected' : '' ?>>انتخابی</option>
-                        </select>
-                    </label>
-                    <div class="stack" data-grant-selection<?= $mode !== 'selected' ? ' hidden' : '' ?>>
-                        <?php
-                        $defaultVisibility = $policy['locked_visibility'] ?? 'show';
-                        $defaultState = $defaultVisibility === 'hide' ? 'hidden' : 'locked';
-                        ?>
-                        <input type="hidden" name="<?= $name ?>[locked_visibility]" value="<?= e($defaultVisibility) ?>">
-                        <?php foreach ($course['chapters'] as $chapter):
-                            $chapterId = (int) $chapter['id'];
-                            $inherited = in_array($chapterId, $policy['chapters'] ?? [], true);
-                            $hasLegacyExceptions = $inherited && array_intersect(
-                                array_column($chapter['lessons'], 'id'), $policy['excluded_lessons'] ?? []
-                            );
-                            $fullChapter = $inherited && !$hasLegacyExceptions;
-                        ?>
-                            <details class="chapter" data-grant-chapter>
-                                <summary><?= e($chapter['title']) ?></summary>
-                                <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]" data-grant-chapter-all<?= checked($fullChapter) ?>> همهٔ قسمت‌های فعلی و آیندهٔ فصل</label>
-                                <?php if ($hasLegacyExceptions): ?><p>این فصل قبلاً استثنا داشت. هنگام ذخیره، دسترسی قسمت‌های فعلی طبق انتخاب‌های زیر اعمال می‌شود.</p><?php endif; ?>
-                                <?php foreach ($chapter['lessons'] as $lesson):
-                                    $lessonId = (int) $lesson['id'];
-                                    $canPlay = !in_array($lessonId, $policy['excluded_lessons'] ?? [], true) &&
-                                        ($inherited || in_array($lessonId, $policy['lessons'] ?? [], true));
-                                    $state = $canPlay ? 'play' : ($policy['lesson_states'][$lessonId] ?? $defaultState);
-                                ?>
-                                    <label class="grant-lesson">
-                                        <span><?= e($lesson['title']) ?></span>
-                                        <select name="<?= $name ?>[lesson_states][<?= $lessonId ?>]" data-grant-lesson<?= $fullChapter ? ' disabled' : '' ?>>
-                                            <option value="play"<?= $state === 'play' ? ' selected' : '' ?>>اجازهٔ پخش</option>
-                                            <option value="locked"<?= $state === 'locked' ? ' selected' : '' ?>>قفل برای بیننده</option>
-                                            <option value="hidden"<?= $state === 'hidden' ? ' selected' : '' ?>>مخفی از بیننده</option>
-                                        </select>
-                                    </label>
+        <div class="table-card">
+            <div class="table-head" aria-hidden="true"><span>خریدار</span><span>وضعیت</span><span>دستگاه‌ها <small>(استفاده‌شده/سقف)</small></span><span></span></div>
+            <?php foreach ($licenses as $item): ?>
+                <article class="license-card">
+                    <div class="license-main">
+                        <span class="avatar small" aria-hidden="true"><?= e(mb_substr($item['label'], 0, 1)) ?></span>
+                        <div>
+                            <a class="license-name" href="?page=license&amp;id=<?= (int) $item['id'] ?>"><?= e($item['label']) ?></a>
+                            <div class="license-meta">
+                                <span><?= fa((int) $item['course_count']) ?> دوره</span>
+                                <?php foreach (batchSplit($item['tag'] ?? '') as $tag): ?>
+                                    <a class="badge license-tag" data-color="<?= e(LICENSE_TAG_COLORS[$tag] ?? '') ?>" href="?page=licenses&amp;q=<?= e(rawurlencode($tag)) ?>"><?= e($tag) ?></a>
                                 <?php endforeach; ?>
-                            </details>
+                                <?php if ($item['test_expires_at']): ?><span class="badge warn"><?= (int) $item['test_expires_at'] > time() ? 'تستی' : 'تستی · منقضی' ?></span><?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="license-state"><span class="badge<?= $item['active_now'] ? ' live' : '' ?>"><?= $item['active_now'] ? 'فعال' : 'غیرفعال' ?></span></div>
+                    <div class="license-devices">
+                        <?php foreach (['web' => 'globe', 'android' => 'phone', 'windows' => 'monitor'] as $platform => $iconName):
+                            $used = (int) $item[$platform . '_used']; $limit = (int) $item[$platform . '_device_limit']; ?>
+                            <span class="device<?= $limit === 0 ? ' off' : ($used >= $limit ? ' full' : '') ?>" title="<?= e(PLATFORM_LABELS[$platform]) ?>"><?= icon($iconName, 15) ?><bdi><?= fa($used) ?>/<?= fa($limit) ?></bdi></span>
                         <?php endforeach; ?>
                     </div>
-                </fieldset>
+                    <div class="row-actions">
+                        <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
+                            <?php form('copy_license', ['id' => $item['id']]); ?>
+                            <button class="secondary small license-action"><?= icon('key', 16) ?>کپی کلید</button>
+                        </form>
+                        <button type="button" class="icon-button license-action" data-copy-license-id="<?= e($item['public_id']) ?>" title="کپی شناسه" aria-label="کپی شناسه"><?= icon('copy', 18) ?></button>
+                        <a href="?page=license&amp;id=<?= (int) $item['id'] ?>" class="icon-button" title="ویرایش" aria-label="ویرایش"><?= icon('edit', 18) ?></a>
+                    </div>
+                    <div class="copy-feedback" aria-live="polite"></div>
+                </article>
             <?php endforeach; ?>
-            <input type="hidden" name="complete" value="1">
-            <button>ذخیرهٔ لایسنس</button>
+        </div>
+    <?php endif; ?>
+
+<?php elseif ($page === 'license'): ?>
+    <a class="back-link" href="?page=licenses"><?= icon('chevron', 16) ?>همهٔ لایسنس‌ها</a>
+    <div class="page-head"><div><h1><?= $license ? 'ویرایش لایسنس' : 'لایسنس جدید' ?></h1><p>مشخص کنید خریدار به کدام دوره‌ها و فصل‌ها دسترسی داشته باشد.</p></div></div>
+    <?php if (!$courses): ?>
+        <div class="card empty big"><?= icon('book', 36) ?><h2>اول یک دوره بسازید</h2><p>لایسنس به دوره‌ها دسترسی می‌دهد.</p><a class="button accent" href="?page=courses">رفتن به دوره‌ها</a></div>
+    <?php else: ?>
+        <form method="post" class="license-layout" data-license-form>
+            <?php form('license', ['id' => $id]); ?>
+            <input type="hidden" name="license_options" value="1">
+            <div class="license-sections">
+                <section class="card form-section">
+                    <h2><span class="step">۱</span>خریدار</h2>
+                    <label>نام یا عنوان لایسنس<input name="label" maxlength="180" required value="<?= e($license['label'] ?? '') ?>" placeholder="مثلاً علی رضایی"></label>
+                    <div class="field">
+                        <span class="field-label">تگ <small>(اختیاری، برای دسته‌بندی)</small></span>
+                        <div class="license-tag-list">
+                            <?php
+                            $savedTags = batchSplit($licenseOptions['tag'] ?? '');
+                            $tagChoices = LICENSE_TAG_COLORS + array_fill_keys($savedTags, '');
+                            foreach ($tagChoices as $tag => $color): ?>
+                                <label class="badge license-tag" data-color="<?= e($color) ?>">
+                                    <input type="checkbox" name="license_tags[]" value="<?= e((string) $tag) ?>"<?= checked(in_array((string) $tag, $savedTags, true)) ?>>
+                                    <?= e((string) $tag) ?>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card form-section">
+                    <h2><span class="step">۲</span>دسترسی به دوره‌ها</h2>
+                    <p class="muted">برای هر دوره یکی را انتخاب کنید. یک لایسنس می‌تواند چند دوره را باز کند.</p>
+                    <?php foreach ($courses as $course):
+                        $courseId = (int) $course['id'];
+                        $policy = $courseGrants[$courseId] ?? null;
+                        $mode = $policy['mode'] ?? 'none';
+                        $name = 'courses[' . $courseId . ']';
+                        $lessonCount = array_sum(array_map(fn ($chapter) => count($chapter['lessons']), $course['chapters']));
+                        $defaultVisibility = $policy['locked_visibility'] ?? 'show';
+                    ?>
+                        <fieldset class="grant" data-grant data-title="<?= e($course['title']) ?>">
+                            <legend class="visually-hidden"><?= e($course['title']) ?></legend>
+                            <div class="grant-head">
+                                <span class="course-cover tiny tone-<?= $courseId % 4 ?>"><span><?= e(mb_substr($course['title'], 0, 1)) ?></span></span>
+                                <div class="grant-title"><?= e($course['title']) ?><small><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت</small></div>
+                                <div class="segmented" role="radiogroup" aria-label="دسترسی به <?= e($course['title']) ?>" data-grant-mode>
+                                    <?php foreach (['none' => 'بدون دسترسی', 'full' => 'کامل', 'selected' => 'انتخابی'] as $value => $text): ?>
+                                        <label><input type="radio" name="<?= $name ?>[mode]" value="<?= $value ?>"<?= checked($mode === $value) ?>><span><?= $text ?></span></label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                            <p class="grant-full-note" data-grant-full<?= $mode !== 'full' ? ' hidden' : '' ?>><?= icon('check', 16) ?> کل دوره باز است، از جمله فصل‌ها و قسمت‌هایی که بعداً اضافه می‌کنید.</p>
+                            <div class="grant-body" data-grant-selection<?= $mode !== 'selected' ? ' hidden' : '' ?>>
+                                <div class="grant-tools">
+                                    <div class="actions">
+                                        <button type="button" class="plain small" data-grant-all="1"><?= icon('check', 16) ?>انتخاب همهٔ فصل‌ها</button>
+                                        <button type="button" class="plain small" data-grant-all="0">هیچ‌کدام</button>
+                                    </div>
+                                    <label class="grant-visibility"><?= icon('lock', 15) ?>قسمت‌های بسته
+                                        <select name="<?= $name ?>[locked_visibility]" data-grant-visibility>
+                                            <option value="show"<?= $defaultVisibility === 'show' ? ' selected' : '' ?>>با قفل دیده شوند</option>
+                                            <option value="hide"<?= $defaultVisibility === 'hide' ? ' selected' : '' ?>>مخفی باشند</option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <?php if (!$course['chapters']): ?><p class="muted">این دوره هنوز فصلی ندارد.</p><?php endif; ?>
+                                <?php foreach ($course['chapters'] as $chapter):
+                                    $chapterId = (int) $chapter['id'];
+                                    $inherited = in_array($chapterId, $policy['chapters'] ?? [], true);
+                                    $hasLegacyExceptions = $inherited && array_intersect(array_column($chapter['lessons'], 'id'), $policy['excluded_lessons'] ?? []);
+                                    $fullChapter = $inherited && !$hasLegacyExceptions;
+                                    $defaultState = $defaultVisibility === 'hide' ? 'hidden' : 'locked';
+                                ?>
+                                    <div class="grant-chapter" data-grant-chapter>
+                                        <div class="grant-chapter-head">
+                                            <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]" data-grant-chapter-all<?= checked($fullChapter) ?>>
+                                                <span><?= e($chapter['title']) ?> <small class="muted"><?= fa(count($chapter['lessons'])) ?> قسمت</small></span></label>
+                                            <span class="grant-chapter-note"><?= icon('sparkle', 14) ?>قسمت‌های بعدی هم باز می‌شوند</span>
+                                        </div>
+                                        <?php if ($hasLegacyExceptions): ?><p class="legacy-note">این فصل قبلاً استثنا داشت. با ذخیره، دسترسی قسمت‌ها طبق انتخاب‌های زیر اعمال می‌شود.</p><?php endif; ?>
+                                        <?php if ($chapter['lessons']): ?>
+                                        <details class="grant-lessons" data-grant-lessons>
+                                            <summary>فقط بعضی قسمت‌ها</summary>
+                                            <?php foreach ($chapter['lessons'] as $lesson):
+                                                $lessonId = (int) $lesson['id'];
+                                                $canPlay = !in_array($lessonId, $policy['excluded_lessons'] ?? [], true) &&
+                                                    ($inherited || in_array($lessonId, $policy['lessons'] ?? [], true));
+                                                $state = $canPlay ? 'play' : ($policy['lesson_states'][$lessonId] ?? $defaultState);
+                                            ?>
+                                                <div class="grant-lesson">
+                                                    <label class="check"><input type="checkbox" data-grant-play<?= checked($canPlay) ?>> <span><?= e($lesson['title']) ?></span></label>
+                                                    <select name="<?= $name ?>[lesson_states][<?= $lessonId ?>]" aria-label="وضعیت <?= e($lesson['title']) ?>" data-grant-lesson>
+                                                        <option value="play" hidden<?= $state === 'play' ? ' selected' : '' ?>>قابل پخش</option>
+                                                        <option value="locked"<?= $state === 'locked' ? ' selected' : '' ?>>با قفل</option>
+                                                        <option value="hidden"<?= $state === 'hidden' ? ' selected' : '' ?>>مخفی</option>
+                                                    </select>
+                                                </div>
+                                            <?php endforeach; ?>
+                                        </details>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
+                    <?php endforeach; ?>
+                </section>
+
+                <section class="card form-section">
+                    <h2><span class="step">۳</span>تعداد دستگاه</h2>
+                    <p class="muted">خریدار روی چند دستگاه در هر بستر می‌تواند ببیند. ۰ یعنی آن بستر بسته است.</p>
+                    <div class="limits">
+                        <?php foreach (['web' => ['وب', 'globe'], 'android' => ['اندروید', 'phone'], 'windows' => ['ویندوز', 'monitor']] as $platform => [$label, $iconName]): ?>
+                            <div class="limit">
+                                <span class="limit-label"><?= icon($iconName, 20) ?><?= $label ?></span>
+                                <span class="stepper"><button type="button" class="icon-button" data-step="-1" aria-label="کمتر">−</button><input type="number" name="<?= $platform ?>_device_limit" min="0" max="9" value="<?= (int) ($license[$platform . '_device_limit'] ?? 1) ?>" required aria-label="سقف <?= $label ?>"><button type="button" class="icon-button" data-step="1" aria-label="بیشتر">+</button></span>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
+
+                <section class="card form-section">
+                    <details class="stack" data-mark-editor<?= $licenseMarkTexts ? ' open' : '' ?>>
+                        <summary><span class="step"><?= icon('drop', 15) ?></span>واترمارک <small class="muted">· اختیاری</small></summary>
+                        <div class="field">
+                            <span class="field-label">جای نمایش روی ویدئو</span>
+                            <div class="position-grid">
+                                <?php foreach (MARK_POSITIONS as $position => $label): ?>
+                                    <label title="<?= e($label) ?>"><input type="checkbox" name="mark_positions[]" value="<?= e($position) ?>"
+                                        <?= checked(in_array($position, $markAppearance['positions'] ?? array_keys(MARK_POSITIONS), true)) ?>><span><?= e($label) ?></span></label>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                        <div class="mark-grid">
+                            <label>هر چند ثانیه جابه‌جا شود<input name="watermark_interval" type="number" min="5" max="120" required value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
+                            <label>فاصله از لبه (پیکسل)<input name="mark_margin" type="number" min="0" max="96" required value="<?= (int) ($markAppearance['margin'] ?? 12) ?>"></label>
+                        </div>
+                        <div class="stack" data-mark-rows>
+                            <?php foreach ($licenseMarkTexts ?: [''] as $index => $text) watermarkEditor((string) $index, $text, $markAppearance['styles'][$index] ?? []); ?>
+                        </div>
+                        <template data-mark-template><?php watermarkEditor('__INDEX__'); ?></template>
+                        <button type="button" class="secondary small" data-mark-add><?= icon('plus', 16) ?>متن دیگر</button>
+                    </details>
+                </section>
+
+                <section class="card form-section">
+                    <details class="stack"<?= !empty($licenseOptions['test_expires_at']) || !empty($licenseOptions['allow_recording']) || (int) ($licenseOptions['offline_days'] ?? 0) ? ' open' : '' ?>>
+                        <summary><span class="step"><?= icon('settings', 15) ?></span>تنظیمات بیشتر</summary>
+                        <label class="switch"><input type="checkbox" name="test_license"<?= checked(!empty($licenseOptions['test_expires_at'])) ?>><span class="switch-ui"></span><span>لایسنس تستی <small class="muted">· ۷ روز اعتبار</small></span></label>
+                        <label class="switch"><input type="checkbox" name="allow_recording"<?= checked(!empty($licenseOptions['allow_recording'])) ?>><span class="switch-ui"></span><span>اجازهٔ ضبط صفحه در اپ‌ها</span></label>
+                        <label>پخش آفلاین در اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required value="<?= (int) ($licenseOptions['offline_days'] ?? 0) ?>"><small>۰ یعنی پخش همیشه به اینترنت نیاز دارد.</small></label>
+                    </details>
+                </section>
+            </div>
+
+            <aside class="license-aside">
+                <div class="card summary-card">
+                    <h2>خلاصهٔ دسترسی</h2>
+                    <div class="access-summary" data-access-summary aria-live="polite"></div>
+                    <label class="switch"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>><span class="switch-ui"></span><span>لایسنس فعال است</span></label>
+                    <input type="hidden" name="complete" value="1">
+                    <button class="accent block"><?= $license ? 'ذخیرهٔ تغییرات' : 'ساخت لایسنس' ?></button>
+                    <?php if ($license): ?><p class="muted small-text">شناسه: <code dir="ltr"><?= e($license['public_id']) ?></code></p><?php endif; ?>
+                </div>
+            </aside>
         </form>
     <?php endif; ?>
+
 <?php elseif ($page === 'watch'): ?>
-    <div class="heading watch-heading">
-        <h1>پلیر وب</h1>
-        <div class="watch-sync">
-            <span class="visually-hidden" data-sync-status role="status"></span>
-            <button type="button" class="secondary sync-button" data-sync-catalog>
-                <span aria-hidden="true" data-sync-icon>↻</span> همگام‌سازی
-            </button>
-        </div>
-    </div>
     <div class="watch-grid">
-        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error); ?>
-        <section id="lesson" class="card player">
+        <section id="lesson" class="player">
             <?php if ($playing && $playing['kind'] !== 'link'): ?>
-                <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
-                <h2><?= e($playing['title']) ?></h2>
-                <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
                 <?php if ($playing['kind'] === 'text'): ?>
-                    <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
+                    <div class="card reading-card">
+                        <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
+                        <h1><?= e($playing['title']) ?></h1>
+                        <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                        <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
+                    </div>
                 <?php elseif ($playing['kind'] === 'video'): ?>
-                    <p class="notice">ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p>
+                    <div class="card reading-card"><h1><?= e($playing['title']) ?></h1><p class="notice">ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p></div>
                 <?php else: ?>
-                    <div class="video-frame" data-player>
+                    <div class="video-frame" data-player data-lesson="<?= (int) $playing['id'] ?>" data-csrf="<?= e($_SESSION['csrf']) ?>">
                         <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
                             <video playsinline controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
                         <?php else: ?>
@@ -616,19 +1098,22 @@ $playerOnly = $playerHost && $page === 'watch';
                             <p class="player-error" role="status" data-player-error hidden></p>
                         </div>
                     </div>
-                    <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
-                        <p role="status" data-hls-message></p>
-                    <?php endif; ?>
+                    <div class="now-playing">
+                        <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
+                        <h1><?= e($playing['title']) ?></h1>
+                        <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                        <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
+                    </div>
                 <?php endif; ?>
             <?php elseif ($id): ?>
-                <h2>جلسه در دسترس نیست</h2><p>برای باز شدن این جلسه باید دسترسی آن در لایسنس شما فعال شود.</p>
+                <div class="card player-placeholder"><span class="placeholder-icon"><?= icon('lock', 30) ?></span><h1>این قسمت برای شما باز نیست</h1><p>برای دسترسی، با ناشر دوره تماس بگیرید.</p></div>
             <?php elseif ($activeCourse): ?>
-                <h2><?= e($activeCourse['title']) ?></h2><p><?= e($activeCourse['description']) ?></p>
+                <div class="card reading-card"><p class="eyebrow">دربارهٔ دوره</p><h1><?= e($activeCourse['title']) ?></h1><p><?= e($activeCourse['description']) ?></p></div>
             <?php else: ?>
-                <div class="player-placeholder">
-                    <img class="brand-icon" src="assets/videro-icon.svg" alt="" width="52" height="52">
-                    <h2><?= $watchCourses ? 'جلسه‌ای انتخاب کنید' : 'دوره‌ات را فعال کن' ?></h2>
-                    <p><?= $watchCourses ? 'فصل و جلسه را از فهرست دوره‌ها باز کنید.' : 'کلید لایسنس خود را وارد کنید.' ?></p>
+                <div class="card player-placeholder">
+                    <span class="placeholder-icon brand"><img src="assets/videro-mark.png" alt="" width="36" height="54"></span>
+                    <h1><?= $watchCourses ? 'یک قسمت را انتخاب کنید' : 'خوش آمدید' ?></h1>
+                    <p><?= $watchCourses ? 'از فهرست کنار صفحه، فصل و قسمت مورد نظر را باز کنید.' : 'کلید لایسنسی را که از ناشر گرفته‌اید در کادر «فعال‌سازی کلید» وارد کنید.' ?></p>
                 </div>
             <?php endif; ?>
             <?php if (!empty($activeCourse['contact'])): $contact = $activeCourse['contact']; ?>
@@ -640,15 +1125,31 @@ $playerOnly = $playerHost && $page === 'watch';
                 </div>
             <?php endif; ?>
         </section>
+        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error); ?>
     </div>
+
 <?php elseif ($page === 'setup'): ?>
-    <section class="card narrow"><h1>اتصال به پایگاه داده برقرار نشد</h1><p>سرویس MySQL، تنظیمات اتصال و نصب جدول‌ها را طبق README بررسی کنید.</p></section>
+    <section class="shell"><div class="card status-card"><h1>اتصال به پایگاه داده برقرار نشد</h1><p>سرویس MySQL، تنظیمات اتصال و نصب جدول‌ها را طبق README بررسی کنید.</p></div></section>
 <?php else: ?>
-    <section class="card narrow"><h1>صفحه یافت نشد</h1><a href="?page=home">بازگشت به خانه</a></section>
+    <section class="shell"><div class="card status-card"><span class="big-num">۴۰۴</span><h1>صفحه پیدا نشد</h1><p>ممکن است آدرس اشتباه باشد یا صفحه حذف شده باشد.</p><a class="button" href="?page=<?= $publisher ? 'dashboard' : 'home' ?>">بازگشت</a></div></section>
 <?php endif; ?>
+
+<?php if ($layout === 'panel'): ?>
+        </main>
+    </div>
+</div>
+<div class="sidebar-backdrop" data-sidebar-toggle hidden></div>
+<?php elseif ($layout === 'player'): ?>
 </main>
-<?php if (!$playerOnly): ?>
-    <footer class="shell footer"><bdi>ویدرو</bdi><a href="?page=watch">پلیر وب</a></footer>
+<?php else: ?>
+</main>
+<footer class="site-footer">
+    <div class="shell site-footer-inner">
+        <a class="brand" href="?page=home"><?= brandLogo() ?></a>
+        <nav aria-label="پیوندهای پایین صفحه"><a href="?page=watch">پلیر وب</a><a href="?page=login">ورود ناشر</a><a href="?page=home#downloads">دانلود اپ‌ها</a></nav>
+        <small>© <?= fa(1405) ?> ویدرو</small>
+    </div>
+</footer>
 <?php endif; ?>
 </body>
 </html>

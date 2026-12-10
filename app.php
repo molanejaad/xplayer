@@ -73,6 +73,12 @@ function go(string $page): never
     exit;
 }
 
+function backToCourse(int $course): never
+{
+    header('Location: ?page=courses' . ($course > 0 ? '&course=' . $course : ''), true, 303);
+    exit;
+}
+
 function form(string $action, array $values = []): void
 {
     echo '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">';

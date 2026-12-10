@@ -7,7 +7,7 @@ return [
 
     'storage' => __DIR__ . '/storage',
     'secure_cookies' => true,
-    'publisher_signup' => true,
+    'publisher_signup' => false,
     'key_secret' => null,
     'player_origin' => 'https://app.videro.ir',
 

@@ -12,7 +12,8 @@ require __DIR__ . '/license-options.php';
 require __DIR__ . '/app-releases.php';
 
 $local = __DIR__ . '/config.local.php';
-$config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
+$dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only
+$config = require is_file($dev) ? $dev : (is_file($local) ? $local : __DIR__ . '/config.example.php');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
@@ -39,9 +40,6 @@ if (in_array($page, ['media', 'hls-session', 'hls-status'], true) &&
 if ($page === 'license-test' && !is_file(__DIR__ . '/licenceTest.php')) {
     http_response_code(404);
     exit;
-}
-if ($page === 'dashboard') {
-    go('courses');
 }
 $id = max(0, (int) ($_GET['id'] ?? 0));
 $error = '';
@@ -94,6 +92,19 @@ try {
             activate(field('key', 128));
             go('watch');
         }
+        if ($action === 'watch_ping') {
+            session_write_close();
+            $media = playback($target);
+            $seconds = max(0, min(65, (int) ($_POST['seconds'] ?? 0)));
+            $plays = empty($_POST['start']) ? 0 : 1;
+            if ($media && $media['grant_license_id'] && ($seconds || $plays)) {
+                query('INSERT INTO lesson_views (license_id,lesson_id,day,platform,plays,seconds) VALUES (?,?,CURDATE(),?,?,?)
+                    ON DUPLICATE KEY UPDATE plays=plays+VALUES(plays),seconds=seconds+VALUES(seconds)',
+                    [(int) $media['grant_license_id'], $target, viewerPlatform(), $plays, $seconds]);
+            }
+            http_response_code(204);
+            exit;
+        }
         if (in_array($action, ['otp_request', 'otp_resend', 'otp_verify', 'otp_restart'], true) &&
             in_array($page, ['login', 'signup'], true)) {
             if ($page === 'signup' && !$signup) {
@@ -108,6 +119,9 @@ try {
             if ($action === 'otp_request') {
                 $mobile = normalizeMobile(field('mobile', 32));
                 $name = $page === 'signup' ? field('name', 120) : null;
+                if ($page === 'login' && !row('SELECT id FROM publishers WHERE mobile=?', [$mobile])) {
+                    throw new DomainException('این شماره به پنل ناشر دسترسی ندارد.');
+                }
                 requestPublisherOtp($mobile, $name, $page, $settings);
                 go($page);
             }
@@ -134,7 +148,9 @@ try {
                 throw new DomainException('برای این شماره حساب ناشر پیدا نشد.');
             }
             rememberPublisher((int) $account['id'], $config);
-            go('courses');
+            query('INSERT INTO publisher_login_log (publisher_id,ip,user_agent) VALUES (?,?,?)',
+                [(int) $account['id'], substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45), mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255)]);
+            go('dashboard');
         }
         if (!$publisher) {
             go('login');
@@ -142,6 +158,12 @@ try {
         if ($action === 'logout') {
             forgetPublisher($config);
             go($playerHost ? 'watch' : 'home');
+        }
+        if ($action === 'logout_others') {
+            query('DELETE FROM publisher_logins WHERE publisher_id=? AND token_hash<>?',
+                [$publisher, hash('sha256', accessToken($_COOKIE['xp_publisher'] ?? null))]);
+            $_SESSION['flash'] = 'از همهٔ دستگاه‌های دیگر خارج شدید.';
+            go('dashboard');
         }
         if ($page === 'publisher-api' && in_array($action, ['rotate_api_key', 'revoke_api_key'], true)) {
             $token = $action === 'rotate_api_key' ? 'xpa_' . bin2hex(random_bytes(32)) : null;
@@ -171,7 +193,7 @@ try {
                 throw new DomainException('نوع محتوا معتبر نیست.');
             }
             deleteContent($type, $target, $publisher, $config);
-            go('courses');
+            backToCourse($type === 'course' ? 0 : (int) ($_POST['return_course'] ?? 0));
         }
         if ($action === 'course') {
             $contact = field('contact', 2000, false);
@@ -181,8 +203,9 @@ try {
                 query('UPDATE courses SET title=?,description=?,contact=? WHERE id=?', [...$values, $target]);
             } else {
                 query('INSERT INTO courses (title,description,contact,publisher_id) VALUES (?,?,?,?)', [...$values, $publisher]);
+                $target = (int) $db->lastInsertId();
             }
-            go('courses');
+            backToCourse($target);
         }
         if ($action === 'chapter') {
             $title = field('title');
@@ -195,7 +218,7 @@ try {
                 owned('course', $course, $publisher);
                 query('INSERT INTO chapters (course_id,title,position) VALUES (?,?,?)', [$course, $title, $position]);
             }
-            go('courses');
+            backToCourse((int) ($_POST['return_course'] ?? 0));
         }
         if ($action === 'lesson') {
             $title = field('title');
@@ -266,11 +289,12 @@ try {
                         'chapter' => $chapter, 'lesson' => $lessonId,
                         'processing' => hlsAsset($source) !== null,
                     ];
-                    header("Location: ?page=courses&chapter=$chapter&lesson=$lessonId#upload-result", true, 303);
+                    $returnCourse = (int) ($_POST['return_course'] ?? 0);
+                    header("Location: ?page=courses&course=$returnCourse&chapter=$chapter&lesson=$lessonId#upload-result", true, 303);
                     exit;
                 }
             }
-            go('courses');
+            backToCourse((int) ($_POST['return_course'] ?? 0));
         }
         if ($action === 'license') {
             if (($_POST['complete'] ?? '') !== '1') {
@@ -402,17 +426,74 @@ try {
     $page = 'setup';
 }
 
-if (in_array($page, ['courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk'], true) && !$publisher) {
+if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
     accessCookie('xp_browser', bin2hex(random_bytes(32)), time() + 400 * 86400, $config);
 }
 try {
+    $publisherName = $publisher ? (string) query('SELECT name FROM publishers WHERE id=?', [$publisher])->fetchColumn() : '';
     if ($page === 'courses' || $page === 'license') {
         $courses = catalog($publisher);
     }
+    if ($page === 'dashboard') {
+        $flash = (string) ($_SESSION['flash'] ?? '');
+        unset($_SESSION['flash']);
+        $stats = row('SELECT
+            (SELECT COUNT(*) FROM courses WHERE publisher_id=?) AS courses,
+            (SELECT COUNT(*) FROM lessons l JOIN chapters h ON h.id=l.chapter_id JOIN courses c ON c.id=h.course_id WHERE c.publisher_id=?) AS lessons,
+            (SELECT COUNT(*) FROM licenses WHERE publisher_id=?) AS licenses,
+            (SELECT COUNT(*) FROM licenses WHERE publisher_id=? AND enabled=1) AS active_licenses,
+            (SELECT COUNT(*) FROM activations a JOIN licenses n ON n.id=a.license_id WHERE n.publisher_id=?) AS devices',
+            array_fill(0, 5, $publisher));
+        // 60 days of daily numbers: the last 30 are shown, the 30 before them give the change.
+        $start = new DateTimeImmutable('today -59 days');
+        $daily = [];
+        for ($day = $start, $i = 0; $i < 60; $day = $day->modify('+1 day'), $i++) {
+            $daily[$day->format('Y-m-d')] = ['licenses' => 0, 'activations' => 0, 'plays' => 0, 'seconds' => 0];
+        }
+        $from = $start->format('Y-m-d');
+        foreach ([
+            'licenses' => 'SELECT DATE(created_at) d, COUNT(*) v FROM licenses WHERE publisher_id=? AND created_at>=? GROUP BY d',
+            'activations' => 'SELECT DATE(a.activated_at) d, COUNT(*) v FROM activations a JOIN licenses n ON n.id=a.license_id
+                WHERE n.publisher_id=? AND a.activated_at>=? GROUP BY d',
+            'plays' => 'SELECT v.day d, SUM(v.plays) v FROM lesson_views v JOIN licenses n ON n.id=v.license_id
+                WHERE n.publisher_id=? AND v.day>=? GROUP BY d',
+            'seconds' => 'SELECT v.day d, SUM(v.seconds) v FROM lesson_views v JOIN licenses n ON n.id=v.license_id
+                WHERE n.publisher_id=? AND v.day>=? GROUP BY d',
+        ] as $metric => $sql) {
+            foreach (query($sql, [$publisher, $from])->fetchAll(PDO::FETCH_KEY_PAIR) as $date => $value) {
+                if (isset($daily[$date])) $daily[$date][$metric] = (int) $value;
+            }
+        }
+        $previous = array_slice($daily, 0, 30, true);
+        $daily = array_slice($daily, 30, 30, true);
+        $trend = ['days' => array_keys($daily)];
+        $kpi = [];
+        foreach (['licenses', 'activations', 'plays', 'seconds'] as $metric) {
+            $trend[$metric] = array_column(array_values($daily), $metric);
+            $kpi[$metric] = ['now' => array_sum($trend[$metric]), 'before' => array_sum(array_column($previous, $metric))];
+        }
+        $platforms = query('SELECT a.platform, COUNT(*) FROM activations a JOIN licenses n ON n.id=a.license_id
+            WHERE n.publisher_id=? GROUP BY a.platform', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
+        $platforms['web'] = (int) ($platforms['web'] ?? 0) + (int) ($platforms['legacy'] ?? 0);
+        unset($platforms['legacy']);
+        $topCourses = query('SELECT c.id,c.title,SUM(v.seconds) seconds,SUM(v.plays) plays FROM lesson_views v
+            JOIN lessons l ON l.id=v.lesson_id JOIN chapters h ON h.id=l.chapter_id JOIN courses c ON c.id=h.course_id
+            WHERE c.publisher_id=? AND v.day>=CURDATE()-INTERVAL 29 DAY GROUP BY c.id ORDER BY seconds DESC,plays DESC LIMIT 5',
+            [$publisher])->fetchAll();
+        $topLessons = query('SELECT l.id,l.title,c.title course,SUM(v.plays) plays,SUM(v.seconds) seconds FROM lesson_views v
+            JOIN lessons l ON l.id=v.lesson_id JOIN chapters h ON h.id=l.chapter_id JOIN courses c ON c.id=h.course_id
+            WHERE c.publisher_id=? AND v.day>=CURDATE()-INTERVAL 29 DAY GROUP BY l.id ORDER BY plays DESC,seconds DESC LIMIT 5',
+            [$publisher])->fetchAll();
+        $logins = query('SELECT logged_at,ip,user_agent FROM publisher_login_log WHERE publisher_id=? ORDER BY id DESC LIMIT 5',
+            [$publisher])->fetchAll();
+        $otherSessions = (int) query('SELECT COUNT(*) FROM publisher_logins WHERE publisher_id=? AND expires_at>? AND token_hash<>?',
+            [$publisher, time(), hash('sha256', accessToken($_COOKIE['xp_publisher'] ?? null))])->fetchColumn();
+    }
     if ($page === 'courses') {
+        $courseLicenses = query('SELECT lc.course_id, COUNT(*) FROM license_courses lc JOIN licenses n ON n.id=lc.license_id WHERE n.publisher_id=? GROUP BY lc.course_id', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
         $uploadResult = $_SESSION['upload_result'] ?? null;
         unset($_SESSION['upload_result']);
         $openChapter = max(0, (int) ($_GET['chapter'] ?? 0));
