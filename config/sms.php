@@ -6,7 +6,7 @@ return [
     'sms_url' => 'https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber',
     'sms_test_show_code' => false,
     'code_digits' => 5,
-    'code_ttl' => 300,
+    'code_ttl' => 120,
     'max_attempts' => 30,
     'resend_after' => 60,
     'max_per_mobile_hour' => 30,

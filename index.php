@@ -129,7 +129,7 @@ try {
                 throw new DomainException('ابتدا کد تأیید را درخواست کنید.');
             }
             if ($action === 'otp_resend') {
-                requestPublisherOtp($pending['mobile'], $pending['name'], $page, $settings);
+                requestPublisherOtp($pending['mobile'], $pending['name'], $page, $settings, true);
                 go($page);
             }
             // Pasted codes often carry spaces or invisible direction marks: keep digits only.
@@ -140,8 +140,7 @@ try {
             $result = verifyPublisherOtp($pending, $code, $settings);
             if ($result !== 'ok') {
                 throw new DomainException(match ($result) {
-                    'expired' => 'زمان این کد تمام شده است. «ارسال مجدد» را بزنید تا کد تازه بیاید.',
-                    'replaced' => 'این کد دیگر معتبر نیست، چون کد جدیدتری درخواست شده. کد آخرین پیامک را وارد کنید.',
+                    'expired' => 'این کد دیگر معتبر نیست؛ یا زمانش تمام شده یا کد تازه‌تری درخواست شده. کد آخرین پیامک را وارد کنید یا «ارسال مجدد» را بزنید.',
                     'locked' => 'تعداد تلاش‌ها زیاد بود. «ارسال مجدد» را بزنید و کد تازه را وارد کنید.',
                     default => 'کد وارد شده درست نیست. کد آخرین پیامک را دوباره وارد کنید.',
                 });

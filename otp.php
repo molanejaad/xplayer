@@ -85,7 +85,19 @@ function useOtpAllowance(string $actor, int $bucket, int $limit): void
     }
 }
 
-function requestPublisherOtp(string $mobile, ?string $name, string $page, array $settings): void
+/**
+ * The code is derived from a server secret and the stored challenge, so it never depends on the
+ * browser session. If one request runs twice (double click, retried POST), the second run reuses the
+ * same challenge, so both SMS carry the same code. An explicit resend always makes a new code.
+ */
+function publisherOtpCode(string $mobile, string $challenge, int $digits): string
+{
+    $secret = licenseKey('publisher-otp', true);
+    $number = hexdec(substr(hash_hmac('sha256', $mobile . '|' . $challenge, $secret), 0, 13)) % (10 ** $digits);
+    return str_pad((string) $number, $digits, '0', STR_PAD_LEFT);
+}
+
+function requestPublisherOtp(string $mobile, ?string $name, string $page, array $settings, bool $resend = false): void
 {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
     $host = parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
@@ -105,65 +117,73 @@ function requestPublisherOtp(string $mobile, ?string $name, string $page, array 
         }
     }
     $digits = max(4, min(8, (int) $settings['code_digits']));
-    $code = str_pad((string) random_int(0, (10 ** $digits) - 1), $digits, '0', STR_PAD_LEFT);
-    $challenge = bin2hex(random_bytes(16));
-    $hash = hash_hmac('sha256', $challenge . $code, $_SESSION['csrf']);
     $now = time();
     $ttl = max(1, (int) $settings['code_ttl']);
-    transaction(function () use ($mobile, $ip, $challenge, $hash, $now, $settings) {
+    // send: whether this request should send an SMS; fresh: whether the challenge is new.
+    [$challenge, $send, $fresh] = transaction(function () use ($mobile, $ip, $now, $ttl, $settings, $resend) {
         query("INSERT INTO publisher_otps (mobile,challenge,code_hash,requested_at,expires_at) VALUES (?,'','',0,0)
             ON DUPLICATE KEY UPDATE mobile=mobile", [$mobile]);
-        $previous = row('SELECT requested_at FROM publisher_otps WHERE mobile=? FOR UPDATE', [$mobile]);
-        $remaining = (int) $previous['requested_at'] + (int) $settings['resend_after'] - $now;
-        if ($remaining > 0) {
-            throw new DomainException("تا درخواست مجدد کد $remaining ثانیه باقی مانده است.");
+        $otp = row('SELECT * FROM publisher_otps WHERE mobile=? FOR UPDATE', [$mobile]);
+        $recent = (int) $otp['requested_at'] + (int) $settings['resend_after'] > $now;
+        $live = $otp['challenge'] !== '' && ($otp['sent'] ? (int) $otp['expires_at'] > $now : $recent);
+        if ($resend && $recent) {
+            $wait = (int) $otp['requested_at'] + (int) $settings['resend_after'] - $now;
+            throw new DomainException("تا درخواست مجدد کد $wait ثانیه باقی مانده است.");
+        }
+        if (!$resend && $live && $recent) {
+            return [$otp['challenge'], false, false]; // the same request ran twice: the SMS is already on its way
         }
         $bucket = intdiv($now, 3600);
         useOtpAllowance('m:' . $mobile, $bucket, (int) $settings['max_per_mobile_hour']);
         useOtpAllowance('i:' . hash('sha256', $ip), $bucket, (int) $settings['max_per_ip_hour']);
-        query('UPDATE publisher_otps SET challenge=?,code_hash=?,requested_at=?,expires_at=0,attempts=0,sent=0 WHERE mobile=?',
-            [$challenge, $hash, $now, $mobile]);
+        $challenge = bin2hex(random_bytes(16));
+        query("UPDATE publisher_otps SET challenge=?,code_hash='',requested_at=?,expires_at=0,attempts=0,sent=0 WHERE mobile=?",
+            [$challenge, $now, $mobile]);
+        return [$challenge, true, true];
     });
-    if (!$test) {
+    $code = publisherOtpCode($mobile, $challenge, $digits);
+    error_log(sprintf('Videro OTP %s for ...%s, challenge %s, %s', $resend ? 'resend' : 'request', substr($mobile, -4),
+        substr($challenge, 0, 8), $fresh ? 'new code' : ($send ? 'same code sent again' : 'duplicate, no SMS')));
+    if ($send && !$test) {
         try {
             sendPublisherSms($mobile, $code, $settings);
         } catch (SmsDeliveryException $exception) {
-            if ($exception->rejected) {
-                query("UPDATE publisher_otps SET requested_at=0,code_hash='' WHERE mobile=? AND challenge=? AND sent=0",
+            if ($exception->rejected && $fresh) {
+                query("UPDATE publisher_otps SET requested_at=0,challenge='' WHERE mobile=? AND challenge=? AND sent=0",
                     [$mobile, $challenge]);
             }
             throw $exception;
         }
     }
-    query('UPDATE publisher_otps SET sent=1,expires_at=? WHERE mobile=? AND challenge=?',
-        [time() + $ttl, $mobile, $challenge]);
+    if ($send) {
+        query('UPDATE publisher_otps SET sent=1,expires_at=? WHERE mobile=? AND challenge=?', [time() + $ttl, $mobile, $challenge]);
+    }
+    $previous = $_SESSION['publisher_otp'] ?? null;
     $_SESSION['publisher_otp'] = [
         'mobile' => $mobile, 'name' => $name, 'page' => $page, 'challenge' => $challenge,
-        'digits' => $digits, 'resend_at' => $now + (int) $settings['resend_after'],
+        'digits' => $digits, 'resend_at' => $send ? $now + (int) $settings['resend_after'] : (int) ($previous['resend_at'] ?? $now),
         'test_code' => $test ? $code : null,
     ];
 }
 
-/** Returns ok, wrong, expired, replaced or locked. */
+/** Returns ok, wrong, expired or locked. Checks against the mobile's current code, not the browser session. */
 function verifyPublisherOtp(array $pending, string $code, array $settings): string
 {
     return transaction(function () use ($pending, $code, $settings) {
         $otp = row('SELECT * FROM publisher_otps WHERE mobile=? FOR UPDATE', [$pending['mobile']]);
-        if (!$otp || !$otp['sent'] || $otp['challenge'] !== $pending['challenge']) {
-            return 'replaced';
-        }
-        if ((int) $otp['expires_at'] <= time()) {
+        if (!$otp || !$otp['sent'] || $otp['challenge'] === '' || (int) $otp['expires_at'] <= time()) {
             return 'expired';
         }
         if ((int) $otp['attempts'] >= (int) $settings['max_attempts']) {
             return 'locked';
         }
-        $hash = hash_hmac('sha256', $pending['challenge'] . $code, $_SESSION['csrf']);
-        if (!hash_equals($otp['code_hash'], $hash)) {
+        $expected = publisherOtpCode($pending['mobile'], $otp['challenge'], strlen($code));
+        if (strlen($code) !== (int) $pending['digits'] || !hash_equals($expected, $code)) {
             query('UPDATE publisher_otps SET attempts=attempts+1 WHERE mobile=?', [$pending['mobile']]);
             return 'wrong';
         }
-        query("UPDATE publisher_otps SET sent=0,code_hash='' WHERE mobile=?", [$pending['mobile']]);
+        query("UPDATE publisher_otps SET sent=0,challenge='',code_hash='' WHERE mobile=?", [$pending['mobile']]);
         return 'ok';
     });
 }
+
