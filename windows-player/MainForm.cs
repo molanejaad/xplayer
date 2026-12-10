@@ -7,6 +7,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -631,10 +632,7 @@ namespace Videro.Windows
 
         private void ShowTextLesson(string html)
         {
-            string lines = Regex.Replace(html, @"<br\s*/?>|</(?:div|p|h[234]|li|blockquote)>", "\n",
-                RegexOptions.IgnoreCase);
-            lines = Regex.Replace(lines, @"<li\b[^>]*>", "• ", RegexOptions.IgnoreCase);
-            lessonReading.Text = WebUtility.HtmlDecode(Regex.Replace(lines, "<[^>]*>", "")).Trim();
+            lessonReading.Text = ReadLessonLines(html);
             lessonReading.SelectAll();
             lessonReading.SelectionAlignment = HorizontalAlignment.Right;
             lessonReading.Select(0, 0);
@@ -643,6 +641,35 @@ namespace Videro.Windows
             lessonReading.Show();
             lessonReading.BringToFront();
             lessonReading.ScrollToCaret();
+        }
+
+        private static string ReadLessonLines(string html)
+        {
+            var text = new StringBuilder();
+            bool blockBoundary = false;
+            foreach (Match token in Regex.Matches(html, @"</?(?<tag>[a-z][a-z0-9]*)\b[^>]*>|[^<]+|<",
+                RegexOptions.IgnoreCase))
+            {
+                string tag = token.Groups["tag"].Value.ToLowerInvariant();
+                if (tag == "div" || tag == "p" || tag == "h2" || tag == "h3" || tag == "h4" ||
+                    tag == "blockquote" || tag == "li" || tag == "ol" || tag == "ul")
+                    blockBoundary = true;
+
+                string content;
+                if (tag == "br") content = "\n";
+                else if (tag == "li" && token.Value[1] != '/') content = "• ";
+                else if (tag.Length == 0) content = WebUtility.HtmlDecode(token.Value);
+                else continue;
+
+                if (blockBoundary)
+                {
+                    if (tag.Length == 0 && string.IsNullOrWhiteSpace(content)) continue;
+                    if (text.Length > 0 && text[text.Length - 1] != '\n') text.Append('\n');
+                    blockBoundary = false;
+                }
+                text.Append(content.Replace("\r\n", "\n").Replace('\r', '\n'));
+            }
+            return text.ToString().Trim().Replace("\n", Environment.NewLine);
         }
 
         private static string FormatTime(double value)
