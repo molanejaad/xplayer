@@ -294,7 +294,7 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 }
 
 $titles = [
-    'home' => 'انتشار و فروش امن دوره‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
+    'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
     'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
@@ -329,6 +329,7 @@ if ($page === 'courses') {
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | ویدرو</title>
     <link rel="icon" type="image/png" href="assets/videro-favicon.png">
     <?php if ($page === 'free'): ?><meta name="robots" content="noindex, nofollow"><?php endif; ?>
+    <?php if ($page === 'home'): ?><meta name="description" content="ویدرو پلتفرم محافظت از فایل‌های ویدئویی و پخش امن دوره‌های آموزشی است، با نرم‌افزار اختصاصی ویندوز و اندروید، پلیر وب و پنل مدیریت مدرس؛ همراه با کد لایسنس، قفل روی دستگاه و واترمارک."><?php endif; ?>
     <link rel="stylesheet" href="style.css?v=<?= (int) filemtime(__DIR__ . '/style.css') ?>">
     <?php if (!empty($playing) && $playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
         <script defer src="assets/hls.min.js"></script>
@@ -390,7 +391,7 @@ if ($page === 'courses') {
                 <a class="hide-sm" href="#how">ویدرو چیست</a>
                 <a class="hide-sm" href="#security">امنیت</a>
                 <a class="hide-sm" href="#features">امکانات</a>
-                <a class="hide-sm" href="#downloads">دانلود</a>
+                <a class="hide-sm" href="#downloads">دانلود نرم‌افزار</a>
             <?php endif; ?>
             <a href="?page=watch">ورود بیننده</a>
             <a class="button small <?= $page === 'home' ? 'accent' : '' ?>" href="?page=<?= $publisher ? 'dashboard' : 'login' ?>"><?= $publisher ? 'پنل مدرس' : 'ورود مدرس' ?></a>
@@ -405,9 +406,9 @@ if ($page === 'courses') {
     <section class="landing-hero">
         <div class="shell landing-hero-inner">
             <div class="landing-copy">
-                <span class="pill"><?= icon('shield', 16) ?> پلتفرم پخش امن دوره‌های ویدئویی</span>
+                <span class="pill"><?= icon('shield', 16) ?> پلتفرم محافظت از فایل‌های ویدئویی</span>
                 <h1>ساخت دوره از تو،<br><em>محافظت</em> از دوره با ما.</h1>
-                <p>ویدرو ویدئوهای آموزشی را روی وب، اندروید و ویندوز پخش می‌کند؛ با کد لایسنس اختصاصی، قفل روی دستگاه و واترمارکی که نام خریدار را روی تصویر نگه می‌دارد.</p>
+                <p>ویدرو پلتفرم محافظت از فایل‌های ویدئویی و پخش امن دوره‌های آموزشی است و نرم‌افزار اختصاصی خودش را برای ویندوز و اندروید دارد. خریدار دوره را در نرم‌افزار ویدرو یا پلیر وب می‌بیند؛ با کد لایسنس اختصاصی، قفل روی دستگاه و واترمارکی که نام خریدار را روی تصویر نگه می‌دارد.</p>
                 <div class="actions">
                     <a class="button accent big" href="?page=<?= $publisher ? 'dashboard' : 'login' ?>"><?= $publisher ? 'رفتن به پنل' : 'ورود مدرس' ?></a>
                     <a class="button ghost big" href="#downloads">کد لایسنس دارم، دیدن دوره</a>
@@ -446,11 +447,11 @@ if ($page === 'courses') {
 
     <section class="landing-section" id="how">
         <div class="shell">
-            <div class="section-head"><span class="kicker">ویدرو چه می‌کند</span><h2>دوره‌ات را آپلود کن، به هر خریدار یک کلید بده</h2><p>ویدرو جای امنی برای نگه‌داری و پخش دوره‌های ویدئویی است. هر خریدار فقط با کد لایسنس خودش و فقط روی دستگاه‌های خودش دوره را می‌بیند.</p></div>
+            <div class="section-head"><span class="kicker">ویدرو چه می‌کند</span><h2>دوره‌ات را آپلود کن، به هر خریدار یک کلید بده</h2><p>ویدرو پلتفرم محافظت از فایل‌های ویدئویی است و از دو بخش تشکیل شده: پنل تحت وب مدرس برای آپلود دوره و ساخت لایسنس، و نرم‌افزار پخش‌کنندهٔ ویدرو برای خریدار. هر خریدار فقط با کد لایسنس خودش و فقط روی دستگاه‌های خودش دوره را می‌بیند.</p></div>
             <ol class="how-steps">
-                <li><span class="how-num">۱</span><span class="how-icon"><?= icon('video', 24) ?></span><h3>دوره را بارگذاری کن</h3><p>ویدئوها را فصل‌به‌فصل آپلود کن. ویدئو برای پخش امن آماده می‌شود و هیچ‌جا لینک مستقیم ندارد.</p></li>
+                <li><span class="how-num">۱</span><span class="how-icon"><?= icon('video', 24) ?></span><h3>دوره را بارگذاری کن</h3><p>ویدئوها را از پنل مدرس، فصل‌به‌فصل آپلود کن. ویدئو برای پخش امن آماده می‌شود و هیچ‌جا لینک مستقیم ندارد.</p></li>
                 <li><span class="how-num">۲</span><span class="how-icon"><?= icon('key', 24) ?></span><h3>برای خریدار لایسنس بساز</h3><p>مشخص کن کدام دوره‌ها را ببیند و روی چند دستگاه. کلید را برایش بفرست.</p></li>
-                <li><span class="how-num">۳</span><span class="how-icon"><?= icon('play', 24) ?></span><h3>خریدار تماشا می‌کند</h3><p>با وارد کردن کد در سایت یا اپ اندروید و ویندوز، دوره برایش باز می‌شود. تو در داشبورد آمار تماشا را می‌بینی.</p></li>
+                <li><span class="how-num">۳</span><span class="how-icon"><?= icon('play', 24) ?></span><h3>خریدار تماشا می‌کند</h3><p>با وارد کردن کد در نرم‌افزار ویدرو روی ویندوز و اندروید یا در پلیر وب، دوره برایش باز می‌شود. تو در داشبورد آمار تماشا را می‌بینی.</p></li>
             </ol>
         </div>
     </section>
@@ -467,7 +468,7 @@ if ($page === 'courses') {
                     ['link', 'بدون لینک دانلود', 'ویدئو تکه‌تکه و با مجوزهای امضاشده‌ای پخش می‌شود که بعد از چند دقیقه باطل می‌شوند. لینکی برای دانلود یا اشتراک‌گذاری وجود ندارد.'],
                     ['monitor', 'قفل روی دستگاه', 'هر کلید فقط روی تعداد دستگاهی که تو تعیین کرده‌ای فعال می‌شود؛ جدا برای وب، اندروید و ویندوز. دادن کد به دیگران فایده‌ای ندارد.'],
                     ['drop', 'واترمارک متحرک', 'نام یا شمارهٔ خریدار مدام جای خود را روی ویدئو عوض می‌کند. اگر فیلمی منتشر شود، معلوم است از کدام لایسنس بوده.'],
-                    ['shield', 'جلوگیری از ضبط صفحه', 'اپ‌های اندروید و ویندوز جلوی اسکرین‌شات و نرم‌افزارهای ضبط صفحه را می‌گیرند؛ تصویر ضبط‌شده سیاه است.'],
+                    ['shield', 'جلوگیری از ضبط صفحه', 'نرم‌افزار ویندوز و اپ اندروید ویدرو جلوی اسکرین‌شات و نرم‌افزارهای ضبط صفحه را می‌گیرند؛ تصویر ضبط‌شده سیاه است.'],
                     ['lock', 'قطع فوری دسترسی', 'هر لایسنس را هر وقت بخواهی غیرفعال کن؛ پخش روی همهٔ دستگاه‌های آن خریدار همان لحظه متوقف می‌شود.'],
                     ['clock', 'لایسنس آزمایشی', 'برای معرفی دوره، لایسنس تستی بساز که بعد از ۷ روز خودبه‌خود منقضی می‌شود.'],
                 ] as [$iconName, $heading, $text]): ?>
@@ -487,7 +488,7 @@ if ($page === 'courses') {
                     ['trend', 'آمار تماشا', 'لایسنس‌های جدید، دستگاه‌ها، بازدید و ساعت تماشای هر دوره و قسمت را در داشبورد ببین.'],
                     ['layers', 'صدور دسته‌ای', 'تا صد لایسنس را یک‌جا یا با فایل اکسل بساز.'],
                     ['plug', 'اتصال به فروشگاه', 'بعد از خرید در سایتت، لایسنس خودکار ساخته و برای مشتری فرستاده می‌شود.'],
-                    ['globe', 'وب، اندروید و ویندوز', 'خریدار هر جا راحت‌تر است تماشا می‌کند؛ در مرورگر یا با اپ‌های ویدرو.'],
+                    ['globe', 'وب، اندروید و ویندوز', 'خریدار هر جا راحت‌تر است تماشا می‌کند؛ در مرورگر یا با نرم‌افزار ویدرو روی ویندوز و اندروید.'],
                 ] as [$iconName, $heading, $text]): ?>
                     <article class="feature"><span class="feature-icon"><?= icon($iconName, 22) ?></span><h3><?= $heading ?></h3><p><?= $text ?></p></article>
                 <?php endforeach; ?>
@@ -497,9 +498,9 @@ if ($page === 'courses') {
 
     <section class="landing-section" id="downloads">
         <div class="shell">
-            <div class="section-head"><span class="kicker">روی همهٔ دستگاه‌ها</span><h2>دریافت ویدرو</h2></div>
+            <div class="section-head"><span class="kicker">دانلود نرم‌افزار</span><h2>نرم‌افزار ویدرو برای ویندوز، اندروید و وب</h2><p>خریدار دوره، نرم‌افزار ویدرو را نصب می‌کند و با کد لایسنسی که از مدرس گرفته وارد می‌شود. بدون نصب هم می‌توان دوره را در پلیر وب ویدرو دید.</p></div>
             <div class="download-grid">
-                <?php foreach (['web' => ['وب', 'بدون نصب، در مرورگر', 'globe'], 'android' => ['اندروید', 'اندروید ۸ و بالاتر', 'phone'], 'windows' => ['ویندوز', 'ویندوز ۱۰ و ۱۱', 'monitor']] as $platform => [$label, $hint, $iconName]): ?>
+                <?php foreach (['web' => ['پلیر وب ویدرو', 'بدون نصب، در مرورگر', 'globe'], 'android' => ['ویدرو برای اندروید', 'اندروید ۸ و بالاتر', 'phone'], 'windows' => ['ویدرو برای ویندوز', 'ویندوز ۱۰ و ۱۱', 'monitor']] as $platform => [$label, $hint, $iconName]): ?>
                     <?php $download = $platform === 'web' ? (playerOrigin($config) ?? 'https://app.videro.ir') . '/' : appRelease($config, $platform)['download_url']; ?>
                     <div class="app-download-item" id="download-<?= e($platform) ?>">
                         <?php if ($download): ?><a class="download-card" href="<?= e($download) ?>"><?php else: ?><div class="download-card soon"><?php endif; ?>
@@ -1349,7 +1350,7 @@ if ($page === 'courses') {
     <div class="shell site-footer-inner">
         <a class="brand" href="<?= e(siteUrl($config, '?page=home')) ?>"><?= brandLogo() ?></a>
         <nav aria-label="پیوندهای پایین صفحه"><a href="<?= e(siteUrl($config, '?page=watch')) ?>">پلیر وب</a><a href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a><a href="<?= e(siteUrl($config, '?page=home#downloads')) ?>">دانلود اپ‌ها</a></nav>
-        <small>© <?= fa(1405) ?> ویدرو</small>
+        <small>© <?= fa(1405) ?> ویدرو · پلتفرم محافظت از فایل‌های ویدئویی</small>
     </div>
 </footer>
 <?php endif; ?>
