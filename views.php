@@ -162,11 +162,11 @@ function videoFrame(array $playing, ?array $watermark, string $freeToken = ''): 
                                 data-interval="<?= (int) $watermark['interval_seconds'] ?>"
                                 data-appearance="<?= e(json_encode($watermark['appearance'])) ?>"></span>
                         <?php endif; ?>
-                        <button class="player-center-play" type="button" aria-label="پخش" data-center-play disabled>▶</button>
+                        <button class="player-center-play" type="button" aria-label="پخش" data-center-play disabled>▶&#xFE0E;</button>
                         <div class="player-controls">
                             <input type="range" min="0" max="1000" value="0" step="1" aria-label="موقعیت پخش" data-player-seek disabled>
                             <div class="player-controls-row">
-                                <button type="button" data-player-play aria-label="پخش" disabled>▶</button>
+                                <button type="button" data-player-play aria-label="پخش" disabled>▶&#xFE0E;</button>
                                 <button type="button" data-player-skip="-10" aria-label="۱۰ ثانیه عقب" disabled>↶ ۱۰</button>
                                 <button type="button" data-player-skip="10" aria-label="۱۰ ثانیه جلو" disabled>۱۰ ↷</button>
                                 <button type="button" data-player-mute aria-label="قطع صدا" aria-pressed="false" disabled>◖))</button>

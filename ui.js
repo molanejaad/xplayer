@@ -753,7 +753,7 @@ for (const frame of document.querySelectorAll('[data-player]')) {
         }
     };
     const updatePlay = () => {
-        play.textContent = video.paused ? '▶' : '❚❚';
+        play.textContent = video.paused ? '\u25B6\uFE0E' : '❚❚';
         play.setAttribute('aria-label', video.paused ? 'پخش' : 'مکث');
         center.hidden = !video.paused;
     };
@@ -850,6 +850,23 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     document.addEventListener('fullscreenchange', () => {
         fullscreen.setAttribute('aria-label', document.fullscreenElement === frame ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه');
     });
+    // Controls fade out while the video plays, and come back on mouse move or a tap.
+    let idleTimer;
+    const showControls = () => {
+        frame.classList.remove('controls-hidden');
+        clearTimeout(idleTimer);
+        if (!video.paused) idleTimer = setTimeout(() => frame.classList.add('controls-hidden'), 2500);
+    };
+    frame.addEventListener('pointermove', event => { if (event.pointerType === 'mouse') showControls(); });
+    frame.addEventListener('focusin', showControls);
+    frame.addEventListener('click', event => {
+        if (frame.classList.contains('controls-hidden')) {
+            event.stopPropagation(); // the first tap only brings the controls back
+            event.preventDefault();
+        }
+        showControls();
+    }, true);
+    for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, showControls);
     if (video.readyState >= 1) ready();
 }
 
