@@ -17,6 +17,28 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     sync();
 }
 
+// Course cover: preview the chosen picture before saving.
+for (const pick of document.querySelectorAll('[data-cover-pick]')) {
+    const input = pick.querySelector('input[type=file]');
+    const preview = pick.querySelector('[data-cover-preview]');
+    const remove = pick.closest('.cover-field').querySelector('[data-cover-remove]');
+    const original = preview.getAttribute('src');
+    let objectUrl = null;
+    input.addEventListener('change', () => {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        const chosen = input.files && input.files[0];
+        objectUrl = chosen ? URL.createObjectURL(chosen) : null;
+        const source = objectUrl || original;
+        preview.hidden = !source;
+        if (source) preview.src = source;
+        pick.classList.toggle('has-image', Boolean(source));
+        if (chosen && remove) remove.checked = false;
+        pick.classList.remove('removed');
+    });
+    remove?.addEventListener('change', () => pick.classList.toggle('removed', remove.checked && !input.files.length));
+    pick.closest('form').addEventListener('reset', () => setTimeout(() => input.dispatchEvent(new Event('change'))));
+}
+
 // Show the chosen file's name in the drop zone.
 for (const zone of document.querySelectorAll('.dropzone')) {
     const input = zone.querySelector('input[type=file]');

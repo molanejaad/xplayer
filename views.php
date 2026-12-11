@@ -96,6 +96,7 @@ function icon(string $name, int $size = 20): string
         'folder' => '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
         'settings' => '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>',
         'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+        'image' => '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/>',
         'sparkle' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
         'users' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
         'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -117,6 +118,33 @@ function titleInput(string $value = '', string $placeholder = ''): void
 function positionInput(int $value = 0): void
 {
     echo '<label>ترتیب نمایش<input type="number" name="position" min="0" max="999999" value="' . $value . '"><small>عدد کوچک‌تر بالاتر نمایش داده می‌شود.</small></label>';
+}
+
+function coverInput(?string $url = null): void
+{ ?>
+    <div class="cover-field">
+        <span class="field-label">تصویر کاور <small>(اختیاری)</small></span>
+        <label class="cover-pick<?= $url ? ' has-image' : '' ?>" data-cover-pick>
+            <img alt="" data-cover-preview<?= $url ? ' src="' . e($url) . '"' : ' hidden' ?>>
+            <span class="cover-pick-empty"><?= icon('image', 24) ?><b>انتخاب تصویر</b></span>
+            <span class="cover-pick-change"><?= icon('image', 16) ?>تغییر تصویر</span>
+            <input type="file" name="cover" accept="image/jpeg,image/png,image/webp">
+        </label>
+        <small class="hint">بهترین اندازه ۱۲۰۰×۶۰۰ پیکسل (افقی ۲ به ۱)؛ JPG، PNG یا WebP تا ۵ مگابایت.</small>
+        <?php if ($url): ?><label class="check"><input type="checkbox" name="remove_cover" value="1" data-cover-remove> <span>حذف تصویر فعلی</span></label><?php endif; ?>
+    </div>
+<?php }
+
+function courseCover(array $config, array $course, string $size = ''): string
+{
+    $id = (int) $course['id'];
+    $url = coverUrl($config, $id);
+    $html = '<span class="course-cover' . ($size !== '' ? " $size" : '') . ' tone-' . ($id % 4) . ($url ? ' has-image' : '') . '">';
+    if ($url) {
+        return $html . '<img class="cover-image" src="' . e($url) . '" alt="" loading="lazy"></span>';
+    }
+    $html .= '<span>' . e(textStart($course['title'], 1)) . '</span>';
+    return $html . ($size === '' ? '<img src="assets/videro-mark-white.png" alt="" width="40" height="60">' : '') . '</span>';
 }
 
 function descriptionInput(string $value = ''): void
@@ -644,7 +672,7 @@ if ($page === 'courses') {
             <?php foreach ($courses as $courseIndex => $course):
                 $lessonCount = array_sum(array_map(fn ($chapter) => count($chapter['lessons']), $course['chapters'])); ?>
                 <a class="course-card" href="?page=courses&amp;course=<?= (int) $course['id'] ?>">
-                    <span class="course-cover tone-<?= (int) $course['id'] % 4 ?>"><span><?= e(textStart($course['title'], 1)) ?></span><img src="assets/videro-mark-white.png" alt="" width="40" height="60"></span>
+                    <?= courseCover($config, $course) ?>
                     <span class="course-body">
                         <strong><?= e($course['title']) ?></strong>
                         <small class="course-desc"><?= e($course['description'] !== '' ? $course['description'] : 'بدون توضیحات') ?></small>
@@ -660,9 +688,9 @@ if ($page === 'courses') {
         </div>
     <?php endif; ?>
     <dialog class="modal" id="new-course-dialog">
-        <form method="post" class="stack">
+        <form method="post" enctype="multipart/form-data" class="stack">
             <div class="modal-head"><h2>دورهٔ جدید</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-            <?php form('course'); titleInput('', 'مثلاً آموزش فتوشاپ از صفر'); descriptionInput(); ?>
+            <?php form('course'); titleInput('', 'مثلاً آموزش فتوشاپ از صفر'); coverInput(); descriptionInput(); ?>
             <label>راه تماس برای خرید بخش‌های قفل‌شده <small>(اختیاری)</small><input name="contact" maxlength="2000" placeholder="شماره، آیدی تلگرام یا لینک صفحهٔ خرید"></label>
             <div class="modal-actions"><button class="accent">ساخت دوره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
@@ -678,7 +706,7 @@ if ($page === 'courses') {
     <a class="back-link" href="?page=courses"><?= icon('chevron', 16) ?>همهٔ دوره‌ها</a>
     <div class="page-head">
         <div class="course-title-head">
-            <span class="course-cover small tone-<?= $courseId % 4 ?>"><span><?= e(textStart($course['title'], 1)) ?></span></span>
+            <?= courseCover($config, $course, 'small') ?>
             <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس</p></div>
         </div>
         <div class="actions">
@@ -796,9 +824,9 @@ if ($page === 'courses') {
         </form>
     </dialog>
     <dialog class="modal" id="course-settings-dialog">
-        <form method="post" class="stack">
+        <form method="post" enctype="multipart/form-data" class="stack">
             <div class="modal-head"><h2>تنظیمات دوره</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-            <?php form('course', ['id' => $courseId]); titleInput($course['title']); descriptionInput($course['description']); ?>
+            <?php form('course', ['id' => $courseId]); titleInput($course['title']); coverInput(coverUrl($config, $courseId)); descriptionInput($course['description']); ?>
             <label>راه تماس برای خرید بخش‌های قفل‌شده<input name="contact" maxlength="2000" value="<?= e($course['contact']) ?>" placeholder="شماره، آیدی تلگرام یا لینک صفحهٔ خرید"></label>
             <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
@@ -975,7 +1003,7 @@ if ($page === 'courses') {
                         <fieldset class="grant" data-grant data-title="<?= e($course['title']) ?>">
                             <legend class="visually-hidden"><?= e($course['title']) ?></legend>
                             <div class="grant-head">
-                                <span class="course-cover tiny tone-<?= $courseId % 4 ?>"><span><?= e(textStart($course['title'], 1)) ?></span></span>
+                                <?= courseCover($config, $course, 'tiny') ?>
                                 <div class="grant-title"><?= e($course['title']) ?><small><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت</small></div>
                                 <div class="segmented" role="radiogroup" aria-label="دسترسی به <?= e($course['title']) ?>" data-grant-mode>
                                     <?php foreach (['none' => 'بدون دسترسی', 'full' => 'کامل', 'selected' => 'انتخابی'] as $value => $text): ?>

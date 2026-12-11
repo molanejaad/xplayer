@@ -79,6 +79,69 @@ function textStart(string $text, int $length): string
     return preg_match('/\A.{0,' . max(0, $length) . '}/us', $text, $match) ? $match[0] : '';
 }
 
+const COVER_TYPES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+
+/** Course cover images live in storage/covers/<course id>.<ext>, so no database column is needed. */
+function coverFile(array $config, int $course): ?string
+{
+    foreach (COVER_TYPES as $extension) {
+        $path = $config['storage'] . "/covers/$course.$extension";
+        if (is_file($path)) {
+            return $path;
+        }
+    }
+    return null;
+}
+
+function coverUrl(array $config, int $course): ?string
+{
+    $file = coverFile($config, $course);
+    return $file ? "?page=cover&id=$course&v=" . filemtime($file) : null;
+}
+
+/** Checks the uploaded cover before anything is saved. Returns [temporary file, extension] or null when none was sent. */
+function uploadedCover(): ?array
+{
+    $file = $_FILES['cover'] ?? null;
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ($file['error'] === UPLOAD_ERR_INI_SIZE || $file['error'] === UPLOAD_ERR_FORM_SIZE || $file['size'] > 5 * 1048576) {
+        throw new DomainException('حجم تصویر کاور باید کمتر از ۵ مگابایت باشد.');
+    }
+    if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
+        throw new DomainException('آپلود تصویر کاور کامل نشد. دوباره امتحان کنید.');
+    }
+    $extension = COVER_TYPES[(new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name'])] ?? null;
+    if (!$extension || !@getimagesize($file['tmp_name'])) {
+        throw new DomainException('برای کاور یک تصویر JPG، PNG یا WebP انتخاب کنید.');
+    }
+    return [$file['tmp_name'], $extension];
+}
+
+function removeCover(array $config, int $course): void
+{
+    foreach (COVER_TYPES as $extension) {
+        $path = $config['storage'] . "/covers/$course.$extension";
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+}
+
+function storeCover(array $config, int $course, array $cover): void
+{
+    $directory = privateStorage($config) . '/covers';
+    if (!is_dir($directory) && !@mkdir($directory, 0750, true) && !is_dir($directory)) {
+        throw new DomainException('پوشهٔ تصویرهای کاور ساخته نشد.');
+    }
+    removeCover($config, $course);
+    if (!move_uploaded_file($cover[0], "$directory/$course.{$cover[1]}")) {
+        throw new DomainException('ذخیرهٔ تصویر کاور ممکن نشد.');
+    }
+}
+
+
 const PUBLISHER_UNKNOWN = 'این شماره در ویدرو حساب مدرس ندارد.';
 
 function backToCourse(int $course): never

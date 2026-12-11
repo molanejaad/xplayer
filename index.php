@@ -60,6 +60,21 @@ try {
     if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['template'])) {
         sendLicenseWorkbook();
     }
+    if ($page === 'cover') {
+        // Course covers are public pictures, like a shop thumbnail.
+        $file = coverFile($config, max(0, (int) ($_GET['id'] ?? 0)));
+        session_write_close();
+        if (!$file) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: ' . array_search(pathinfo($file, PATHINFO_EXTENSION), COVER_TYPES, true));
+        header('Content-Length: ' . filesize($file));
+        header('Cache-Control: public, max-age=31536000, immutable');
+        header('X-Content-Type-Options: nosniff');
+        readfile($file);
+        exit;
+    }
     if ($page === 'lesson-progress') {
         $token = $_GET['token'] ?? '';
         if (!$publisher || $_SERVER['REQUEST_METHOD'] !== 'GET' ||
@@ -205,17 +220,27 @@ try {
                 throw new DomainException('نوع محتوا معتبر نیست.');
             }
             deleteContent($type, $target, $publisher, $config);
+            if ($type === 'course') {
+                removeCover($config, $target);
+            }
             backToCourse($type === 'course' ? 0 : (int) ($_POST['return_course'] ?? 0));
         }
         if ($action === 'course') {
             $contact = field('contact', 2000, false);
             $values = [field('title'), field('description', 12000, false), $contact];
+            $cover = uploadedCover();
             if ($target) {
                 owned('course', $target, $publisher);
                 query('UPDATE courses SET title=?,description=?,contact=? WHERE id=?', [...$values, $target]);
+                if (!$cover && ($_POST['remove_cover'] ?? '') === '1') {
+                    removeCover($config, $target);
+                }
             } else {
                 query('INSERT INTO courses (title,description,contact,publisher_id) VALUES (?,?,?,?)', [...$values, $publisher]);
                 $target = (int) $db->lastInsertId();
+            }
+            if ($cover) {
+                storeCover($config, $target, $cover);
             }
             backToCourse($target);
         }
