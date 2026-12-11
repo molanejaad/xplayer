@@ -44,6 +44,14 @@ for (const form of document.querySelectorAll('[data-outline]')) {
     renumber();
 }
 
+// Home menu: a backdrop appears under it once the page is scrolled.
+const homeTop = document.querySelector('.site-top.on-dark');
+if (homeTop) {
+    const syncTop = () => homeTop.classList.toggle('scrolled', scrollY > 12);
+    addEventListener('scroll', syncTop, { passive: true });
+    syncTop();
+}
+
 // Mini course settings: the buy button fields only matter when the button is on.
 for (const toggle of document.querySelectorAll('[data-mini-button]')) {
     const fields = toggle.closest('form').querySelector('[data-mini-button-fields]');

@@ -25,6 +25,16 @@ session_start([
     'cookie_samesite' => 'Lax',
 ]);
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+// Short mini course link, /m/CODE (IIS rewrites it to ?short=CODE): forward to the player page.
+$short = $_GET['short'] ?? (preg_match('#\A/m/([^/?]+)/?(?:\?|\z)#', $_SERVER['REQUEST_URI'] ?? '', $match) ? $match[1] : null);
+if ($short !== null) {
+    if (!is_string($short) || !preg_match(MINI_TOKEN_PATTERN, $short)) {
+        http_response_code(404);
+        exit('لینک مینی‌دوره معتبر نیست.');
+    }
+    header('Location: ' . miniPlayUrl($config, $short), true, 302);
+    exit;
+}
 $publisher = 0;
 $playerHost = onPlayerHost($config);
 $legacyPlayerHost = $config['legacy_player_host'] ?? '';
@@ -55,7 +65,7 @@ try {
         redirectPlayer($config, $playerHost);
     }
     if ($page === 'free' && !$playerHost && playerOrigin($config) !== null && $_SERVER['REQUEST_METHOD'] === 'GET') {
-        header('Location: ' . miniCourseUrl($config, freeTokenParam()) . ($id ? "&id=$id#lesson" : ''), true, 302);
+        header('Location: ' . miniPlayUrl($config, freeTokenParam()) . ($id ? "&id=$id#lesson" : ''), true, 302);
         exit;
     }
     if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($page, ['watch', 'media', 'hls-session', 'hls-status'], true)) {
@@ -257,7 +267,7 @@ try {
                 }
                 if (!row('SELECT id FROM chapters WHERE course_id=? AND free_token IS NOT NULL', [$course])) {
                     query('INSERT INTO chapters (course_id,title,position,free_token) VALUES (?,?,0,?)',
-                        [$course, textStart('مینی‌دورهٔ ' . $owner['title'], 180), bin2hex(random_bytes(12))]);
+                        [$course, textStart('مینی‌دورهٔ ' . $owner['title'], 180), newMiniToken()]);
                 }
             });
             header("Location: ?page=courses&course=$course#mini-course", true, 303);
@@ -308,7 +318,7 @@ try {
                 throw new DomainException('مینی‌دوره یافت نشد.');
             }
             if ($action === 'mini_relink') {
-                query('UPDATE chapters SET free_token=? WHERE id=?', [bin2hex(random_bytes(12)), $target]);
+                query('UPDATE chapters SET free_token=? WHERE id=?', [newMiniToken(), $target]);
             } else {
                 $title = field('title');
                 $label = $url = null;

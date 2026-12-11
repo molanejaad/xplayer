@@ -299,6 +299,9 @@ $titles = [
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
     'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
+if ($page === 'free' && !empty($mini)) {
+    $titles['free'] = $mini['title'];
+}
 $playerOnly = $playerHost && $page === 'watch';
 $panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test'];
 $layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free'], true) ? 'player' : 'site');
@@ -329,6 +332,21 @@ if ($page === 'courses') {
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | ویدرو</title>
     <link rel="icon" type="image/png" href="assets/videro-favicon.png">
     <?php if ($page === 'free'): ?><meta name="robots" content="noindex, nofollow"><?php endif; ?>
+    <?php if ($page === 'free' && !empty($mini)):
+        // Link preview in Telegram and other messengers: the mini course name, a line about it, and the course cover.
+        $here = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . '/';
+        $cover = coverUrl($config, (int) $mini['course_id']);
+        $preview = 'قسمت‌های رایگان دورهٔ «' . $mini['course_title'] . '» را در ویدرو ببینید.'; ?>
+        <meta name="description" content="<?= e($preview) ?>">
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="ویدرو">
+        <meta property="og:locale" content="fa_IR">
+        <meta property="og:title" content="<?= e($mini['title']) ?>">
+        <meta property="og:description" content="<?= e($preview) ?>">
+        <meta property="og:url" content="<?= e(miniCourseUrl($config, $mini['free_token'])) ?>">
+        <meta property="og:image" content="<?= e($here . ($cover ?? 'assets/videro-logo.png')) ?>">
+        <meta name="twitter:card" content="<?= $cover ? 'summary_large_image' : 'summary' ?>">
+    <?php endif; ?>
     <?php if ($page === 'home'): ?><meta name="description" content="ویدرو پلتفرم محافظت از فایل‌های ویدئویی و پخش امن دوره‌های آموزشی است، با نرم‌افزار اختصاصی ویندوز و اندروید، پلیر وب و پنل مدیریت مدرس؛ همراه با کد لایسنس، قفل روی دستگاه و واترمارک."><?php endif; ?>
     <link rel="stylesheet" href="style.css?v=<?= (int) filemtime(__DIR__ . '/style.css') ?>">
     <?php if (!empty($playing) && $playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>

@@ -218,10 +218,23 @@ function faMinutes(int $seconds, bool $up = true): string
 }
 
 /** The ?c= token of a free mini course link, or '' when the request has none. */
+const MINI_TOKEN_PATTERN = '/\A(?:[a-z0-9]{8}|[a-f0-9]{24})\z/'; // short codes, and the long ones made before them
+
 function freeTokenParam(): string
 {
     $token = $_GET['c'] ?? '';
-    return is_string($token) && preg_match('/\A[a-f0-9]{24}\z/', $token) ? $token : '';
+    return is_string($token) && preg_match(MINI_TOKEN_PATTERN, $token) ? $token : '';
+}
+
+/** A short mini course code for its link: 8 letters and digits, without look-alikes such as 0/o and 1/l. */
+function newMiniToken(): string
+{
+    $alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    $token = '';
+    for ($i = 0; $i < 8; $i++) {
+        $token .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+    }
+    return $token;
 }
 
 /** A lesson of a free mini course, for anyone who has the link. */
@@ -238,7 +251,19 @@ function siteUrl(array $config, string $query): string
 }
 
 /** Public address of a mini course. It lives on the player host, where the protected stream is allowed. */
+/** The link a teacher shares: short, on the main site, e.g. https://videro.ir/m/k7mq2xpa. It forwards to the player page. */
 function miniCourseUrl(array $config, string $token): string
+{
+    $origin = $config['site_origin'] ?? null;
+    if (!is_string($origin) || $origin === '') {
+        $scheme = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http';
+        $origin = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    }
+    return rtrim($origin, '/') . '/m/' . $token;
+}
+
+/** Where a mini course actually plays: the player host. */
+function miniPlayUrl(array $config, string $token): string
 {
     $origin = playerOrigin($config);
     if ($origin === null) {

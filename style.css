@@ -165,6 +165,12 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* ---------- Public site ---------- */
 .site-top { position: absolute; inset: 0 0 auto; z-index: 10; }
+/* Home: the menu stays on top while scrolling; once the page moves, a dark frosted band appears under it. */
+.site-top.on-dark { position: fixed; border-bottom: 1px solid transparent; transition: background-color .25s, border-color .25s, box-shadow .25s, backdrop-filter .25s; }
+.site-top.on-dark.scrolled { background: #0a1545d9; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom-color: #ffffff14; box-shadow: 0 10px 30px -12px #02061a99; }
+.site-top.on-dark .site-nav { transition: min-height .25s; }
+.site-top.on-dark.scrolled .site-nav { min-height: 62px; }
+.landing-section { scroll-margin-top: 64px; }
 .site-top:not(.on-dark) { position: sticky; top: 0; background: #ffffffe6; backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 .site-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 72px; }
 .site-nav nav { display: flex; align-items: center; gap: 6px; }
