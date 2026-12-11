@@ -264,6 +264,8 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .site-footer .brand { font-size: 1.1rem; }
 .site-footer .brand-icon { height: 26px; }
 .site-footer small { color: var(--faint); }
+.enamad-seal { display: inline-flex; line-height: 0; }
+.enamad-seal img { width: auto; height: 64px; }
 
 /* Auth */
 .auth { display: grid; grid-template-columns: 1fr 1fr; min-height: calc(100vh - 73px); }

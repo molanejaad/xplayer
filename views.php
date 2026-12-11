@@ -1351,6 +1351,7 @@ if ($page === 'courses') {
         <a class="brand" href="<?= e(siteUrl($config, '?page=home')) ?>"><?= brandLogo() ?></a>
         <nav aria-label="پیوندهای پایین صفحه"><a href="<?= e(siteUrl($config, '?page=watch')) ?>">پلیر وب</a><a href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a><a href="<?= e(siteUrl($config, '?page=home#downloads')) ?>">دانلود اپ‌ها</a></nav>
         <small>© <?= fa(1405) ?> ویدرو · پلتفرم محافظت از فایل‌های ویدئویی</small>
+        <?php if ($page === 'home'): ?><a class="enamad-seal" referrerpolicy="origin" target="_blank" href="https://trustseal.enamad.ir/?id=9215783&amp;Code=PcfzgZB9KVk68KUZUh116hNUitk7D28E"><img referrerpolicy="origin" src="https://trustseal.enamad.ir/logo.aspx?id=9215783&amp;Code=PcfzgZB9KVk68KUZUh116hNUitk7D28E" alt="نماد اعتماد الکترونیکی" style="cursor:pointer" code="PcfzgZB9KVk68KUZUh116hNUitk7D28E"></a><?php endif; ?>
     </div>
 </footer>
 <?php endif; ?>
