@@ -1304,7 +1304,7 @@ if ($page === 'courses') {
             <?php endif; ?>
         </section>
         <aside class="playlist" aria-label="قسمت‌های مینی‌دوره">
-            <div class="playlist-head"><h2><?= e($mini['title']) ?></h2><span class="muted"><?= fa(count($miniLessons)) ?> قسمت</span></div>
+            <div class="playlist-head"><h2><?= e($mini['title']) ?></h2></div>
             <?php $number = 0; foreach ($miniLessons as $lesson): $lessonId = (int) $lesson['id']; $number++; ?>
                 <a class="watch-item" href="?page=free&amp;c=<?= e($freeToken) ?>&amp;id=<?= $lessonId ?>#lesson"<?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
                     <span class="watch-num"><?= $id === $lessonId ? icon('play', 12) : fa($number) ?></span>
@@ -1316,11 +1316,10 @@ if ($page === 'courses') {
     </div>
     <?php if ($freeOutline = miniOutline($mini['free_outline'])): ?>
         <section class="card free-outline" aria-labelledby="free-outline-title">
-            <div class="free-outline-head"><h2 id="free-outline-title">سرفصل‌های دورهٔ «<?= e($mini['course_title']) ?>»</h2>
-                <span class="muted"><?= fa(count($freeOutline)) ?> فصل · <?= fa(array_sum(array_map(fn ($section) => count($section['items']), $freeOutline))) ?> قسمت</span></div>
+            <div class="free-outline-head"><h2 id="free-outline-title">سرفصل‌های دورهٔ «<?= e($mini['course_title']) ?>»</h2></div>
             <?php foreach ($freeOutline as $index => $section): ?>
                 <details<?= $index === 0 ? ' open' : '' ?>>
-                    <summary><span class="outline-num"><?= fa($index + 1) ?></span><b><?= e($section['title']) ?></b><small><?= fa(count($section['items'])) ?> قسمت</small></summary>
+                    <summary><span class="outline-num"><?= fa($index + 1) ?></span><b><?= e($section['title']) ?></b></summary>
                     <?php if ($section['items']): ?><ol><?php foreach ($section['items'] as $item): ?><li><?= e($item) ?></li><?php endforeach; ?></ol><?php endif; ?>
                 </details>
             <?php endforeach; ?>
