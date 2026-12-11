@@ -371,7 +371,7 @@ if ($page === 'courses') {
 <?php elseif ($layout === 'player'): ?>
 <header class="player-top">
     <div class="shell player-top-inner">
-        <?php if ($page === 'free'): ?><span class="brand"><?= brandLogo() ?></span><?php else: ?><a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><?= brandLogo() ?></a><?php endif; ?>
+        <?php if ($page === 'free'): ?><a class="brand" href="<?= e(siteUrl($config, '?page=home')) ?>"><?= brandLogo() ?></a><?php else: ?><a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><?= brandLogo() ?></a><?php endif; ?>
         <?php if ($page === 'watch'): ?><div class="watch-sync">
             <span class="visually-hidden" data-sync-status role="status"></span>
             <button type="button" class="secondary small sync-button" data-sync-catalog><span aria-hidden="true" data-sync-icon>↻</span> همگام‌سازی</button>
@@ -1291,6 +1291,10 @@ if ($page === 'courses') {
             <?php endforeach; ?>
         </aside>
     </div>
+    <div class="cta-band free-cta">
+        <div><h2>دوره‌هاتو با کلی قابلیت جذاب در ویدرو منتشر کن</h2></div>
+        <a class="button accent big" href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a>
+    </div>
 
 <?php elseif ($page === 'setup'): ?>
     <section class="shell"><div class="card status-card"><h1>اتصال به پایگاه داده برقرار نشد</h1><p>سرویس MySQL، تنظیمات اتصال و نصب جدول‌ها را طبق README بررسی کنید.</p></div></section>
@@ -1303,14 +1307,14 @@ if ($page === 'courses') {
     </div>
 </div>
 <div class="sidebar-backdrop" data-sidebar-toggle hidden></div>
-<?php elseif ($layout === 'player'): ?>
+<?php elseif ($layout === 'player' && $page !== 'free'): ?>
 </main>
 <?php else: ?>
 </main>
 <footer class="site-footer">
     <div class="shell site-footer-inner">
-        <a class="brand" href="?page=home"><?= brandLogo() ?></a>
-        <nav aria-label="پیوندهای پایین صفحه"><a href="?page=watch">پلیر وب</a><a href="?page=login">ورود مدرس</a><a href="?page=home#downloads">دانلود اپ‌ها</a></nav>
+        <a class="brand" href="<?= e(siteUrl($config, '?page=home')) ?>"><?= brandLogo() ?></a>
+        <nav aria-label="پیوندهای پایین صفحه"><a href="<?= e(siteUrl($config, '?page=watch')) ?>">پلیر وب</a><a href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a><a href="<?= e(siteUrl($config, '?page=home#downloads')) ?>">دانلود اپ‌ها</a></nav>
         <small>© <?= fa(1405) ?> ویدرو</small>
     </div>
 </footer>

@@ -157,6 +157,13 @@ function freePlayback(int $id, string $token): ?array
     return row('SELECT l.*,h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE l.id=? AND h.free_token=?', [$id, $token]);
 }
 
+/** A link to the main site, absolute when the main site has its own host (the mini course page runs on the player host). */
+function siteUrl(array $config, string $query): string
+{
+    $origin = $config['site_origin'] ?? null;
+    return is_string($origin) && $origin !== '' ? rtrim($origin, '/') . '/' . $query : $query;
+}
+
 /** Public address of a mini course. It lives on the player host, where the protected stream is allowed. */
 function miniCourseUrl(array $config, string $token): string
 {

@@ -10,6 +10,7 @@ return [
     'publisher_signup' => false,
     'key_secret' => null,
     'player_origin' => 'https://app.videro.ir',
+    'site_origin' => 'https://videro.ir', // main site, linked from the mini course page on the player host
 
     'media_ftps' => [
         'host' => 'https://video.videro.ir',
