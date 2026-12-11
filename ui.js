@@ -341,7 +341,7 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 
 const hlsStateLabels = {
     processing: 'ویدئو در سرور در حال آماده‌سازی است…',
-    failed: 'آماده‌سازی ویدئو ناموفق بود. فایل را بررسی کنید و دوباره آپلود کنید.',
+    failed: 'آماده‌سازی ویدئو ناموفق بود. ویدئو را با Videro Optimizer خروجی بگیرید و دوباره آپلود کنید.',
     ready: 'آمادهٔ پخش'
 };
 

@@ -51,25 +51,38 @@ def asset_state(directory):
     return "processing" if (directory / "input.mp4").exists() else None
 
 
+# Instructors compress their videos with Videro Optimizer before uploading, so the server never
+# re-encodes: it only splits the file into HLS segments, keeping the uploaded quality as it is.
+PLAYABLE_VIDEO = {"h264"}
+PLAYABLE_AUDIO = {"aac", "mp3"}
+
+
+def probe(source):
+    data = json.loads(subprocess.check_output(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
+         "-show_entries", "format=duration:stream=codec_type,codec_name", "-of", "json", str(source)],
+        text=True, timeout=30,
+    ))
+    streams = data.get("streams", [])
+    video = next((s.get("codec_name") for s in streams if s.get("codec_type") == "video"), None)
+    audio = next((s.get("codec_name") for s in streams if s.get("codec_type") == "audio"), None)
+    return float(data.get("format", {}).get("duration") or 0), video, audio
+
+
 def convert(directory):
     source = directory / "input.mp4"
     with tempfile.TemporaryDirectory(prefix=".work-", dir=ROOT) as temp:
         output = Path(temp)
         try:
-            duration = subprocess.check_output(
-                ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov", "-show_entries", "format=duration",
-                 "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
-                text=True, timeout=30,
-            )
-            if not 0 < float(duration.strip()) <= MAX_DURATION:
+            duration, video, audio = probe(source)
+            if not 0 < duration <= MAX_DURATION:
                 raise ValueError("Invalid or over-limit video duration")
+            if video not in PLAYABLE_VIDEO or (audio is not None and audio not in PLAYABLE_AUDIO):
+                raise ValueError(f"Unsupported codecs video={video} audio={audio}; use Videro Optimizer")
             subprocess.run(
                 ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
-                 "-threads", "1", "-f", "mov", "-i", str(source), "-map", "0:v:0", "-map", "0:a:0?",
-                 "-vf", "scale=-2:trunc(min(480\\,ih)/2)*2", "-filter_threads", "1",
-                 "-c:v", "libx264", "-threads", "1", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                 "-crf", "24", "-maxrate", "800k", "-bufsize", "1600k", "-c:a", "aac", "-b:a", "96k",
-                 "-force_key_frames", "expr:gte(t,n_forced*6)", "-f", "hls", "-hls_time", "6",
+                 "-f", "mov", "-i", str(source), "-map", "0:v:0", "-map", "0:a:0?",
+                 "-c", "copy", "-f", "hls", "-hls_time", "6",
                  "-hls_playlist_type", "vod", "-hls_segment_filename", str(output / "segment-%05d.ts"),
                  str(output / "index.m3u8")],
                 timeout=MAX_DURATION, check=True,
