@@ -777,11 +777,13 @@ if ($page === 'courses') {
         $chapterId = (int) $chapter['id'];
         $isMini = $chapter['free_token'] !== null;
         $miniFull = $isMini && count($chapter['lessons']) >= MINI_LESSON_LIMIT;
+        $miniUsed = $isMini ? array_sum(array_map(fn ($item) => (int) ($item['duration_seconds'] ?? 0), $chapter['lessons'])) : 0;
+        $miniOutline = $isMini ? miniOutline($chapter['free_outline']) : [];
         if (!$isMini) $chapterNumber++; ?>
         <section class="chapter-block<?= $isMini ? ' mini-block' : '' ?>" id="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>">
             <header class="chapter-head">
                 <span class="chapter-num"><?= $isMini ? icon('gift', 18) : fa($chapterNumber) ?></span>
-                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? 'مینی‌دورهٔ رایگان · ' . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
+                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? 'مینی‌دورهٔ رایگان · ' . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
                 <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>" aria-label="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>"><?= icon($isMini ? 'settings' : 'edit', 18) ?></button>
             </header>
             <?php if ($isMini): $miniLink = miniCourseUrl($config, $chapter['free_token']); ?>
@@ -789,6 +791,27 @@ if ($page === 'courses') {
                     <div class="copy-field"><input id="mini-link-<?= $chapterId ?>" dir="ltr" readonly value="<?= e($miniLink) ?>" aria-label="لینک مینی‌دوره"><button type="button" class="secondary" data-copy="mini-link-<?= $chapterId ?>"><?= icon('copy', 16) ?>کپی لینک</button><a class="button plain" href="<?= e($miniLink) ?>" target="_blank" rel="noopener">باز کردن</a></div>
                     <small>هر کسی این لینک را داشته باشد، بدون کلید این قسمت‌ها را داخل سایت می‌بیند.<?= $chapter['free_button_url'] !== null ? ' دکمهٔ «' . e($chapter['free_button_label']) . '» زیر ویدئو نمایش داده می‌شود.' : '' ?></small>
                 </div>
+                <div class="mini-outline-row">
+                    <span><?= icon('book', 18) ?><b>سرفصل‌های دوره</b><small><?= $miniOutline ? fa(count($miniOutline)) . ' فصل · ' . fa(array_sum(array_map(fn ($section) => count($section['items']), $miniOutline))) . ' قسمت' : 'هنوز نوشته نشده' ?></small></span>
+                    <button type="button" class="secondary" data-dialog-open="mini-outline-<?= $chapterId ?>"><?= icon($miniOutline ? 'edit' : 'plus', 16) ?><?= $miniOutline ? 'ویرایش سرفصل‌ها' : 'نوشتن سرفصل‌ها' ?></button>
+                </div>
+                <dialog class="modal wide" id="mini-outline-<?= $chapterId ?>-dialog">
+                    <form method="post" class="stack" data-outline>
+                        <div class="modal-head"><h2>سرفصل‌های دوره</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+                        <?php form('mini_outline', ['id' => $chapterId]); ?>
+                        <p class="muted">سرفصل‌های دورهٔ کامل زیر مینی‌دوره نمایش داده می‌شود تا بیننده ببیند در دوره چه چیزهایی یاد می‌گیرد. هر قسمت را در یک خط بنویسید.</p>
+                        <div class="outline-sections" data-outline-list>
+                            <?php foreach ($miniOutline ?: [['title' => '', 'items' => []]] as $section): ?>
+                                <fieldset class="outline-section">
+                                    <div class="outline-section-head"><span class="outline-num" data-outline-num></span><input name="outline_title[]" maxlength="180" value="<?= e($section['title']) ?>" placeholder="عنوان فصل، مثلاً فصل ۱: شروع کار" aria-label="عنوان فصل"><button type="button" class="icon-button" data-outline-remove title="حذف فصل" aria-label="حذف فصل"><?= icon('trash', 16) ?></button></div>
+                                    <textarea name="outline_items[]" rows="4" placeholder="هر قسمت در یک خط&#10;مثلاً: آشنایی با ابزارها&#10;نصب و راه‌اندازی" aria-label="قسمت‌های فصل"><?= e(implode("\n", $section['items'])) ?></textarea>
+                                </fieldset>
+                            <?php endforeach; ?>
+                        </div>
+                        <button type="button" class="plain outline-add" data-outline-add><?= icon('plus', 16) ?>افزودن فصل</button>
+                        <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+                    </form>
+                </dialog>
             <?php endif; ?>
             <ul class="lesson-list">
                 <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
@@ -845,7 +868,7 @@ if ($page === 'courses') {
                 <?php endif; ?>
             </dialog>
             <dialog class="modal wide" id="add-lesson-<?= $chapterId ?>-dialog">
-                <form method="post" enctype="multipart/form-data" class="stack lesson-form">
+                <form method="post" enctype="multipart/form-data" class="stack lesson-form"<?= $isMini ? ' data-mini-remaining="' . max(0, MINI_MAX_SECONDS - $miniUsed) . '"' : '' ?>>
                     <div class="modal-head"><h2>قسمت جدید در «<?= e($chapter['title']) ?>»</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
                     <?php if (ini_get('session.upload_progress.enabled')): ?>
                         <input type="hidden" name="<?= e(ini_get('session.upload_progress.name')) ?>" value="<?= bin2hex(random_bytes(16)) ?>" data-upload-token>
@@ -1291,6 +1314,18 @@ if ($page === 'courses') {
             <?php endforeach; ?>
         </aside>
     </div>
+    <?php if ($freeOutline = miniOutline($mini['free_outline'])): ?>
+        <section class="card free-outline" aria-labelledby="free-outline-title">
+            <div class="free-outline-head"><h2 id="free-outline-title">سرفصل‌های دورهٔ «<?= e($mini['course_title']) ?>»</h2>
+                <span class="muted"><?= fa(count($freeOutline)) ?> فصل · <?= fa(array_sum(array_map(fn ($section) => count($section['items']), $freeOutline))) ?> قسمت</span></div>
+            <?php foreach ($freeOutline as $index => $section): ?>
+                <details<?= $index === 0 ? ' open' : '' ?>>
+                    <summary><span class="outline-num"><?= fa($index + 1) ?></span><b><?= e($section['title']) ?></b><small><?= fa(count($section['items'])) ?> قسمت</small></summary>
+                    <?php if ($section['items']): ?><ol><?php foreach ($section['items'] as $item): ?><li><?= e($item) ?></li><?php endforeach; ?></ol><?php endif; ?>
+                </details>
+            <?php endforeach; ?>
+        </section>
+    <?php endif; ?>
     <div class="cta-band free-cta">
         <div><h2>دوره‌هاتو با کلی قابلیت جذاب در ویدرو منتشر کن</h2></div>
         <a class="button accent big" href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a>

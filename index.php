@@ -263,6 +263,45 @@ try {
             header("Location: ?page=courses&course=$course#mini-course", true, 303);
             exit;
         }
+        if ($action === 'mini_outline') {
+            $chapter = owned('chapter', $target, $publisher);
+            if ($chapter['free_token'] === null) {
+                throw new DomainException('مینی‌دوره یافت نشد.');
+            }
+            $titles = $_POST['outline_title'] ?? [];
+            $lists = $_POST['outline_items'] ?? [];
+            if (!is_array($titles) || !is_array($lists)) {
+                throw new DomainException('فیلدهای فرم را بررسی کنید.');
+            }
+            $outline = [];
+            foreach (array_values($titles) as $index => $sectionTitle) {
+                $sectionTitle = is_string($sectionTitle) ? trim($sectionTitle) : '';
+                $list = $lists[$index] ?? '';
+                $items = array_values(array_filter(array_map('trim', preg_split('/\R/u', is_string($list) ? $list : '') ?: []), 'strlen'));
+                if ($sectionTitle === '' && !$items) {
+                    continue;
+                }
+                if ($sectionTitle === '') {
+                    throw new DomainException('برای هر فصل سرفصل‌ها یک عنوان بنویسید.');
+                }
+                if (count($items) > MINI_OUTLINE_ITEMS || preg_match_all('/./us', $sectionTitle) > 180) {
+                    throw new DomainException('عنوان یا تعداد قسمت‌های یکی از فصل‌ها بیش از حد مجاز است.');
+                }
+                foreach ($items as $item) {
+                    if (preg_match_all('/./us', $item) > 180) {
+                        throw new DomainException('عنوان هر قسمت در سرفصل‌ها حداکثر ۱۸۰ حرف است.');
+                    }
+                }
+                $outline[] = ['title' => $sectionTitle, 'items' => $items];
+            }
+            if (count($outline) > MINI_OUTLINE_SECTIONS) {
+                throw new DomainException('سرفصل‌ها حداکثر ۶۰ فصل دارند.');
+            }
+            query('UPDATE chapters SET free_outline=? WHERE id=?',
+                [$outline ? json_encode($outline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : null, $target]);
+            header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . '#mini-course', true, 303);
+            exit;
+        }
         if ($action === 'mini_settings' || $action === 'mini_relink') {
             $chapter = owned('chapter', $target, $publisher);
             if ($chapter['free_token'] === null) {
@@ -316,6 +355,19 @@ try {
                     throw new DomainException('مینی‌دوره حداکثر ۳ قسمت دارد. برای قسمت تازه، اول یکی از قسمت‌ها را حذف کنید.');
                 }
                 $kind = $replaceVideo ? 'upload' : ($_POST['kind'] ?? '');
+                $upload = $_FILES['video']['tmp_name'] ?? '';
+                $duration = $kind === 'upload' && is_string($upload) && is_uploaded_file($upload) ? mp4Duration($upload) : null;
+                if ($kind === 'upload' && $parent['free_token'] !== null) {
+                    if ($duration === null) {
+                        throw new DomainException('مدت این ویدئو خوانده نشد. ویدئو را با Videro Optimizer خروجی بگیرید و دوباره آپلود کنید.');
+                    }
+                    $used = (int) query('SELECT COALESCE(SUM(duration_seconds),0) FROM lessons WHERE chapter_id=? AND id<>?',
+                        [$chapter, $replaceVideo ? $target : 0])->fetchColumn();
+                    if ($used + $duration > MINI_MAX_SECONDS + 59) { // up to a minute of slack, since lengths are shown in whole minutes
+                        throw new DomainException('مجموع ویدئوهای مینی‌دوره حداکثر ۶۰ دقیقه است. این ویدئو ' . faMinutes($duration) .
+                            ' دقیقه است و فقط ' . faMinutes(MINI_MAX_SECONDS - $used, false) . ' دقیقه جا مانده.');
+                    }
+                }
                 $source = null;
                 $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source, $db, $replaceVideo, $target): int {
                     $source = match ($kind) {
@@ -362,6 +414,9 @@ try {
                         }
                     }
                     throw $exception;
+                }
+                if ($kind === 'upload' && $duration !== null) {
+                    query('UPDATE lessons SET duration_seconds=? WHERE id=?', [$duration, $lessonId]);
                 }
                 if ($kind === 'upload') {
                     $_SESSION['upload_result'] = [

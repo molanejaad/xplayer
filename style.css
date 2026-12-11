@@ -388,6 +388,28 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .mini-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: var(--orange); color: #fff; flex-shrink: 0; }
 .mini-relink { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .free-cta { margin: 40px 0 8px; }
+.mini-outline-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--line); background: #fffaf6; }
+.mini-outline-row > span { display: flex; align-items: center; gap: 8px; color: var(--navy-700); }
+.mini-outline-row small { color: var(--muted); font-size: .8rem; }
+.outline-sections { display: grid; gap: 12px; }
+.outline-section { display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: #fafbfe; }
+.outline-section-head { display: flex; align-items: center; gap: 8px; }
+.outline-section-head input { flex: 1; min-width: 0; }
+.outline-section textarea { min-height: 96px; resize: vertical; }
+.outline-num { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--orange); background: #fff1e8; font-weight: 700; font-size: .85rem; }
+.outline-add { justify-self: start; }
+.free-outline { margin-top: 24px; padding: clamp(16px, 3vw, 24px); }
+.free-outline-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.free-outline-head h2 { margin: 0; font-size: 1.15rem; }
+.free-outline details { border-top: 1px solid var(--line); }
+.free-outline summary { display: flex; align-items: center; gap: 10px; padding: 12px 0; cursor: pointer; list-style: none; }
+.free-outline summary::-webkit-details-marker { display: none; }
+.free-outline summary b { flex: 1; color: var(--navy-700); }
+.free-outline summary small { color: var(--muted); }
+.free-outline summary::after { content: "▾"; color: var(--muted); transition: rotate .2s; }
+.free-outline details[open] summary::after { rotate: 180deg; }
+.free-outline ol { margin: 0 0 14px; padding-inline-start: 56px; color: var(--text); }
+.free-outline li { padding: 3px 0; }
 .mini-cta { display: flex; justify-content: center; margin-top: 16px; padding: 14px 20px; font-size: 1rem; }
 .free-grid .playlist .watch-item { margin-top: 6px; }
 .chapter-title { display: grid; flex: 1; min-width: 0; line-height: 1.5; }

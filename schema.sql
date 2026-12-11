@@ -54,6 +54,7 @@ CREATE TABLE chapters (
     free_token CHAR(24) CHARACTER SET ascii DEFAULT NULL,
     free_button_label VARCHAR(60) DEFAULT NULL,
     free_button_url VARCHAR(2000) DEFAULT NULL,
+    free_outline MEDIUMTEXT DEFAULT NULL,
     UNIQUE INDEX chapters_free_token (free_token),
     FOREIGN KEY (course_id) REFERENCES courses(id)
 ) ENGINE=InnoDB;
@@ -67,6 +68,7 @@ CREATE TABLE lessons (
     kind ENUM('upload','video','link','text') NOT NULL,
     source MEDIUMTEXT NOT NULL,
     video_status ENUM('processing','ready','failed') DEFAULT NULL,
+    duration_seconds INT UNSIGNED DEFAULT NULL,
     FOREIGN KEY (chapter_id) REFERENCES chapters(id)
 ) ENGINE=InnoDB;
 

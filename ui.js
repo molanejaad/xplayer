@@ -17,6 +17,33 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     sync();
 }
 
+// Mini course outline: chapters can be added and removed; each keeps a title and one line per part.
+for (const form of document.querySelectorAll('[data-outline]')) {
+    const list = form.querySelector('[data-outline-list]');
+    const number = new Intl.NumberFormat('fa-IR');
+    const renumber = () => {
+        const sections = list.querySelectorAll('.outline-section');
+        sections.forEach((section, index) => {
+            section.querySelector('[data-outline-num]').textContent = number.format(index + 1);
+            section.querySelector('[data-outline-remove]').hidden = sections.length === 1;
+        });
+    };
+    form.querySelector('[data-outline-add]').addEventListener('click', () => {
+        const section = list.querySelector('.outline-section').cloneNode(true);
+        for (const field of section.querySelectorAll('input, textarea')) field.value = '';
+        list.append(section);
+        renumber();
+        section.querySelector('input').focus();
+    });
+    list.addEventListener('click', (event) => {
+        const remove = event.target.closest('[data-outline-remove]');
+        if (!remove || list.children.length < 2) return;
+        remove.closest('.outline-section').remove();
+        renumber();
+    });
+    renumber();
+}
+
 // Mini course settings: the buy button fields only matter when the button is on.
 for (const toggle of document.querySelectorAll('[data-mini-button]')) {
     const fields = toggle.closest('form').querySelector('[data-mini-button-fields]');
@@ -218,6 +245,30 @@ for (const form of document.querySelectorAll('.lesson-form')) {
         current.abort();
     };
     const busy = () => request !== null;
+
+    // Mini course: videos together may be 60 minutes at most, so a longer file is refused before it is uploaded.
+    const video = form.elements.video;
+    if (form.dataset.miniRemaining && video) video.addEventListener('change', () => {
+        const file = video.files[0];
+        if (!file) return;
+        const probe = document.createElement('video');
+        const url = URL.createObjectURL(file);
+        probe.preload = 'metadata';
+        probe.addEventListener('loadedmetadata', () => {
+            URL.revokeObjectURL(url);
+            const remaining = Number(form.dataset.miniRemaining);
+            if (Number.isFinite(probe.duration) && probe.duration > remaining + 59) {
+                const minutes = new Intl.NumberFormat('fa-IR');
+                video.value = '';
+                reset('مجموع ویدئوهای مینی‌دوره حداکثر ۶۰ دقیقه است. این ویدئو ' + minutes.format(Math.ceil(probe.duration / 60)) +
+                    ' دقیقه است و فقط ' + minutes.format(Math.floor(remaining / 60)) + ' دقیقه جا مانده.');
+            } else if (!busy()) {
+                reset();
+            }
+        }, { once: true });
+        probe.addEventListener('error', () => URL.revokeObjectURL(url), { once: true });
+        probe.src = url;
+    });
 
     form.addEventListener('submit', (event) => {
         if (button.disabled) {

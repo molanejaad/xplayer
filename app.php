@@ -143,6 +143,79 @@ function storeCover(array $config, int $course, array $cover): void
 
 
 const MINI_LESSON_LIMIT = 3;
+const MINI_MAX_SECONDS = 3600; // all mini course videos together, so nobody hands out a whole course for free
+const MINI_OUTLINE_SECTIONS = 60;
+const MINI_OUTLINE_ITEMS = 120;
+
+/** Length of an MP4 file in whole seconds, read from its moov/mvhd box, so the server needs no ffprobe. */
+function mp4Duration(string $path): ?int
+{
+    $file = @fopen($path, 'rb');
+    if (!$file) {
+        return null;
+    }
+    try {
+        $find = function (int $start, int $end, string $type) use ($file): ?array {
+            for ($offset = $start; $offset + 8 <= $end;) {
+                fseek($file, $offset);
+                $header = fread($file, 8);
+                if (strlen($header) < 8) {
+                    return null;
+                }
+                $length = unpack('N', $header)[1];
+                $headerLength = 8;
+                if ($length === 1) {
+                    $large = fread($file, 8);
+                    if (strlen($large) < 8) {
+                        return null;
+                    }
+                    $length = unpack('J', $large)[1];
+                    $headerLength = 16;
+                } elseif ($length === 0) {
+                    $length = $end - $offset;
+                }
+                if ($length < $headerLength) {
+                    return null;
+                }
+                if (substr($header, 4, 4) === $type) {
+                    return [$offset + $headerLength, min($end, $offset + $length)];
+                }
+                $offset += $length;
+            }
+            return null;
+        };
+        $moov = $find(0, (int) filesize($path), 'moov');
+        $mvhd = $moov ? $find($moov[0], $moov[1], 'mvhd') : null;
+        if (!$mvhd) {
+            return null;
+        }
+        fseek($file, $mvhd[0]);
+        $data = (string) fread($file, 32);
+        $long = ord($data[0] ?? "\0") === 1;
+        if (strlen($data) < ($long ? 32 : 20)) {
+            return null;
+        }
+        $scale = unpack('N', substr($data, $long ? 20 : 12, 4))[1];
+        $length = $long ? unpack('J', substr($data, 24, 8))[1] : unpack('N', substr($data, 16, 4))[1];
+        return $scale > 0 && $length > 0 ? (int) ceil($length / $scale) : null;
+    } finally {
+        fclose($file);
+    }
+}
+
+/** The full course outline a teacher writes under a mini course: [['title' => ..., 'items' => [...]], ...]. */
+function miniOutline(?string $json): array
+{
+    $outline = $json ? json_decode($json, true) : null;
+    return is_array($outline) ? $outline : [];
+}
+
+/** Minutes for messages, in Persian digits. */
+function faMinutes(int $seconds, bool $up = true): string
+{
+    $minutes = $up ? (int) ceil($seconds / 60) : intdiv(max(0, $seconds), 60);
+    return strtr((string) $minutes, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']);
+}
 
 /** The ?c= token of a free mini course link, or '' when the request has none. */
 function freeTokenParam(): string
@@ -198,7 +271,7 @@ function catalog(int $publisher): array
     foreach ($courses as &$course) {
         $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($chapters as &$chapter) {
-            $chapter['lessons'] = query("SELECT id,title,description,kind,position,CASE WHEN kind='text' THEN source END AS body,
+            $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,CASE WHEN kind='text' THEN source END AS body,
                 (kind='upload' AND source LIKE 'hls:%') AS is_hls
                 FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
         }
