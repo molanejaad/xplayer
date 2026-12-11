@@ -30,7 +30,7 @@ return [
 
     'app_releases' => [
         'optimizer' => ['download_url' => 'https://videro.ir/dl/videro_optimizer.zip'],
-        'android' => ['minimum_version' => 1, 'download_url' => 'https://videro.ir/dl/Videro-v1.apk'],
+        'android' => ['minimum_version' => 1, 'download_url' => null], // coming soon; was https://videro.ir/dl/Videro-v1.apk
         'windows' => ['minimum_version' => 1, 'download_url' => null],
     ],
 
