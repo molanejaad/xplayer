@@ -405,8 +405,12 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .dropzone small { color: var(--muted); font-weight: 400; }
 .dropzone input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .upload-video-field { display: grid; gap: 10px; }
-.optimizer-tip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 9px 14px; border-radius: 11px; background: var(--orange-50); color: #8a3a08; font-size: .85rem; }
-.optimizer-tip a { color: var(--orange); font-weight: 700; text-decoration: underline; }
+.optimizer-tip { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid #ffd2b5; border-inline-start: 4px solid var(--orange); border-radius: 11px; background: var(--orange-50); color: #7a3306; font-size: .86rem; line-height: 1.85; }
+.optimizer-tip b { display: block; color: #5c2504; font-size: .92rem; }
+.optimizer-tip p { margin: 3px 0 9px; }
+.optimizer-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--orange); color: #fff; }
+.optimizer-download { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 9px; background: var(--orange); color: #fff; font-weight: 700; text-decoration: none; }
+.optimizer-download:hover { filter: brightness(1.08); }
 details.more > summary { color: var(--muted); font-weight: 600; font-size: .9rem; }
 details.more > summary::before { content: "+ "; }
 details.more[open] > summary::before { content: "− "; }
@@ -414,6 +418,9 @@ details.more > .stack { margin-top: 12px; }
 .lesson-progress { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fafbfe; }
 .lesson-progress [data-lesson-percent] { color: var(--navy); font-weight: 800; }
 .lesson-progress progress { display: block; width: 100%; height: 8px; margin-top: 8px; accent-color: var(--orange); }
+.lesson-progress [data-lesson-size] { display: block; margin-top: 6px; color: var(--muted); font-size: .8rem; }
+.lesson-progress [data-lesson-size]:empty, .lesson-progress.failed progress { display: none; }
+.lesson-progress.failed { border-color: #f3b4b4; background: #fff4f4; color: #a32020; }
 .lesson-form [data-lesson-submit]:disabled { cursor: wait; }
 .editor { border: 1px solid var(--line-strong); border-radius: 14px; overflow: hidden; background: #fff; }
 .toolbar, .toolbar-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

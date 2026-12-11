@@ -95,6 +95,7 @@ function icon(string $name, int $size = 20): string
         'drop' => '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
         'folder' => '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
         'settings' => '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>',
+        'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
         'sparkle' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
         'users' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
         'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -761,9 +762,14 @@ if ($page === 'courses') {
                             <small>فرمت MP4</small>
                             <input type="file" name="video" accept="video/mp4,.mp4">
                         </label>
-                        <p class="optimizer-tip"><?= icon('sparkle', 16) ?> برای آپلود سریع‌تر، اول حجم ویدئو را با
-                            <?php if ($optimizerDownload): ?><a href="<?= e($optimizerDownload) ?>" download dir="ltr">Videro Optimizer</a><?php else: ?><bdi dir="ltr">Videro Optimizer</bdi><?php endif; ?>
-                            کم کنید.</p>
+                        <div class="optimizer-tip" role="note">
+                            <span class="optimizer-icon"><?= icon('alert', 18) ?></span>
+                            <div>
+                                <b>قبل از آپلود، ویدئو را حتماً با <bdi dir="ltr">Videro Optimizer</bdi> بهینه کنید.</b>
+                                <p>ویدئوی بهینه‌نشده برای بیننده‌ها دیر باز می‌شود و وسط پخش گیر می‌کند، مخصوصاً روی موبایل و اینترنت ضعیف.</p>
+                                <?php if ($optimizerDownload): ?><a class="optimizer-download" href="<?= e($optimizerDownload) ?>" download>دانلود <bdi dir="ltr">Videro Optimizer</bdi></a><?php endif; ?>
+                            </div>
+                        </div>
                     </div>
                     <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000" placeholder="https://"></label>
                     <div data-text hidden><?php textEditor(); ?></div>
@@ -774,8 +780,9 @@ if ($page === 'courses') {
                     <div class="lesson-progress" data-lesson-progress hidden>
                         <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
                         <progress max="100" aria-label="پیشرفت آپلود"></progress>
+                        <small data-lesson-size></small>
                     </div>
-                    <div class="modal-actions"><button class="accent" data-lesson-submit>افزودن قسمت</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+                    <div class="modal-actions"><button class="accent" data-lesson-submit>افزودن قسمت</button><button type="button" class="plain" data-dialog-close data-lesson-cancel>انصراف</button></div>
                 </form>
             </dialog>
         </section>

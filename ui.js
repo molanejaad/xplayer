@@ -152,21 +152,39 @@ for (const editor of document.querySelectorAll('[data-editor]')) {
     });
 }
 
+// Lesson form: a video is sent with XMLHttpRequest so the page can show real progress and cancel it.
 for (const form of document.querySelectorAll('.lesson-form')) {
+    const dialog = form.closest('dialog');
     const button = form.querySelector('[data-lesson-submit]');
+    const cancel = form.querySelector('[data-lesson-cancel]');
     const indicator = form.querySelector('[data-lesson-progress]');
     const status = form.querySelector('[data-lesson-status]');
     const percent = form.querySelector('[data-lesson-percent]');
+    const sizeLabel = form.querySelector('[data-lesson-size]');
     const progress = indicator.querySelector('progress');
-    const token = form.querySelector('[data-upload-token]');
     const formatPercent = new Intl.NumberFormat('fa-IR', { style: 'percent' });
-    let polling;
+    const formatSize = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
+    const megabytes = (bytes) => formatSize.format(bytes / 1048576);
+    let request = null;
 
-    const saving = () => {
+    const reset = (message = '') => {
+        request = null;
+        button.disabled = false;
+        cancel.textContent = 'انصراف';
         progress.removeAttribute('value');
         percent.textContent = '';
-        status.textContent = 'در حال ثبت جلسه…';
+        sizeLabel.textContent = '';
+        status.textContent = message;
+        indicator.hidden = message === '';
+        indicator.classList.toggle('failed', message !== '');
     };
+    const stop = () => {
+        if (!request) return;
+        const current = request;
+        request = null;
+        current.abort();
+    };
+    const busy = () => request !== null;
 
     form.addEventListener('submit', (event) => {
         if (button.disabled) {
@@ -175,48 +193,82 @@ for (const form of document.querySelectorAll('.lesson-form')) {
         }
         button.disabled = true;
         indicator.hidden = false;
-        if (form.elements.kind.value !== 'upload') {
-            saving();
-            return;
+        indicator.classList.remove('failed');
+        if (form.elements.kind.value !== 'upload' || !form.elements.video?.files.length) {
+            progress.removeAttribute('value');
+            status.textContent = 'در حال ثبت جلسه…';
+            return; // plain form post
         }
+        event.preventDefault();
+        const total = form.elements.video.files[0].size;
+        const xhr = new XMLHttpRequest();
+        request = xhr;
+        cancel.textContent = 'لغو آپلود';
         status.textContent = 'در حال آپلود ویدئو…';
-        if (!token) return;
-
-        let observed = false;
-        polling = new AbortController();
-        const signal = polling.signal;
-        const poll = async () => {
-            if (signal.aborted) return;
-            try {
-                const response = await fetch('?page=lesson-progress&token=' + encodeURIComponent(token.value), { signal });
-                if (!response.ok) return;
-                const upload = await response.json();
-                if (upload?.done || (observed && upload === null)) {
-                    saving();
-                    return;
-                }
-                if (upload?.total > 0) {
-                    observed = true;
-                    const value = Math.min(100, Math.floor(upload.uploaded / upload.total * 100));
-                    progress.value = value;
-                    percent.textContent = formatPercent.format(value / 100);
-                }
-            } catch {
-                if (signal.aborted) return;
+        progress.value = 0;
+        percent.textContent = formatPercent.format(0);
+        sizeLabel.textContent = '۰ از ' + megabytes(total) + ' مگابایت';
+        xhr.upload.addEventListener('progress', (progressEvent) => {
+            if (request !== xhr) return;
+            const sent = progressEvent.lengthComputable ? progressEvent.loaded / progressEvent.total : 0;
+            const value = Math.min(100, Math.floor(sent * 100));
+            progress.value = value;
+            percent.textContent = formatPercent.format(value / 100);
+            sizeLabel.textContent = megabytes(Math.min(total, sent * total)) + ' از ' + megabytes(total) + ' مگابایت';
+        });
+        xhr.upload.addEventListener('load', () => {
+            if (request !== xhr) return;
+            progress.removeAttribute('value');
+            percent.textContent = formatPercent.format(1);
+            status.textContent = 'ویدئو کامل ارسال شد؛ در حال آماده‌سازی روی سرور…';
+        });
+        xhr.addEventListener('load', () => {
+            if (request !== xhr) return;
+            if (xhr.status >= 400) {
+                reset(xhr.status === 413 || xhr.status === 404
+                    ? 'حجم این فایل از سقف مجاز سرور بیشتر است. اول آن را با Videro Optimizer کم کنید.'
+                    : 'سرور در ثبت ویدئو خطا داد (کد ' + xhr.status + '). دوباره امتحان کنید.');
+                return;
             }
-            setTimeout(poll, 750);
-        };
-        setTimeout(poll, 750);
+            request = null;
+            // Show the server's answer exactly as a normal form post would.
+            const target = xhr.responseURL || location.href;
+            history.replaceState(null, '', /[?&]lesson=/.test(target) ? target + '#upload-result' : target);
+            document.open();
+            document.write(xhr.responseText);
+            document.close();
+            document.getElementById('upload-result')?.scrollIntoView({ block: 'center' });
+        });
+        xhr.addEventListener('error', () => {
+            if (request === xhr) reset('اتصال در حین آپلود قطع شد. اینترنت را بررسی کنید و دوباره «افزودن قسمت» را بزنید.');
+        });
+        xhr.open('POST', location.href.split('#')[0]);
+        xhr.send(new FormData(form));
     });
 
-    window.addEventListener('pagehide', () => polling?.abort());
-    window.addEventListener('pageshow', (event) => {
-        if (event.persisted) {
-            button.disabled = false;
-            indicator.hidden = true;
-            progress.removeAttribute('value');
-            percent.textContent = '';
+    // Cancel / ✕ while uploading: ask, then abort and leave the form ready for a new try.
+    form.addEventListener('click', (event) => {
+        if (!busy() || !event.target.closest('[data-dialog-close]')) return;
+        if (!confirm('آپلود این ویدئو نیمه‌کاره لغو شود؟')) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
         }
+        stop();
+        reset();
+    }, true);
+    dialog?.addEventListener('cancel', (event) => {
+        if (busy()) event.preventDefault(); // Esc must not drop a running upload
+    });
+    dialog?.addEventListener('close', () => {
+        stop();
+        reset();
+    });
+    window.addEventListener('beforeunload', (event) => {
+        if (busy()) event.preventDefault();
+    });
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) reset();
     });
 }
 
