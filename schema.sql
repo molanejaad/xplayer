@@ -51,6 +51,10 @@ CREATE TABLE chapters (
     course_id INT UNSIGNED NOT NULL,
     title VARCHAR(180) NOT NULL,
     position INT UNSIGNED NOT NULL DEFAULT 0,
+    free_token CHAR(24) CHARACTER SET ascii DEFAULT NULL,
+    free_button_label VARCHAR(60) DEFAULT NULL,
+    free_button_url VARCHAR(2000) DEFAULT NULL,
+    UNIQUE INDEX chapters_free_token (free_token),
     FOREIGN KEY (course_id) REFERENCES courses(id)
 ) ENGINE=InnoDB;
 

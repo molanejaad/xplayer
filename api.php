@@ -40,7 +40,7 @@ function apiCourses(int $publisher): array
     }
     unset($course);
     $chapters = query('SELECT h.id,h.course_id,h.title FROM chapters h JOIN courses c ON c.id=h.course_id
-        WHERE c.publisher_id=? ORDER BY h.position,h.id', [$publisher])->fetchAll(PDO::FETCH_UNIQUE);
+        WHERE c.publisher_id=? AND h.free_token IS NULL ORDER BY h.position,h.id', [$publisher])->fetchAll(PDO::FETCH_UNIQUE);
     foreach ($chapters as $id => &$chapter) {
         $chapter['id'] = (int) $id;
         $chapter['lessons'] = [];

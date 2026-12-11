@@ -17,6 +17,17 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     sync();
 }
 
+// Mini course settings: the buy button fields only matter when the button is on.
+for (const toggle of document.querySelectorAll('[data-mini-button]')) {
+    const fields = toggle.closest('form').querySelector('[data-mini-button-fields]');
+    const sync = () => {
+        fields.hidden = !toggle.checked;
+        for (const input of fields.querySelectorAll('input')) input.required = toggle.checked;
+    };
+    toggle.addEventListener('change', sync);
+    sync();
+}
+
 // Course cover: preview the chosen picture before saving.
 for (const pick of document.querySelectorAll('[data-cover-pick]')) {
     const input = pick.querySelector('input[type=file]');
@@ -314,9 +325,16 @@ for (const button of document.querySelectorAll('[data-copy]')) {
         key.select();
         try {
             await navigator.clipboard.writeText(key.value);
-            status.textContent = 'کلید کپی شد.';
+            if (status) {
+                status.textContent = 'کلید کپی شد.';
+            } else {
+                // No status line on this page: confirm on the button itself.
+                const original = button.innerHTML;
+                button.textContent = 'کپی شد ✓';
+                setTimeout(() => { button.innerHTML = original; }, 1600);
+            }
         } catch {
-            status.textContent = 'کلید انتخاب شد. برای کپی Ctrl+C بزنید.';
+            if (status) status.textContent = 'کلید انتخاب شد. برای کپی Ctrl+C بزنید.';
         }
     });
 }
@@ -419,7 +437,7 @@ for (const video of document.querySelectorAll('[data-hls-lesson]')) {
         pending = true;
         clearTimeout(timer);
         try {
-            const response = await fetch('?page=hls-session&id=' + video.dataset.hlsLesson);
+            const response = await fetch('?page=hls-session&id=' + video.dataset.hlsLesson + (video.dataset.free ? '&c=' + video.dataset.free : ''));
             if (response.status === 404) {
                 denied = true;
                 video.pause();

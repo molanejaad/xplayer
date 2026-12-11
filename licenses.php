@@ -165,7 +165,7 @@ function writeLicense(int $publisher, int $id, array $input): array
             throw new DomainException('یکی از دوره‌های انتخاب‌شده در حساب شما وجود ندارد.');
         }
         if ($grant['chapters']) {
-            $chapterIds = query('SELECT id FROM chapters WHERE course_id=?', [$course])->fetchAll(PDO::FETCH_COLUMN);
+            $chapterIds = query('SELECT id FROM chapters WHERE course_id=? AND free_token IS NULL', [$course])->fetchAll(PDO::FETCH_COLUMN);
             if (array_diff($grant['chapters'], $chapterIds)) {
                 throw new DomainException('یکی از فصل‌های انتخاب‌شده به این دوره تعلق ندارد.');
             }
@@ -173,7 +173,7 @@ function writeLicense(int $publisher, int $id, array $input): array
         $states = $grant['lesson_states'] ?? [];
         $requestedLessons = [...$grant['lessons'], ...$grant['excluded_lessons'], ...array_keys($states)];
         if ($requestedLessons) {
-            $lessonChapters = query('SELECT l.id,h.id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE h.course_id=?',
+            $lessonChapters = query('SELECT l.id,h.id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE h.course_id=? AND h.free_token IS NULL',
                 [$course])->fetchAll(PDO::FETCH_KEY_PAIR);
             if (array_diff($requestedLessons, array_keys($lessonChapters))) {
                 throw new DomainException('یکی از قسمت‌های انتخاب‌شده به این دوره تعلق ندارد.');
@@ -317,7 +317,7 @@ function viewerCourses(string $browser, array $access): array
         WHERE a.browser_hash=? AND " . platformAccessSql() . " AND " . VIEWER_LICENSE_CURRENT . " GROUP BY lc.course_id
     ) g ON g.course_id=c.id ORDER BY c.id DESC", [$browser])->fetchAll();
     foreach ($courses as &$course) {
-        $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
+        $chapters = query('SELECT * FROM chapters WHERE course_id=? AND free_token IS NULL ORDER BY position,id', [$course['id']])->fetchAll();
         $course['chapters'] = [];
         foreach ($chapters as $chapter) {
             $lessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id',

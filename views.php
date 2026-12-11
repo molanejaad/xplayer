@@ -96,6 +96,7 @@ function icon(string $name, int $size = 20): string
         'folder' => '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
         'settings' => '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>',
         'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+        'gift' => '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-1.5-3.5-6-4-6-1s4 1 6 1zm0 0c1.5-3.5 6-4 6-1s-4 1-6 1z"/>',
         'image' => '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/>',
         'sparkle' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
         'users' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
@@ -146,6 +147,40 @@ function courseCover(array $config, array $course, string $size = ''): string
     $html .= '<span>' . e(textStart($course['title'], 1)) . '</span>';
     return $html . ($size === '' ? '<img src="assets/videro-mark-white.png" alt="" width="40" height="60">' : '') . '</span>';
 }
+
+function videoFrame(array $playing, ?array $watermark, string $freeToken = ''): void
+{ ?>
+                    <div class="video-frame" data-player<?php if ($freeToken === ''): ?> data-lesson="<?= (int) $playing['id'] ?>" data-csrf="<?= e($_SESSION['csrf']) ?>"<?php endif; ?>>
+                        <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
+                            <video playsinline controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>"<?php if ($freeToken !== ''): ?> data-free="<?= e($freeToken) ?>"<?php endif; ?> hidden></video>
+                        <?php else: ?>
+                            <video playsinline controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?><?= $freeToken !== '' ? '&amp;c=' . e($freeToken) : '' ?>"></video>
+                        <?php endif; ?>
+                        <?php if (!empty($watermark['texts'])): ?>
+                            <span class="video-watermark" dir="auto" aria-hidden="true" hidden data-video-watermark
+                                data-texts="<?= e(json_encode($watermark['texts'], JSON_UNESCAPED_UNICODE)) ?>"
+                                data-interval="<?= (int) $watermark['interval_seconds'] ?>"
+                                data-appearance="<?= e(json_encode($watermark['appearance'])) ?>"></span>
+                        <?php endif; ?>
+                        <button class="player-center-play" type="button" aria-label="پخش" data-center-play disabled>▶</button>
+                        <div class="player-controls">
+                            <input type="range" min="0" max="1000" value="0" step="1" aria-label="موقعیت پخش" data-player-seek disabled>
+                            <div class="player-controls-row">
+                                <button type="button" data-player-play aria-label="پخش" disabled>▶</button>
+                                <button type="button" data-player-skip="-10" aria-label="۱۰ ثانیه عقب" disabled>↶ ۱۰</button>
+                                <button type="button" data-player-skip="10" aria-label="۱۰ ثانیه جلو" disabled>۱۰ ↷</button>
+                                <button type="button" data-player-mute aria-label="قطع صدا" aria-pressed="false" disabled>◖))</button>
+                                <bdi data-player-time>0:00 / 0:00</bdi>
+                                <select dir="ltr" aria-label="سرعت پخش" data-player-rate disabled>
+                                    <option value="0.75">0.75×</option><option value="1" selected>1×</option>
+                                    <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+                                </select>
+                                <button type="button" data-player-fullscreen aria-label="تمام‌صفحه" disabled>⛶</button>
+                            </div>
+                            <p class="player-error" role="status" data-player-error hidden></p>
+                        </div>
+                    </div>
+<?php }
 
 function descriptionInput(string $value = ''): void
 {
@@ -262,11 +297,11 @@ $titles = [
     'home' => 'انتشار و فروش امن دوره‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
-    'watch' => 'پلیر', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
+    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
 $playerOnly = $playerHost && $page === 'watch';
 $panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test'];
-$layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : ($page === 'watch' ? 'player' : 'site');
+$layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free'], true) ? 'player' : 'site');
 $publisherName = $publisherName ?? '';
 
 // Courses page shows either the course grid or one course's curriculum.
@@ -293,6 +328,7 @@ if ($page === 'courses') {
     <meta name="theme-color" content="<?= $page === 'home' ? '#0c1a5a' : '#ffffff' ?>">
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | ویدرو</title>
     <link rel="icon" type="image/png" href="assets/videro-favicon.png">
+    <?php if ($page === 'free'): ?><meta name="robots" content="noindex, nofollow"><?php endif; ?>
     <link rel="stylesheet" href="style.css?v=<?= (int) filemtime(__DIR__ . '/style.css') ?>">
     <?php if (!empty($playing) && $playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
         <script defer src="assets/hls.min.js"></script>
@@ -335,12 +371,12 @@ if ($page === 'courses') {
 <?php elseif ($layout === 'player'): ?>
 <header class="player-top">
     <div class="shell player-top-inner">
-        <a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><?= brandLogo() ?></a>
-        <div class="watch-sync">
+        <?php if ($page === 'free'): ?><span class="brand"><?= brandLogo() ?></span><?php else: ?><a class="brand" href="<?= $playerHost ? '/' : '?page=home' ?>"><?= brandLogo() ?></a><?php endif; ?>
+        <?php if ($page === 'watch'): ?><div class="watch-sync">
             <span class="visually-hidden" data-sync-status role="status"></span>
             <button type="button" class="secondary small sync-button" data-sync-catalog><span aria-hidden="true" data-sync-icon>↻</span> همگام‌سازی</button>
             <?php if ($publisher && !$playerOnly): ?><a class="button plain small" href="?page=dashboard">پنل مدرس</a><?php endif; ?>
-        </div>
+        </div><?php endif; ?>
     </div>
 </header>
 <main class="shell player-page">
@@ -729,13 +765,31 @@ if ($page === 'courses') {
         </div>
     <?php endif; ?>
     <div class="curriculum">
-    <?php foreach ($course['chapters'] as $chapterIndex => $chapter): $chapterId = (int) $chapter['id']; ?>
-        <section class="chapter-block" id="chapter-<?= $chapterId ?>">
+    <?php if (!$course['mini']): ?>
+        <section class="mini-empty" id="mini-course">
+            <span class="mini-icon"><?= icon('gift', 22) ?></span>
+            <div><h2>مینی‌دورهٔ رایگان</h2><p>تا ۳ قسمت را با یک لینک، بدون کلید لایسنس، به علاقه‌مندها نشان دهید.</p></div>
+            <form method="post"><?php form('mini_create', ['course' => $courseId]); ?><button class="secondary"><?= icon('plus', 16) ?>ساخت مینی‌دوره</button></form>
+        </section>
+    <?php endif; ?>
+    <?php $chapterNumber = 0;
+    foreach ($course['mini'] ? [$course['mini'], ...$course['chapters']] : $course['chapters'] as $chapter):
+        $chapterId = (int) $chapter['id'];
+        $isMini = $chapter['free_token'] !== null;
+        $miniFull = $isMini && count($chapter['lessons']) >= MINI_LESSON_LIMIT;
+        if (!$isMini) $chapterNumber++; ?>
+        <section class="chapter-block<?= $isMini ? ' mini-block' : '' ?>" id="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>">
             <header class="chapter-head">
-                <span class="chapter-num"><?= fa($chapterIndex + 1) ?></span>
-                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= fa(count($chapter['lessons'])) ?> قسمت</small></div>
-                <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="ویرایش فصل" aria-label="ویرایش فصل"><?= icon('edit', 18) ?></button>
+                <span class="chapter-num"><?= $isMini ? icon('gift', 18) : fa($chapterNumber) ?></span>
+                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? 'مینی‌دورهٔ رایگان · ' . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
+                <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>" aria-label="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>"><?= icon($isMini ? 'settings' : 'edit', 18) ?></button>
             </header>
+            <?php if ($isMini): $miniLink = miniCourseUrl($config, $chapter['free_token']); ?>
+                <div class="mini-link">
+                    <div class="copy-field"><input id="mini-link-<?= $chapterId ?>" dir="ltr" readonly value="<?= e($miniLink) ?>" aria-label="لینک مینی‌دوره"><button type="button" class="secondary" data-copy="mini-link-<?= $chapterId ?>"><?= icon('copy', 16) ?>کپی لینک</button><a class="button plain" href="<?= e($miniLink) ?>" target="_blank" rel="noopener">باز کردن</a></div>
+                    <small>هر کسی این لینک را داشته باشد، بدون کلید این قسمت‌ها را داخل سایت می‌بیند.<?= $chapter['free_button_url'] !== null ? ' دکمهٔ «' . e($chapter['free_button_label']) . '» زیر ویدئو نمایش داده می‌شود.' : '' ?></small>
+                </div>
+            <?php endif; ?>
             <ul class="lesson-list">
                 <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
                     <li class="lesson-row" id="lesson-<?= $lessonId ?>">
@@ -759,16 +813,36 @@ if ($page === 'courses') {
                     </li>
                 <?php endforeach; ?>
                 <li class="lesson-add">
-                    <button type="button" class="plain" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 18) ?>افزودن قسمت</button>
+                    <?php if ($miniFull): ?><small class="muted">مینی‌دوره به سقف ۳ قسمت رسیده است. برای قسمت تازه، اول یکی را حذف کنید.</small>
+                    <?php else: ?><button type="button" class="plain" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 18) ?>افزودن قسمت</button><?php endif; ?>
                 </li>
             </ul>
             <dialog class="modal" id="chapter-<?= $chapterId ?>-dialog">
+                <?php if ($isMini): $hasButton = $chapter['free_button_url'] !== null; ?>
+                    <form method="post" class="stack">
+                        <div class="modal-head"><h2>تنظیمات مینی‌دوره</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+                        <?php form('mini_settings', ['id' => $chapterId]); titleInput($chapter['title']); ?>
+                        <label class="check"><input type="checkbox" name="button" value="1" data-mini-button<?= checked($hasButton) ?>> <span>نمایش دکمه زیر ویدئو</span></label>
+                        <div class="stack" data-mini-button-fields<?= $hasButton ? '' : ' hidden' ?>>
+                            <label>متن دکمه<input name="button_label" maxlength="60" value="<?= e($chapter['free_button_label'] ?? 'خرید دورهٔ کامل') ?>"></label>
+                            <label>لینک دکمه<input type="url" name="button_url" dir="ltr" maxlength="2000" value="<?= e($chapter['free_button_url'] ?? '') ?>" placeholder="https://"></label>
+                        </div>
+                        <small class="muted">اگر خاموش باشد، هیچ دکمه‌ای به بیننده نشان داده نمی‌شود.</small>
+                        <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+                    </form>
+                    <form method="post" class="mini-relink" data-confirm="لینک فعلی دیگر کار نمی‌کند و باید لینک تازه را دوباره بفرستید. ادامه می‌دهید؟">
+                        <?php form('mini_relink', ['id' => $chapterId]); ?>
+                        <button class="plain"><?= icon('link', 16) ?>ساخت لینک تازه و باطل کردن لینک فعلی</button>
+                    </form>
+                    <?php deleteForm('chapter', $chapterId, 'حذف مینی‌دوره', 'مینی‌دوره و همهٔ قسمت‌هایش حذف شوند؟ لینک آن هم دیگر کار نمی‌کند.', $courseId); ?>
+                <?php else: ?>
                 <form method="post" class="stack">
                     <div class="modal-head"><h2>ویرایش فصل</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
                     <?php form('chapter', ['id' => $chapterId, 'return_course' => $courseId]); titleInput($chapter['title']); positionInput((int) $chapter['position']); ?>
                     <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
                 </form>
                 <?php deleteForm('chapter', $chapterId, 'حذف فصل', 'این فصل و همهٔ قسمت‌های آن حذف شوند؟', $courseId); ?>
+                <?php endif; ?>
             </dialog>
             <dialog class="modal wide" id="add-lesson-<?= $chapterId ?>-dialog">
                 <form method="post" enctype="multipart/form-data" class="stack lesson-form">
@@ -1141,36 +1215,7 @@ if ($page === 'courses') {
                 <?php elseif ($playing['kind'] === 'video'): ?>
                     <div class="card reading-card"><h1><?= e($playing['title']) ?></h1><p class="notice">مدرس باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p></div>
                 <?php else: ?>
-                    <div class="video-frame" data-player data-lesson="<?= (int) $playing['id'] ?>" data-csrf="<?= e($_SESSION['csrf']) ?>">
-                        <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?>
-                            <video playsinline controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback crossorigin="use-credentials" preload="metadata" data-hls-lesson="<?= (int) $playing['id'] ?>" hidden></video>
-                        <?php else: ?>
-                            <video playsinline controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback preload="metadata" src="?page=media&amp;id=<?= (int) $playing['id'] ?>"></video>
-                        <?php endif; ?>
-                        <?php if (!empty($playingWatermark['texts'])): ?>
-                            <span class="video-watermark" dir="auto" aria-hidden="true" hidden data-video-watermark
-                                data-texts="<?= e(json_encode($playingWatermark['texts'], JSON_UNESCAPED_UNICODE)) ?>"
-                                data-interval="<?= (int) $playingWatermark['interval_seconds'] ?>"
-                                data-appearance="<?= e(json_encode($playingWatermark['appearance'])) ?>"></span>
-                        <?php endif; ?>
-                        <button class="player-center-play" type="button" aria-label="پخش" data-center-play disabled>▶</button>
-                        <div class="player-controls">
-                            <input type="range" min="0" max="1000" value="0" step="1" aria-label="موقعیت پخش" data-player-seek disabled>
-                            <div class="player-controls-row">
-                                <button type="button" data-player-play aria-label="پخش" disabled>▶</button>
-                                <button type="button" data-player-skip="-10" aria-label="۱۰ ثانیه عقب" disabled>↶ ۱۰</button>
-                                <button type="button" data-player-skip="10" aria-label="۱۰ ثانیه جلو" disabled>۱۰ ↷</button>
-                                <button type="button" data-player-mute aria-label="قطع صدا" aria-pressed="false" disabled>◖))</button>
-                                <bdi data-player-time>0:00 / 0:00</bdi>
-                                <select dir="ltr" aria-label="سرعت پخش" data-player-rate disabled>
-                                    <option value="0.75">0.75×</option><option value="1" selected>1×</option>
-                                    <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
-                                </select>
-                                <button type="button" data-player-fullscreen aria-label="تمام‌صفحه" disabled>⛶</button>
-                            </div>
-                            <p class="player-error" role="status" data-player-error hidden></p>
-                        </div>
-                    </div>
+                    <?php videoFrame($playing, $playingWatermark); ?>
                     <div class="now-playing">
                         <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
                         <h1><?= e($playing['title']) ?></h1>
@@ -1199,6 +1244,52 @@ if ($page === 'courses') {
             <?php endif; ?>
         </section>
         <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error); ?>
+    </div>
+
+<?php elseif ($page === 'free'): ?>
+    <div class="watch-grid free-grid">
+        <section id="lesson" class="player">
+            <?php if (!$playing): ?>
+                <div class="card player-placeholder"><span class="placeholder-icon brand"><img src="assets/videro-mark.png" alt="" width="36" height="54"></span><h1><?= e($mini['title']) ?></h1><p>این مینی‌دوره هنوز قسمتی ندارد.</p></div>
+            <?php elseif ($playing['kind'] === 'text'): ?>
+                <div class="card reading-card">
+                    <p class="eyebrow"><?= e($mini['title']) ?></p>
+                    <h1><?= e($playing['title']) ?></h1>
+                    <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                    <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
+                </div>
+            <?php elseif ($playing['kind'] === 'link'): ?>
+                <div class="card reading-card">
+                    <p class="eyebrow"><?= e($mini['title']) ?></p>
+                    <h1><?= e($playing['title']) ?></h1>
+                    <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                    <a class="button secondary" href="?page=media&amp;id=<?= (int) $playing['id'] ?>&amp;c=<?= e($freeToken) ?>" target="_blank" rel="noopener noreferrer"><?= icon('link', 16) ?>باز کردن لینک</a>
+                </div>
+            <?php elseif ($playing['kind'] === 'video'): ?>
+                <div class="card reading-card"><h1><?= e($playing['title']) ?></h1><p class="notice">این ویدئو هنوز برای پخش آماده نیست.</p></div>
+            <?php else: ?>
+                <?php videoFrame($playing, null, $freeToken); ?>
+                <div class="now-playing">
+                    <p class="eyebrow"><?= e($mini['title']) ?></p>
+                    <h1><?= e($playing['title']) ?></h1>
+                    <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                    <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
+                </div>
+            <?php endif; ?>
+            <?php if ($mini['free_button_url'] !== null): ?>
+                <a class="button accent mini-cta" href="<?= e($mini['free_button_url']) ?>" target="_blank" rel="noopener"><?= e($mini['free_button_label']) ?></a>
+            <?php endif; ?>
+        </section>
+        <aside class="playlist" aria-label="قسمت‌های مینی‌دوره">
+            <div class="playlist-head"><h2><?= e($mini['title']) ?></h2><span class="muted"><?= fa(count($miniLessons)) ?> قسمت</span></div>
+            <?php $number = 0; foreach ($miniLessons as $lesson): $lessonId = (int) $lesson['id']; $number++; ?>
+                <a class="watch-item" href="?page=free&amp;c=<?= e($freeToken) ?>&amp;id=<?= $lessonId ?>#lesson"<?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
+                    <span class="watch-num"><?= $id === $lessonId ? icon('play', 12) : fa($number) ?></span>
+                    <span class="watch-title"><?= e($lesson['title']) ?></span>
+                    <small><?= $lesson['kind'] === 'link' ? 'لینک ↗' : ($lesson['kind'] === 'text' ? 'متن' : 'ویدئو') ?></small>
+                </a>
+            <?php endforeach; ?>
+        </aside>
     </div>
 
 <?php elseif ($page === 'setup'): ?>

@@ -54,6 +54,10 @@ try {
     if ($page === 'watch') {
         redirectPlayer($config, $playerHost);
     }
+    if ($page === 'free' && !$playerHost && playerOrigin($config) !== null && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        header('Location: ' . miniCourseUrl($config, freeTokenParam()) . ($id ? "&id=$id#lesson" : ''), true, 302);
+        exit;
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($page, ['watch', 'media', 'hls-session', 'hls-status'], true)) {
         claimLegacyAndroid(browserHash());
     }
@@ -244,6 +248,40 @@ try {
             }
             backToCourse($target);
         }
+        if ($action === 'mini_create') {
+            $course = (int) ($_POST['course'] ?? 0);
+            transaction(function () use ($course, $publisher) {
+                $owner = row('SELECT * FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher]);
+                if (!$owner) {
+                    throw new DomainException('دوره یافت نشد.');
+                }
+                if (!row('SELECT id FROM chapters WHERE course_id=? AND free_token IS NOT NULL', [$course])) {
+                    query('INSERT INTO chapters (course_id,title,position,free_token) VALUES (?,?,0,?)',
+                        [$course, textStart('مینی‌دورهٔ ' . $owner['title'], 180), bin2hex(random_bytes(12))]);
+                }
+            });
+            header("Location: ?page=courses&course=$course#mini-course", true, 303);
+            exit;
+        }
+        if ($action === 'mini_settings' || $action === 'mini_relink') {
+            $chapter = owned('chapter', $target, $publisher);
+            if ($chapter['free_token'] === null) {
+                throw new DomainException('مینی‌دوره یافت نشد.');
+            }
+            if ($action === 'mini_relink') {
+                query('UPDATE chapters SET free_token=? WHERE id=?', [bin2hex(random_bytes(12)), $target]);
+            } else {
+                $title = field('title');
+                $label = $url = null;
+                if (($_POST['button'] ?? '') === '1') {
+                    $label = field('button_label', 60);
+                    $url = webUrl(field('button_url', 2000));
+                }
+                query('UPDATE chapters SET title=?,free_button_label=?,free_button_url=? WHERE id=?', [$title, $label, $url, $target]);
+            }
+            header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . '#mini-course', true, 303);
+            exit;
+        }
         if ($action === 'chapter') {
             $title = field('title');
             $position = max(0, min(999999, (int) ($_POST['position'] ?? 0)));
@@ -272,7 +310,11 @@ try {
                 }
             } else {
                 $chapter = $replaceVideo ? (int) $lesson['chapter_id'] : (int) ($_POST['chapter'] ?? 0);
-                owned('chapter', $chapter, $publisher);
+                $parent = owned('chapter', $chapter, $publisher);
+                if (!$replaceVideo && $parent['free_token'] !== null &&
+                    (int) query('SELECT COUNT(*) FROM lessons WHERE chapter_id=?', [$chapter])->fetchColumn() >= MINI_LESSON_LIMIT) {
+                    throw new DomainException('مینی‌دوره حداکثر ۳ قسمت دارد. برای قسمت تازه، اول یکی از قسمت‌ها را حذف کنید.');
+                }
                 $kind = $replaceVideo ? 'upload' : ($_POST['kind'] ?? '');
                 $source = null;
                 $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source, $db, $replaceVideo, $target): int {
@@ -403,7 +445,9 @@ try {
     if ($page === 'hls-session' || $page === 'hls-status') {
         header('Content-Type: application/json; charset=utf-8');
         try {
-            $media = $page === 'hls-status' && $publisher ? owned('lesson', $id, $publisher) : playback($id);
+            $free = freeTokenParam();
+            $media = $page === 'hls-status' && $publisher ? owned('lesson', $id, $publisher)
+                : ($free !== '' ? freePlayback($id, $free) : playback($id));
             $asset = $media && $media['kind'] === 'upload' ? hlsAsset($media['source']) : null;
             if ($asset === null) {
                 http_response_code(404);
@@ -430,7 +474,8 @@ try {
     }
 
     if ($page === 'media') {
-        $media = playback($id);
+        $free = freeTokenParam();
+        $media = $free !== '' ? freePlayback($id, $free) : playback($id);
         if (!$media || !in_array($media['kind'], ['upload', 'link'], true)) {
             http_response_code(404);
             exit;
@@ -590,6 +635,17 @@ try {
             FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
         unset($_SESSION['new_key']);
+    }
+    if ($page === 'free') {
+        $freeToken = freeTokenParam();
+        $mini = $freeToken === '' ? null : row('SELECT h.*,c.title AS course_title FROM chapters h JOIN courses c ON c.id=h.course_id
+            WHERE h.free_token=?', [$freeToken]);
+        if (!$mini) {
+            throw new DomainException('این لینک مینی‌دوره معتبر نیست یا مدرس آن را عوض کرده است.');
+        }
+        $miniLessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$mini['id']])->fetchAll();
+        $id = $id ?: (int) ($miniLessons[0]['id'] ?? 0);
+        $playing = $id ? freePlayback($id, $freeToken) : null;
     }
     if ($page === 'watch') {
         $browser = browserHash();

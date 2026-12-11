@@ -142,6 +142,33 @@ function storeCover(array $config, int $course, array $cover): void
 }
 
 
+const MINI_LESSON_LIMIT = 3;
+
+/** The ?c= token of a free mini course link, or '' when the request has none. */
+function freeTokenParam(): string
+{
+    $token = $_GET['c'] ?? '';
+    return is_string($token) && preg_match('/\A[a-f0-9]{24}\z/', $token) ? $token : '';
+}
+
+/** A lesson of a free mini course, for anyone who has the link. */
+function freePlayback(int $id, string $token): ?array
+{
+    return row('SELECT l.*,h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE l.id=? AND h.free_token=?', [$id, $token]);
+}
+
+/** Public address of a mini course. It lives on the player host, where the protected stream is allowed. */
+function miniCourseUrl(array $config, string $token): string
+{
+    $origin = playerOrigin($config);
+    if ($origin === null) {
+        $scheme = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http';
+        $origin = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    }
+    return rtrim($origin, '/') . '/?page=free&c=' . $token;
+}
+
+
 const PUBLISHER_UNKNOWN = 'این شماره در ویدرو حساب مدرس ندارد.';
 
 function backToCourse(int $course): never
@@ -162,13 +189,16 @@ function catalog(int $publisher): array
 {
     $courses = query('SELECT * FROM courses WHERE publisher_id=? ORDER BY id DESC', [$publisher])->fetchAll();
     foreach ($courses as &$course) {
-        $course['chapters'] = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
-        foreach ($course['chapters'] as &$chapter) {
+        $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
+        foreach ($chapters as &$chapter) {
             $chapter['lessons'] = query("SELECT id,title,description,kind,position,CASE WHEN kind='text' THEN source END AS body,
                 (kind='upload' AND source LIKE 'hls:%') AS is_hls
                 FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
         }
         unset($chapter);
+        // The free mini course is a chapter of its own; it never shows among the paid chapters.
+        $course['mini'] = array_values(array_filter($chapters, fn ($chapter) => $chapter['free_token'] !== null))[0] ?? null;
+        $course['chapters'] = array_values(array_filter($chapters, fn ($chapter) => $chapter['free_token'] === null));
     }
     return $courses;
 }
