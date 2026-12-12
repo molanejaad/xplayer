@@ -240,23 +240,22 @@ function startExam(int $lessonId, string $browser): void
     }
 }
 
-function submitExam(int $lessonId, string $browser): void
+function submitExam(int $lessonId, string $browser, int $attemptId, array $given): void
 {
     $lesson = playback($lessonId);
     if (!$lesson || $lesson['kind'] !== 'exam') {
         throw new DomainException('این آزمون برای شما باز نیست.');
     }
     $state = examState($lesson, $browser);
-    if ($state['status'] !== 'taking' || (int) $state['attempt']['id'] !== (int) ($_POST['attempt'] ?? 0)) {
+    if ($state['status'] !== 'taking' || (int) $state['attempt']['id'] !== $attemptId) {
         return; // already submitted, or the time ran out and it was closed
     }
     $questions = $state['exam']['questions'];
-    $given = is_array($_POST['answer'] ?? null) ? $_POST['answer'] : [];
     $answers = [];
     $correct = 0;
     foreach ($questions as $index => $question) {
         $choice = $given[$index] ?? null;
-        $choice = is_string($choice) && ctype_digit($choice) && (int) $choice < count($question['options']) ? (int) $choice : null;
+        $choice = (is_int($choice) || (is_string($choice) && ctype_digit($choice))) && (int) $choice < count($question['options']) ? (int) $choice : null;
         $answers[] = $choice;
         if ($choice !== null && $choice === (int) $question['answer']) $correct++;
     }
@@ -265,6 +264,29 @@ function submitExam(int $lessonId, string $browser): void
     query('UPDATE exam_attempts SET finished_at=?,correct=?,total=?,percent=?,passed=?,answers=? WHERE id=? AND finished_at IS NULL',
         [time(), $correct, $total, $percent, $percent >= $state['exam']['pass'] ? 1 : 0,
             json_encode($answers, JSON_THROW_ON_ERROR), $state['attempt']['id']]);
+}
+
+/** The exam for the Android and Windows apps: the same states as the web player, questions only while taking it. */
+function examPayload(array $lesson, string $browser): array
+{
+    $state = examState($lesson, $browser);
+    $exam = $state['exam'];
+    $last = $state['attempts'][0] ?? null;
+    $data = ['kind' => 'exam', 'status' => $state['status'], 'minutes' => $exam['minutes'], 'pass' => $exam['pass'],
+        'required' => $exam['required'], 'count' => count($exam['questions']), 'tried' => $last !== null, 'now' => time()];
+    $shown = $state['status'] === 'passed' ? $state['attempt'] : ($last && $last['finished_at'] !== null ? $last : null);
+    if ($shown) {
+        $data['result'] = ['percent' => (int) $shown['percent'], 'correct' => (int) $shown['correct'],
+            'total' => (int) $shown['total'], 'passed' => (bool) $shown['passed']];
+    }
+    if ($state['status'] === 'waiting') $data['wait_until'] = (int) $state['wait_until'];
+    if ($state['status'] === 'taking') {
+        $data['attempt'] = (int) $state['attempt']['id'];
+        $data['deadline'] = $exam['minutes'] ? (int) $state['attempt']['started_at'] + $exam['minutes'] * 60 : 0;
+        $data['questions'] = array_map(fn (array $question): array => ['text' => (string) $question['text'],
+            'image' => !empty($question['image']), 'options' => array_values($question['options'])], $exam['questions']);
+    }
+    return $data;
 }
 
 /** Question pictures: shown to the publisher who owns the exam and to viewers who may take it. */

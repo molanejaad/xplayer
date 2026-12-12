@@ -548,6 +548,16 @@ function activationCount(int $licenseId, string $platform): int
     return count(array_unique($hashes));
 }
 
+/** Devices of a license on every platform together; a legacy activation counts as web. */
+function totalActivationCount(int $licenseId): int
+{
+    $devices = [];
+    foreach (query('SELECT platform,browser_hash FROM activations WHERE license_id=? FOR UPDATE', [$licenseId])->fetchAll() as $row) {
+        $devices[($row['platform'] === 'legacy' ? 'web' : $row['platform']) . ':' . $row['browser_hash']] = true;
+    }
+    return count($devices);
+}
+
 function claimLegacyAndroid(string $browser): void
 {
     if ($browser === '' || viewerPlatform() !== 'android') return;
@@ -597,6 +607,10 @@ function activate(string $key): void
             query("UPDATE activations SET platform='android' WHERE license_id=? AND browser_hash=? AND platform='legacy'",
                 [$id, $browser])->rowCount() > 0) {
             return;
+        }
+        $total = (int) ($license['total_device_limit'] ?? 0);
+        if ($total > 0 && totalActivationCount($id) >= $total) {
+            throw new DomainException('این کلید به سقف کل دستگاه‌هایش رسیده و روی دستگاه دیگری فعال است.');
         }
         query('INSERT INTO activations (license_id,browser_hash,platform) VALUES (?,?,?)', [$id, $browser, $platform]);
     });

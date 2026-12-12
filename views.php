@@ -65,6 +65,26 @@ function brandLogo(bool $dark = false, string $class = ''): string
     return '<img class="logo' . ($class !== '' ? " $class" : '') . '" src="assets/' . $file . '" alt="ویدرو" width="802" height="240">';
 }
 
+/** Device caps per platform plus the cap on all of them together; values are a license or the default settings. */
+function deviceLimits(array $values): void
+{
+    $cards = [
+        'web' => ['وب', 'globe', 1], 'android' => ['اندروید', 'phone', 1], 'windows' => ['ویندوز', 'monitor', 1],
+        'total' => ['همه', 'layers', 0],
+    ];
+    echo '<div class="limits">';
+    foreach ($cards as $platform => [$label, $iconName, $fallback]) {
+        $value = (int) ($values[$platform . '_device_limit'] ?? $fallback);
+        echo '<div class="limit', $platform === 'total' ? ' limit-total' : '', '">',
+            '<span class="limit-label">', icon($iconName, 20), $label, '</span>',
+            '<span class="stepper"><button type="button" class="icon-button" data-step="-1" aria-label="کمتر">−</button>',
+            '<input type="number" name="', $platform, '_device_limit" min="0" max="9" value="', $value, '" required aria-label="سقف ', $label, '">',
+            '<button type="button" class="icon-button" data-step="1" aria-label="بیشتر">+</button></span>',
+            $platform === 'total' ? '<small>۰ یعنی بدون سقف کل</small>' : '', '</div>';
+    }
+    echo '</div>';
+}
+
 function icon(string $name, int $size = 20): string
 {
     static $paths = [
@@ -1081,7 +1101,7 @@ if ($page === 'courses') {
                     </div>
                     <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000" placeholder="https://"></label>
                     <div data-text hidden><?php textEditor(); ?></div>
-                    <?php if (!$isMini): ?><div data-exam hidden><?php examEditor(); ?><p class="muted exam-web-note">آزمون فعلاً فقط در پلیر وب برگزار می‌شود.</p></div><?php endif; ?>
+                    <?php if (!$isMini): ?><div data-exam hidden><?php examEditor(); ?></div><?php endif; ?>
                     <details class="more">
                         <summary>توضیحات</summary>
                         <div class="stack"><?php descriptionInput(); ?></div>
@@ -1171,10 +1191,23 @@ if ($page === 'courses') {
     <div class="page-head">
         <div><h1>لایسنس‌ها</h1><p>هر لایسنس یک کلید است که به خریدار می‌دهید.</p></div>
         <div class="actions">
+            <button type="button" class="secondary" data-dialog-open="license-defaults"><?= icon('settings', 18) ?>تنظیمات</button>
             <a href="?page=license-bulk" class="button secondary"><?= icon('layers', 18) ?>صدور دسته‌ای</a>
             <a href="?page=license" class="button accent"><?= icon('plus', 18) ?>لایسنس جدید</a>
         </div>
     </div>
+    <?php if ($licensesNotice !== ''): ?><p class="notice success"><?= icon('check', 18) ?> <?= e($licensesNotice) ?></p><?php endif; ?>
+    <dialog class="modal wide" id="license-defaults-dialog">
+        <form method="post" class="stack">
+            <div class="modal-head"><h2>تنظیمات پیش‌فرض لایسنس‌ها</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+            <?php form('license_defaults'); ?>
+            <p class="muted">هر لایسنس تازه، چه از این پنل، چه از صدور دسته‌ای و چه از API فروشگاه، با همین تعداد دستگاه ساخته می‌شود. در فرم هر لایسنس باز هم می‌توانید عددش را عوض کنید. لایسنس‌هایی که قبلاً ساخته‌اید تغییری نمی‌کنند.</p>
+            <?php deviceLimits($licenseDefaults); ?>
+            <p class="muted">«همه» سقف کل دستگاه‌ها در همهٔ بسترهاست و بر عدد هر بستر مقدم است. ۰ یعنی سقف کلی ندارد و فقط عدد هر بستر حساب می‌شود.</p>
+            <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $licenseDefaults['enabled']) ?>> لایسنس‌های دسته‌ای از همان اول فعال باشند</label>
+            <div class="modal-actions"><button class="accent">ذخیرهٔ پیش‌فرض‌ها</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+        </form>
+    </dialog>
     <?php if ($newKey): ?>
         <section class="notice success stack">
             <b><?= icon('check', 18) ?> لایسنس ساخته شد. این کلید را برای خریدار بفرستید:</b>
@@ -1225,6 +1258,9 @@ if ($page === 'courses') {
                             $used = (int) $item[$platform . '_used']; $limit = (int) $item[$platform . '_device_limit']; ?>
                             <span class="device<?= $limit === 0 ? ' off' : ($used >= $limit ? ' full' : '') ?>" title="<?= e(PLATFORM_LABELS[$platform]) ?>"><?= icon($iconName, 15) ?><bdi><?= fa($used) ?>/<?= fa($limit) ?></bdi></span>
                         <?php endforeach; ?>
+                        <?php if ($total = (int) $item['total_device_limit']): $used = (int) $item['web_used'] + (int) $item['android_used'] + (int) $item['windows_used']; ?>
+                            <span class="device total<?= $used >= $total ? ' full' : '' ?>" title="سقف کل دستگاه‌ها">همه <bdi><?= fa($used) ?>/<?= fa($total) ?></bdi></span>
+                        <?php endif; ?>
                     </div>
                     <div class="row-actions">
                         <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
@@ -1350,15 +1386,8 @@ if ($page === 'courses') {
 
                 <section class="card form-section">
                     <h2><span class="step">۳</span>تعداد دستگاه</h2>
-                    <p class="muted">خریدار روی چند دستگاه در هر بستر می‌تواند ببیند. ۰ یعنی آن بستر بسته است.</p>
-                    <div class="limits">
-                        <?php foreach (['web' => ['وب', 'globe'], 'android' => ['اندروید', 'phone'], 'windows' => ['ویندوز', 'monitor']] as $platform => [$label, $iconName]): ?>
-                            <div class="limit">
-                                <span class="limit-label"><?= icon($iconName, 20) ?><?= $label ?></span>
-                                <span class="stepper"><button type="button" class="icon-button" data-step="-1" aria-label="کمتر">−</button><input type="number" name="<?= $platform ?>_device_limit" min="0" max="9" value="<?= (int) ($license[$platform . '_device_limit'] ?? 1) ?>" required aria-label="سقف <?= $label ?>"><button type="button" class="icon-button" data-step="1" aria-label="بیشتر">+</button></span>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
+                    <p class="muted">خریدار روی چند دستگاه در هر بستر می‌تواند ببیند. ۰ یعنی آن بستر بسته است. «همه» سقف کل دستگاه‌ها در همهٔ بسترهاست و بر بقیه مقدم است؛ مثلاً اگر هر بستر ۱ و همه ۱ باشد، خریدار فقط روی یک دستگاه (هر کدام که اول فعال شود) می‌بیند.</p>
+                    <?php deviceLimits($license ?? $licenseDefaults); ?>
                 </section>
 
                 <section class="card form-section">

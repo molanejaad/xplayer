@@ -47,6 +47,7 @@ namespace Videro.Windows
         private readonly Slider seek = new Slider();
         private readonly Slider volume = new Slider { Maximum = 100, Value = 100 };
         private readonly CatalogView catalog = new CatalogView();
+        private readonly ExamView examView = new ExamView();
         private readonly Label catalogStatus = new Label();
         private readonly TextBox activation = new TextBox();
         private readonly FlatButton submit = FlatButton.Primary("فعال‌سازی");
@@ -322,6 +323,9 @@ namespace Videro.Windows
             watermark.Visible = false;
             videoBox.Controls.Add(playerSurface);
             videoBox.Controls.Add(readingPanel);
+            examView.Dock = DockStyle.Fill;
+            examView.Passed += async () => await RefreshCatalog();
+            videoBox.Controls.Add(examView);
             videoBox.Controls.Add(messagePanel);
             videoBox.Controls.Add(watermark);
             videoBox.Controls.Add(controls);
@@ -575,6 +579,12 @@ namespace Videro.Windows
                 if (kind == "text")
                 {
                     ShowTextLesson(PlayerService.Text(response, "body"));
+                    return;
+                }
+                if (kind == "exam")
+                {
+                    messagePanel.Hide();
+                    examView.Open(service, id, response);
                     return;
                 }
                 if (kind == "link")
@@ -872,6 +882,7 @@ namespace Videro.Windows
         private void ShowMessage(string value, bool blocked, string action = null, Action onAction = null)
         {
             readingPanel.Hide();
+            examView.Close();
             message.Text = value;
             message.ForeColor = blocked ? ColorTranslator.FromHtml("#ffc9b0") : Color.FromArgb(205, 212, 240);
             messageClick = onAction;
@@ -888,6 +899,7 @@ namespace Videro.Windows
             lessonReading.SelectAll();
             lessonReading.SelectionAlignment = HorizontalAlignment.Right;
             lessonReading.Select(0, 0);
+            examView.Close();
             messagePanel.Hide();
             readingPanel.Show();
             readingPanel.BringToFront();

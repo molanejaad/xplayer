@@ -125,7 +125,8 @@ try {
             go('watch');
         }
         if ($action === 'exam_start' || $action === 'exam_submit') {
-            $action === 'exam_start' ? startExam($target, browserHash()) : submitExam($target, browserHash());
+            $action === 'exam_start' ? startExam($target, browserHash())
+                : submitExam($target, browserHash(), (int) ($_POST['attempt'] ?? 0), is_array($_POST['answer'] ?? null) ? $_POST['answer'] : []);
             header('Location: ?page=watch&id=' . $target . '#lesson', true, 303);
             exit;
         }
@@ -495,6 +496,11 @@ try {
             }
             go('licenses');
         }
+        if ($page === 'licenses' && $action === 'license_defaults') {
+            saveBatchDefaults($publisher);
+            $_SESSION['licenses_notice'] = 'تنظیمات پیش‌فرض ذخیره شد. از این به بعد هر لایسنس تازه با همین تعداد دستگاه ساخته می‌شود.';
+            go('licenses');
+        }
         if ($page === 'license-bulk') {
             if ($action === 'batch_defaults') {
                 saveBatchDefaults($publisher);
@@ -531,6 +537,7 @@ try {
                     'web' => batchInt($_POST['web_device_limit'] ?? null, 0, 9),
                     'android' => batchInt($_POST['android_device_limit'] ?? null, 0, 9),
                     'windows' => batchInt($_POST['windows_device_limit'] ?? null, 0, 9),
+                    'total' => batchInt($_POST['total_device_limit'] ?? '0', 0, 9),
                 ];
                 $_SESSION['batch_results'] = ['publisher' => $publisher, 'entries' => issueLicenseBatch($publisher, $preview, $limits)];
                 unset($_SESSION['batch_preview']);
@@ -690,6 +697,7 @@ try {
     }
     if ($page === 'license') {
         $license = $id ? owned('license', $id, $publisher) : null;
+        $licenseDefaults = batchDefaults($publisher);
         $licenseMark = $license ? row('SELECT texts,interval_seconds FROM license_watermarks WHERE license_id=?', [$id]) : null;
         $licenseMarkTexts = json_decode($licenseMark['texts'] ?? '[]', true) ?: [];
         $licenseOptions = $license ? row('SELECT * FROM license_options WHERE license_id=?', [$id]) : null;
@@ -707,6 +715,9 @@ try {
         unset($_SESSION['batch_results'], $_SESSION['batch_notice']);
     }
     if ($page === 'licenses') {
+        $licenseDefaults = batchDefaults($publisher);
+        $licensesNotice = $_SESSION['licenses_notice'] ?? '';
+        unset($_SESSION['licenses_notice']);
         $filterCourses = batchCourses($publisher);
         $search = is_string($_GET['q'] ?? null) ? trim(substr($_GET['q'], 0, 200)) : '';
         $courseFilter = (int) ($_GET['course'] ?? 0);

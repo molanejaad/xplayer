@@ -51,6 +51,28 @@ final class NativeApi {
         catch (Exception ignored) { }
     }
 
+    JSONObject examStart(long id) throws Exception {
+        return request("exam_start", new JSONObject().put("id", id));
+    }
+
+    JSONObject examSubmit(long id, long attempt, org.json.JSONArray answers) throws Exception {
+        return request("exam_submit", new JSONObject().put("id", id).put("attempt", attempt).put("answers", answers));
+    }
+
+    /** The picture of one exam question; only a viewer who may take the exam gets it. */
+    byte[] examImage(long id, int question) throws Exception {
+        HttpURLConnection conn = connect(new URL(ORIGIN + "/android-api.php?action=exam_image&id=" + id + "&q=" + question));
+        try {
+            conn.setRequestProperty("X-Videro-Device", device);
+            conn.setRequestProperty("User-Agent", agent);
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) throw new HttpFailure(status, "تصویر سؤال دریافت نشد.");
+            return read(conn.getInputStream(), 4 * 1024 * 1024);
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     void activate(String key) throws Exception {
         request("activate", new JSONObject().put("key", key));
     }

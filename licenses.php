@@ -105,6 +105,13 @@ function normalizeLicense(array $input, bool $fullOnly = false): array
             $normalized['device_limits'][$platform] = $value;
         }
     }
+    if (array_key_exists('total_device_limit', $input)) {
+        $total = $input['total_device_limit'];
+        if (!is_int($total) || $total < 0 || $total > 9) {
+            throw new DomainException('سقف کل دستگاه‌ها باید بین ۰ تا ۹ باشد.');
+        }
+        $normalized['total_device_limit'] = $total;
+    }
     return $normalized;
 }
 
@@ -134,6 +141,7 @@ function licenseForm(): array
     return normalizeLicense([
         'label' => field('label'),
         'device_limits' => $limits,
+        'total_device_limit' => filter_var($_POST['total_device_limit'] ?? 0, FILTER_VALIDATE_INT),
         'enabled' => isset($_POST['enabled']), 'courses' => $courses,
     ]);
 }
@@ -202,15 +210,19 @@ function writeLicense(int $publisher, int $id, array $input): array
     }
     unset($grant);
     if ($id) {
-        $license = row('SELECT id,public_id,web_device_limit,android_device_limit,windows_device_limit
+        $license = row('SELECT id,public_id,web_device_limit,android_device_limit,windows_device_limit,total_device_limit
             FROM licenses WHERE id=? AND publisher_id=? FOR UPDATE', [$id, $publisher]);
         if (!$license) {
             throw new DomainException('لایسنس یافت نشد.');
         }
         $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits($license);
         verifyPlatformLimits($id, $limits);
-        query('UPDATE licenses SET label=?,device_limit=?,web_device_limit=?,android_device_limit=?,windows_device_limit=?,enabled=? WHERE id=?',
-            [$input['label'], max(1, $limits['web']), $limits['web'], $limits['android'], $limits['windows'], (int) $input['enabled'], $id]);
+        $total = $input['total_device_limit'] ?? (int) $license['total_device_limit'];
+        if ($total > 0 && $total < totalActivationCount($id)) {
+            throw new DomainException('سقف کل دستگاه‌ها از تعداد دستگاه‌هایی که همین حالا فعال شده‌اند کمتر است.');
+        }
+        query('UPDATE licenses SET label=?,device_limit=?,web_device_limit=?,android_device_limit=?,windows_device_limit=?,total_device_limit=?,enabled=? WHERE id=?',
+            [$input['label'], max(1, $limits['web']), $limits['web'], $limits['android'], $limits['windows'], $total, (int) $input['enabled'], $id]);
         foreach (['license_courses', 'license_chapters', 'license_lessons', 'license_exclusions', 'license_lesson_visibility'] as $table) {
             query("DELETE FROM $table WHERE license_id=?", [$id]);
         }
@@ -219,10 +231,13 @@ function writeLicense(int $publisher, int $id, array $input): array
     } else {
         $reference = bin2hex(random_bytes(12));
         $key = licenseKey($reference, true);
-        $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits([]);
-        query('INSERT INTO licenses (label,viewer_contact,device_limit,web_device_limit,android_device_limit,windows_device_limit,enabled,publisher_id,key_hash,public_id,copy_ready)
-            VALUES (?,?,?,?,?,?,?,?,?,?,1)', [$input['label'], '', max(1, $limits['web']),
-                $limits['web'], $limits['android'], $limits['windows'], (int) $input['enabled'], $publisher, hash('sha256', $key), $reference]);
+        // Whatever the request leaves out comes from the publisher's default license settings.
+        $defaults = batchDefaults($publisher);
+        $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits($defaults);
+        $total = $input['total_device_limit'] ?? (int) $defaults['total_device_limit'];
+        query('INSERT INTO licenses (label,viewer_contact,device_limit,web_device_limit,android_device_limit,windows_device_limit,total_device_limit,enabled,publisher_id,key_hash,public_id,copy_ready)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,1)', [$input['label'], '', max(1, $limits['web']),
+                $limits['web'], $limits['android'], $limits['windows'], $total, (int) $input['enabled'], $publisher, hash('sha256', $key), $reference]);
         $id = (int) $db->lastInsertId();
     }
     foreach ($input['courses'] as $grant) {

@@ -200,7 +200,7 @@ namespace Videro.Windows
                 this.number = number;
                 allowed = PlayerService.Text(item, "allowed") == "True";
                 string type = PlayerService.Text(item, "kind");
-                kind = !allowed ? "قفل" : type == "text" ? "متن" : type == "link" ? "لینک ↗" : "ویدئو";
+                kind = !allowed ? "قفل" : type == "text" ? "متن" : type == "link" ? "لینک ↗" : type == "exam" ? "آزمون" : "ویدئو";
                 Text = PlayerService.Text(item, "title");
                 AccessibleName = Text + (allowed ? "" : "، قفل");
                 Dock = DockStyle.Top;

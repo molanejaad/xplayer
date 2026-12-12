@@ -57,8 +57,20 @@ try {
         }
         androidResponse(['ok' => true]);
     }
+    if (($action === 'exam_start' || $action === 'exam_submit') && $method === 'POST') {
+        $body = json_decode(file_get_contents('php://input', false, null, 0, 65536), true);
+        $lessonId = filter_var($body['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+        $action === 'exam_start' ? startExam($lessonId, browserHash())
+            : submitExam($lessonId, browserHash(), (int) ($body['attempt'] ?? 0), is_array($body['answers'] ?? null) ? $body['answers'] : []);
+        $lesson = playback($lessonId);
+        if (!$lesson || $lesson['kind'] !== 'exam') androidResponse(['error' => 'دسترسی این آزمون فعال نیست.'], 403);
+        androidResponse(examPayload($lesson, browserHash()));
+    }
     if ($method !== 'GET') {
         androidResponse(['error' => 'روش درخواست پشتیبانی نمی‌شود.'], 405);
+    }
+    if ($action === 'exam_image') {
+        sendExamImage($config, (int) ($_GET['id'] ?? 0), max(0, (int) ($_GET['q'] ?? 0)), null);
     }
     $browser = browserHash();
     claimLegacyAndroid($browser);
@@ -70,13 +82,11 @@ try {
             foreach ($course['chapters'] as $chapter) {
                 $lessons = [];
                 foreach ($chapter['lessons'] as $lesson) {
-                    // Exams are taken in the web player for now; the apps show them, and what they keep closed, as locked.
-                    $exam = $lesson['kind'] === 'exam';
+                    // A lesson behind a required exam the viewer has not passed explains why it is closed.
                     $lessons[] = [
                         'id' => (int) $lesson['id'], 'title' => $lesson['title'],
-                        'description' => $exam ? 'این آزمون فعلاً فقط در پلیر وب (app.videro.ir) برگزار می‌شود.'
-                            : (!empty($lesson['exam_lock']) ? 'این قسمت بعد از قبولی در آزمون «' . $lesson['exam_lock'] . '» باز می‌شود.' : $lesson['description']),
-                        'kind' => $exam ? 'text' : $lesson['kind'], 'allowed' => !$exam && !empty($allowed[$lesson['id']]['can_play']),
+                        'description' => !empty($lesson['exam_lock']) ? 'این قسمت بعد از قبولی در آزمون «' . $lesson['exam_lock'] . '» باز می‌شود.' : $lesson['description'],
+                        'kind' => $lesson['kind'], 'allowed' => !empty($allowed[$lesson['id']]['can_play']),
                     ];
                 }
                 $chapters[] = ['id' => (int) $chapter['id'], 'title' => $chapter['title'], 'lessons' => $lessons];
@@ -91,8 +101,9 @@ try {
     if ($action !== 'lesson') androidResponse(['error' => 'درخواست پیدا نشد.'], 404);
     $lessonId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $lesson = $lessonId ? playback($lessonId) : null;
-    if (!$lesson || $lesson['kind'] === 'exam') androidResponse(['error' => 'دسترسی این جلسه فعال نیست.'], 403);
+    if (!$lesson) androidResponse(['error' => 'دسترسی این جلسه فعال نیست.'], 403);
     $type = $lesson['kind'];
+    if ($type === 'exam') androidResponse(examPayload($lesson, $browser));
     if ($type === 'text') androidResponse(['kind' => 'text', 'body' => lessonText($lesson['source'])]);
     if ($type === 'link') androidResponse(['kind' => 'link', 'url' => $lesson['source']]);
     if ($type === 'video') androidResponse(['error' => 'ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.'], 422);

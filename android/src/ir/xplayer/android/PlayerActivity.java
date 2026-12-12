@@ -524,7 +524,7 @@ public final class PlayerActivity extends Activity {
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         line.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        line.addView(text(!allowed ? "قفل" : kind.equals("text") ? "متن" : kind.equals("link") ? "لینک" : "ویدئو", 12, FAINT, false));
+        line.addView(text(!allowed ? "قفل" : kind.equals("text") ? "متن" : kind.equals("link") ? "لینک" : kind.equals("exam") ? "آزمون" : "ویدئو", 12, FAINT, false));
         line.setClickable(true);
         line.setOnClickListener(v -> {
             if (allowed) { openLesson(course, lesson); return; }
@@ -577,6 +577,7 @@ public final class PlayerActivity extends Activity {
                     if (!visible(request)) { if (result != null) result.close(); return; }
                     stream = result;
                     if (kind.equals("hls") || kind.equals("video")) showPlayer(course, lesson, content);
+                    else if (kind.equals("exam")) showExam(course, lesson, content);
                     else showContent(course, lesson, content);
                 });
             } catch (Exception error) {
@@ -612,6 +613,220 @@ public final class PlayerActivity extends Activity {
             LinearLayout box = card();
             box.addView(support);
             add(body, box);
+        }
+    }
+
+    // ---------- Exams ----------
+
+    /** The course as the latest catalog has it, so lessons opened by passing an exam show up when going back. */
+    private JSONObject latest(JSONObject course) {
+        for (int i = 0; i < courses.length(); i++) {
+            JSONObject item = courses.optJSONObject(i);
+            if (item != null && item.optLong("id") == course.optLong("id")) return item;
+        }
+        return course;
+    }
+
+    /** An exam lesson, like the web player: summary and result, retry wait, or the questions with a countdown. */
+    private void showExam(JSONObject course, JSONObject lesson, JSONObject exam) {
+        screen(lesson.optString("title"), true, () -> showCourse(latest(course)));
+        final int request = generation;
+        final long skew = System.currentTimeMillis() / 1000 - exam.optLong("now");
+        String status = exam.optString("status");
+        if (status.equals("taking")) { showExamSheet(course, lesson, exam, request, skew); return; }
+        LinearLayout page = card();
+        String description = lesson.optString("description");
+        if (!description.isEmpty()) add(page, text(description, 14, MUTED, false), 12);
+        int pass = exam.optInt("pass", 50);
+        JSONObject result = exam.optJSONObject("result");
+        if (result != null) {
+            boolean passed = result.optBoolean("passed");
+            int ink = passed ? 0xff0c8a5c : RED;
+            LinearLayout box = row();
+            box.setBackground(rounded(passed ? 0xffe8f6ef : 0xfffdecee, 12, 0));
+            box.setPadding(dp(14), dp(12), dp(14), dp(12));
+            box.addView(text(persian(result.optInt("percent")) + "٪", 26, ink, true));
+            LinearLayout words = column();
+            words.setPadding(dp(14), 0, 0, 0);
+            add(words, text(passed ? "در این آزمون قبول شدید" : "در این آزمون قبول نشدید", 15, ink, true), 2);
+            add(words, text(persian(result.optInt("correct")) + " پاسخ درست از " + persian(result.optInt("total")) +
+                " سؤال · حداقل نمرهٔ قبولی " + persian(pass) + "٪", 12, MUTED, false), 0);
+            box.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            add(page, box, 14);
+        }
+        int minutes = exam.optInt("minutes");
+        add(page, text(persian(exam.optInt("count")) + " سؤال چهارگزینه‌ای", 14, NAVY, true), 4);
+        add(page, text(minutes > 0 ? "زمان: " + persian(minutes) + " دقیقه" : "بدون محدودیت زمان", 14, NAVY, true), 4);
+        add(page, text("حداقل نمرهٔ قبولی: " + persian(pass) + "٪", 14, NAVY, true), 12);
+        if (exam.optBoolean("required") && !status.equals("passed")) {
+            TextView note = text("تا در این آزمون قبول نشوید، قسمت‌های بعدی دوره برایتان باز نمی‌شود.", 13, 0xff8a3b0c, false);
+            note.setBackground(rounded(0xfffff3eb, 12, 0));
+            note.setPadding(dp(12), dp(10), dp(12), dp(10));
+            add(page, note, 12);
+        }
+        TextView error = text("", 13, RED, false);
+        if (status.equals("ready") && exam.optInt("count") > 0) {
+            TextView[] start = new TextView[1];
+            start[0] = button(exam.optBoolean("tried") ? "شرکت دوباره در آزمون" : "شروع آزمون", true, () -> {
+                enable(start[0], false);
+                sendExam(course, lesson, request, () -> api.examStart(lesson.optLong("id")), error, () -> enable(start[0], true));
+            });
+            add(page, start[0], 8);
+            if (minutes > 0) add(page, text("با زدن این دکمه زمان آزمون شروع می‌شود و با بستن برنامه متوقف نمی‌شود.", 12, MUTED, false), 4);
+        } else if (status.equals("waiting")) {
+            TextView wait = text("", 14, NAVY, false);
+            wait.setBackground(rounded(NAVY50, 12, 0));
+            wait.setPadding(dp(12), dp(10), dp(12), dp(10));
+            add(page, wait, 4);
+            long until = exam.optLong("wait_until");
+            Runnable[] tick = new Runnable[1];
+            tick[0] = () -> {
+                if (!visible(request)) return;
+                long left = until - (System.currentTimeMillis() / 1000 - skew);
+                if (left <= 0) { openLesson(course, lesson); return; }
+                wait.setText("می‌توانید " + (left >= 60 ? persian((left + 59) / 60) + " دقیقهٔ" : persian(left) + " ثانیهٔ") + " دیگر دوباره در آزمون شرکت کنید.");
+                timer.postDelayed(tick[0], 1000);
+            };
+            tick[0].run();
+        }
+        add(page, error, 0);
+        add(body, page, 12);
+        View support = supportLine(course);
+        if (support != null) {
+            LinearLayout box = card();
+            box.addView(support);
+            add(body, box);
+        }
+    }
+
+    private interface ExamCall { JSONObject call() throws Exception; }
+
+    private void sendExam(JSONObject course, JSONObject lesson, int request, ExamCall call, TextView error, Runnable failed) {
+        io.execute(() -> {
+            try {
+                JSONObject payload = call.call();
+                boolean passed = payload.optString("status").equals("passed");
+                JSONArray refreshed = null;
+                if (passed) {
+                    try { refreshed = api.catalog().getJSONArray("courses"); } catch (Exception ignored) { }
+                }
+                final JSONArray loaded = refreshed;
+                runOnUiThread(() -> {
+                    if (loaded != null) courses = loaded;
+                    if (visible(request)) showExam(course, lesson, payload);
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (!visible(request) || requireUpdate(failure)) return;
+                    error.setText(message(failure));
+                    failed.run();
+                });
+            }
+        });
+    }
+
+    private void showExamSheet(JSONObject course, JSONObject lesson, JSONObject exam, int request, long skew) {
+        long lessonId = lesson.optLong("id");
+        long deadline = exam.optLong("deadline");
+        JSONArray questions = exam.optJSONArray("questions");
+        int count = questions == null ? 0 : questions.length();
+        android.widget.RadioGroup[] groups = new android.widget.RadioGroup[count];
+        TextView clock = text(deadline > 0 ? "" : "بدون محدودیت زمان", 15, Color.WHITE, true);
+        clock.setBackground(rounded(NAVY, 12, 0));
+        clock.setPadding(dp(14), dp(10), dp(14), dp(10));
+        TextView answered = text("", 12, MUTED, false);
+        add(toolbar, clock, 6);
+        add(toolbar, answered, 10);
+        Runnable update = () -> {
+            int done = 0;
+            for (android.widget.RadioGroup group : groups) if (group != null && group.getCheckedRadioButtonId() != -1) done++;
+            answered.setText(persian(done) + " از " + persian(groups.length) + " سؤال پاسخ داده شده");
+        };
+        for (int i = 0; i < count; i++) {
+            JSONObject question = questions.optJSONObject(i);
+            if (question == null) continue;
+            LinearLayout box = card();
+            add(box, text(persian(i + 1) + ". " + question.optString("text"), 16, TEXT, true), 10);
+            if (question.optBoolean("image")) {
+                ImageView picture = new ImageView(this);
+                picture.setAdjustViewBounds(true);
+                picture.setMaxHeight(dp(260));
+                picture.setContentDescription("تصویر سؤال " + persian(i + 1));
+                add(box, picture, 10);
+                final int index = i;
+                io.execute(() -> {
+                    try {
+                        byte[] data = api.examImage(lessonId, index);
+                        android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+                        runOnUiThread(() -> { if (visible(request) && bitmap != null) picture.setImageBitmap(bitmap); });
+                    } catch (Exception ignored) { }
+                });
+            }
+            android.widget.RadioGroup group = new android.widget.RadioGroup(this);
+            JSONArray options = question.optJSONArray("options");
+            for (int n = 0; options != null && n < options.length(); n++) {
+                android.widget.RadioButton choice = new android.widget.RadioButton(this);
+                choice.setId(View.generateViewId());
+                choice.setTag(n);
+                choice.setText(options.optString(n));
+                choice.setTextSize(15);
+                choice.setTextColor(TEXT);
+                choice.setTypeface(regular);
+                choice.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL);
+                choice.setButtonTintList(ColorStateList.valueOf(NAVY));
+                choice.setMinHeight(dp(48));
+                choice.setPadding(dp(6), dp(8), dp(8), dp(8));
+                choice.setBackground(rounded(BG, 12, 0));
+                android.widget.RadioGroup.LayoutParams params = new android.widget.RadioGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                params.bottomMargin = dp(6);
+                group.addView(choice, params);
+            }
+            group.setOnCheckedChangeListener((g, id) -> update.run());
+            groups[i] = group;
+            add(box, group, 0);
+            add(body, box, 12);
+        }
+        TextView error = text("", 13, RED, false);
+        boolean[] sent = new boolean[1];
+        TextView[] submit = new TextView[1];
+        Runnable send = () -> {
+            if (sent[0]) return;
+            sent[0] = true;
+            enable(submit[0], false);
+            JSONArray answers = new JSONArray();
+            for (android.widget.RadioGroup group : groups) {
+                View checked = group == null ? null : group.findViewById(group.getCheckedRadioButtonId());
+                answers.put(checked == null ? JSONObject.NULL : checked.getTag());
+            }
+            sendExam(course, lesson, request, () -> api.examSubmit(lessonId, exam.optLong("attempt"), answers), error, () -> {
+                sent[0] = false;
+                enable(submit[0], true);
+            });
+        };
+        submit[0] = button("ثبت پاسخ‌ها و پایان آزمون", true, () -> {
+            int left = 0;
+            for (android.widget.RadioGroup group : groups) if (group == null || group.getCheckedRadioButtonId() == -1) left++;
+            if (left == 0) { send.run(); return; }
+            new AlertDialog.Builder(this).setTitle("پایان آزمون")
+                .setMessage(persian(left) + " سؤال بی‌پاسخ مانده است. آزمون تمام شود؟")
+                .setNegativeButton("ادامهٔ آزمون", null).setPositiveButton("پایان آزمون", (d, w) -> send.run()).show();
+        });
+        add(body, submit[0], 8);
+        add(body, error, 12);
+        update.run();
+        if (deadline > 0) {
+            Runnable[] tick = new Runnable[1];
+            tick[0] = () -> {
+                if (!visible(request) || sent[0]) return;
+                long left = Math.max(0, deadline - (System.currentTimeMillis() / 1000 - skew));
+                clock.setText("زمان باقی‌مانده  " + (left >= 3600 ? persian(left / 3600) + ":" : "") +
+                    persian(left % 3600 / 60 / 10) + persian(left % 3600 / 60 % 10) + ":" + persian(left % 60 / 10) + persian(left % 10));
+                clock.setBackground(rounded(left <= 60 ? RED : NAVY, 12, 0));
+                if (left == 0) { send.run(); return; }
+                timer.postDelayed(tick[0], 1000);
+            };
+            tick[0].run();
         }
     }
 

@@ -10,8 +10,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.0.0.0")]
 [assembly: System.Reflection.AssemblyTitle("ویدرو")]
 [assembly: System.Reflection.AssemblyProduct("Videro")]
 [assembly: System.Reflection.AssemblyCompany("Videro")]
@@ -21,7 +21,7 @@ namespace Videro.Windows
     internal sealed class PlayerService
     {
         // Raise this with every release, together with app_releases.windows.minimum_version on the server.
-        public const int Version = 3;
+        public const int Version = 4;
         public static readonly string Agent = "VideroWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
 #if VIDERO_LOCAL
         // Test build only (build.ps1 -Local): talks to the PHP dev server on this computer.
@@ -132,6 +132,33 @@ namespace Videro.Windows
                     throw new IOException("مهلت آفلاین تمام شده است. یک بار آنلاین پخش کنید.");
                 saved["offline_playback"] = true;
                 return saved;
+            }
+        }
+
+        public Task<Dictionary<string, object>> ExamStart(long id, CancellationToken cancellation)
+        {
+            return Api("exam_start", Json().Serialize(new { id }), cancellation);
+        }
+
+        public Task<Dictionary<string, object>> ExamSubmit(long id, long attempt, int?[] answers, CancellationToken cancellation)
+        {
+            return Api("exam_submit", Json().Serialize(new { id, attempt, answers }), cancellation);
+        }
+
+        /// <summary>The picture of one exam question; only a viewer who may take the exam gets it.</summary>
+        public async Task<byte[]> ExamImage(long id, int question, CancellationToken cancellation)
+        {
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            using (var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Origin, "windows-api.php?action=exam_image&id=" + id + "&q=" + question)))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                request.Headers.TryAddWithoutValidation("X-Videro-Device", device);
+                request.Headers.TryAddWithoutValidation("User-Agent", Agent);
+                using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
+                {
+                    if (!response.IsSuccessStatusCode) throw new IOException("تصویر سؤال دریافت نشد.");
+                    return await Read(response, 4 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
+                }
             }
         }
 

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/app.php';
 require __DIR__ . '/licenses.php';
+require __DIR__ . '/bulk-licenses.php';
 
 function apiResponse(array $body, int $status = 200): never
 {
@@ -112,6 +113,7 @@ try {
             'label' => $license['label'],
             'device_limit' => (int) $license['device_limit'],
             'device_limits' => platformLimits($license),
+            'total_device_limit' => (int) ($license['total_device_limit'] ?? 0),
             'enabled' => (bool) $license['enabled'],
             'courses' => $courses,
         ]);
