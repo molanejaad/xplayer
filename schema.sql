@@ -43,6 +43,7 @@ CREATE TABLE courses (
     title VARCHAR(180) NOT NULL,
     description TEXT NOT NULL,
     contact VARCHAR(2000) NOT NULL,
+    support VARCHAR(2000) NOT NULL DEFAULT '',
     FOREIGN KEY (publisher_id) REFERENCES publishers(id)
 ) ENGINE=InnoDB;
 
@@ -65,7 +66,7 @@ CREATE TABLE lessons (
     title VARCHAR(180) NOT NULL,
     description TEXT NOT NULL,
     position INT UNSIGNED NOT NULL DEFAULT 0,
-    kind ENUM('upload','video','link','text') NOT NULL,
+    kind ENUM('upload','video','link','text','exam') NOT NULL,
     source MEDIUMTEXT NOT NULL,
     video_status ENUM('processing','ready','failed') DEFAULT NULL,
     duration_seconds INT UNSIGNED DEFAULT NULL,
@@ -209,6 +210,23 @@ CREATE TABLE IF NOT EXISTS lesson_views (
     seconds INT UNSIGNED NOT NULL DEFAULT 0,
     PRIMARY KEY (license_id, lesson_id, day, platform),
     INDEX lesson_views_day (day),
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE,
+    FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS exam_attempts (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    lesson_id INT UNSIGNED NOT NULL,
+    license_id INT UNSIGNED NOT NULL,
+    started_at INT UNSIGNED NOT NULL,
+    finished_at INT UNSIGNED DEFAULT NULL,
+    correct SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    total SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    percent TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    passed TINYINT(1) NOT NULL DEFAULT 0,
+    answers TEXT DEFAULT NULL,
+    INDEX exam_attempts_license (license_id, lesson_id),
+    INDEX exam_attempts_lesson (lesson_id, finished_at),
     FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE,
     FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

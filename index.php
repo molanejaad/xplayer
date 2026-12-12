@@ -89,6 +89,9 @@ try {
         readfile($file);
         exit;
     }
+    if ($page === 'exam-image') {
+        sendExamImage($config, $id, max(0, (int) ($_GET['q'] ?? 0)), $publisher ?: null);
+    }
     if ($page === 'lesson-progress') {
         $token = $_GET['token'] ?? '';
         if (!$publisher || $_SERVER['REQUEST_METHOD'] !== 'GET' ||
@@ -120,6 +123,11 @@ try {
         if ($action === 'activate') {
             activate(field('key', 128));
             go('watch');
+        }
+        if ($action === 'exam_start' || $action === 'exam_submit') {
+            $action === 'exam_start' ? startExam($target, browserHash()) : submitExam($target, browserHash());
+            header('Location: ?page=watch&id=' . $target . '#lesson', true, 303);
+            exit;
         }
         if ($action === 'watch_ping') {
             session_write_close();
@@ -240,17 +248,16 @@ try {
             backToCourse($type === 'course' ? 0 : (int) ($_POST['return_course'] ?? 0));
         }
         if ($action === 'course') {
-            $contact = field('contact', 2000, false);
-            $values = [field('title'), field('description', 12000, false), $contact];
+            $values = [field('title'), field('description', 12000, false), field('contact', 2000, false), field('support', 2000, false)];
             $cover = uploadedCover();
             if ($target) {
                 owned('course', $target, $publisher);
-                query('UPDATE courses SET title=?,description=?,contact=? WHERE id=?', [...$values, $target]);
+                query('UPDATE courses SET title=?,description=?,contact=?,support=? WHERE id=?', [...$values, $target]);
                 if (!$cover && ($_POST['remove_cover'] ?? '') === '1') {
                     removeCover($config, $target);
                 }
             } else {
-                query('INSERT INTO courses (title,description,contact,publisher_id) VALUES (?,?,?,?)', [...$values, $publisher]);
+                query('INSERT INTO courses (title,description,contact,support,publisher_id) VALUES (?,?,?,?,?)', [...$values, $publisher]);
                 $target = (int) $db->lastInsertId();
             }
             if ($cover) {
@@ -331,31 +338,53 @@ try {
             header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . '#mini-course', true, 303);
             exit;
         }
+        if ($action === 'reorder') {
+            // Drag-and-drop order of the chapters of a course, or of the lessons of a chapter.
+            $ids = array_map('intval', explode(',', (string) ($_POST['order'] ?? '')));
+            $parent = owned($target ? 'chapter' : 'course', $target ?: (int) ($_POST['course'] ?? 0), $publisher);
+            $current = $target
+                ? query('SELECT id FROM lessons WHERE chapter_id=?', [$target])->fetchAll(PDO::FETCH_COLUMN)
+                : query('SELECT id FROM chapters WHERE course_id=? AND free_token IS NULL', [$parent['id']])->fetchAll(PDO::FETCH_COLUMN);
+            $sorted = $ids;
+            sort($sorted);
+            $current = array_map('intval', $current);
+            sort($current);
+            if ($sorted !== $current) {
+                throw new DomainException('فهرست تغییر کرده است. صفحه را تازه کنید و دوباره جابه‌جا کنید.');
+            }
+            transaction(function () use ($ids, $target) {
+                foreach ($ids as $index => $item) {
+                    query($target ? 'UPDATE lessons SET position=? WHERE id=?' : 'UPDATE chapters SET position=? WHERE id=?', [$index + 1, $item]);
+                }
+            });
+            backToCourse((int) ($_POST['return_course'] ?? 0));
+        }
         if ($action === 'chapter') {
             $title = field('title');
-            $position = max(0, min(999999, (int) ($_POST['position'] ?? 0)));
             if ($target) {
                 owned('chapter', $target, $publisher);
-                query('UPDATE chapters SET title=?,position=? WHERE id=?', [$title, $position, $target]);
+                query('UPDATE chapters SET title=? WHERE id=?', [$title, $target]);
             } else {
                 $course = (int) ($_POST['course'] ?? 0);
                 owned('course', $course, $publisher);
-                query('INSERT INTO chapters (course_id,title,position) VALUES (?,?,?)', [$course, $title, $position]);
+                query('INSERT INTO chapters (course_id,title,position) VALUES (?,?,(SELECT n FROM (SELECT COALESCE(MAX(position),0)+1 AS n FROM chapters WHERE course_id=?) t))',
+                    [$course, $title, $course]);
             }
             backToCourse((int) ($_POST['return_course'] ?? 0));
         }
         if ($action === 'lesson') {
             $title = field('title');
             $description = field('description', 12000, false);
-            $position = max(0, min(999999, (int) ($_POST['position'] ?? 0)));
             $lesson = $target ? owned('lesson', $target, $publisher) : null;
             $replaceVideo = ($lesson['kind'] ?? '') === 'video' &&
                 ($_FILES['video']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
             if ($lesson && !$replaceVideo) {
                 if ($lesson['kind'] === 'text') {
-                    query('UPDATE lessons SET title=?,description=?,position=?,source=? WHERE id=?', [$title, $description, $position, readLessonText(), $target]);
+                    query('UPDATE lessons SET title=?,description=?,source=? WHERE id=?', [$title, $description, readLessonText(), $target]);
+                } elseif ($lesson['kind'] === 'exam') {
+                    query('UPDATE lessons SET title=?,description=?,source=? WHERE id=?', [$title, $description, readExam($config, $lesson['source']), $target]);
                 } else {
-                    query('UPDATE lessons SET title=?,description=?,position=? WHERE id=?', [$title, $description, $position, $target]);
+                    query('UPDATE lessons SET title=?,description=? WHERE id=?', [$title, $description, $target]);
                 }
             } else {
                 $chapter = $replaceVideo ? (int) $lesson['chapter_id'] : (int) ($_POST['chapter'] ?? 0);
@@ -379,18 +408,22 @@ try {
                     }
                 }
                 $source = null;
-                $create = function () use ($chapter, $title, $description, $position, $kind, $config, &$source, $db, $replaceVideo, $target): int {
+                // A new lesson goes to the end of its chapter; the publisher reorders by dragging.
+                $position = (int) query('SELECT COALESCE(MAX(position),0)+1 FROM lessons WHERE chapter_id=?', [$chapter])->fetchColumn();
+                $create = function () use ($chapter, $parent, $title, $description, $position, $kind, $config, &$source, $db, $replaceVideo, $target): int {
                     $source = match ($kind) {
                         'upload' => uploadVideo($config, $source),
                         'link' => webUrl(field('source', 2000)),
                         'video' => throw new DomainException('برای پخش محافظت‌شده، ویدئو را آپلود کنید.'),
                         'text' => readLessonText(),
+                        'exam' => $parent['free_token'] === null ? readExam($config)
+                            : throw new DomainException('مینی‌دوره آزمون ندارد؛ آزمون را در فصل‌های دوره بسازید.'),
                         default => throw new DomainException('نوع محتوا را انتخاب کنید.'),
                     };
                     if ($replaceVideo) {
-                        $updated = query("UPDATE lessons SET title=?,description=?,position=?,kind='upload',source=?,video_status=?
+                        $updated = query("UPDATE lessons SET title=?,description=?,kind='upload',source=?,video_status=?
                             WHERE id=? AND chapter_id=? AND kind='video'",
-                            [$title, $description, $position, $source, hlsAsset($source) ? 'processing' : null, $target, $chapter]);
+                            [$title, $description, $source, hlsAsset($source) ? 'processing' : null, $target, $chapter]);
                         if ($updated->rowCount() !== 1) throw new DomainException('جلسه تغییر کرده است. صفحه را تازه کنید.');
                         return $target;
                     }
@@ -720,6 +753,7 @@ try {
         $playing = $id ? playback($id) : null;
         $playingWatermark = $playing && in_array($playing['kind'], ['upload', 'video'], true)
             ? lessonWatermark($id) : null;
+        $examState = $playing && $playing['kind'] === 'exam' ? examState($playing, $browser) : null;
         $activeCourseId = (int) ($playing['course_id'] ?? $_GET['course'] ?? 0);
         $activeCourse = null;
         foreach ($watchCourses as $course) {

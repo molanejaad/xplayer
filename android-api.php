@@ -70,16 +70,20 @@ try {
             foreach ($course['chapters'] as $chapter) {
                 $lessons = [];
                 foreach ($chapter['lessons'] as $lesson) {
+                    // Exams are taken in the web player for now; the apps show them, and what they keep closed, as locked.
+                    $exam = $lesson['kind'] === 'exam';
                     $lessons[] = [
-                        'id' => (int) $lesson['id'], 'title' => $lesson['title'], 'description' => $lesson['description'],
-                        'kind' => $lesson['kind'], 'allowed' => !empty($allowed[$lesson['id']]['can_play']),
+                        'id' => (int) $lesson['id'], 'title' => $lesson['title'],
+                        'description' => $exam ? 'این آزمون فعلاً فقط در پلیر وب (app.videro.ir) برگزار می‌شود.'
+                            : (!empty($lesson['exam_lock']) ? 'این قسمت بعد از قبولی در آزمون «' . $lesson['exam_lock'] . '» باز می‌شود.' : $lesson['description']),
+                        'kind' => $exam ? 'text' : $lesson['kind'], 'allowed' => !$exam && !empty($allowed[$lesson['id']]['can_play']),
                     ];
                 }
                 $chapters[] = ['id' => (int) $chapter['id'], 'title' => $chapter['title'], 'lessons' => $lessons];
             }
             $courses[] = [
                 'id' => (int) $course['id'], 'title' => $course['title'], 'description' => $course['description'],
-                'contact' => $course['contact'], 'cover' => coverUrl($config, (int) $course['id']), 'chapters' => $chapters,
+                'contact' => $course['contact'], 'support' => $course['support'] ?? '', 'cover' => coverUrl($config, (int) $course['id']), 'chapters' => $chapters,
             ];
         }
         androidResponse(['courses' => $courses]);
@@ -87,7 +91,7 @@ try {
     if ($action !== 'lesson') androidResponse(['error' => 'درخواست پیدا نشد.'], 404);
     $lessonId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $lesson = $lessonId ? playback($lessonId) : null;
-    if (!$lesson) androidResponse(['error' => 'دسترسی این جلسه فعال نیست.'], 403);
+    if (!$lesson || $lesson['kind'] === 'exam') androidResponse(['error' => 'دسترسی این جلسه فعال نیست.'], 403);
     $type = $lesson['kind'];
     if ($type === 'text') androidResponse(['kind' => 'text', 'body' => lessonText($lesson['source'])]);
     if ($type === 'link') androidResponse(['kind' => 'link', 'url' => $lesson['source']]);

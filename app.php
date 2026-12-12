@@ -296,7 +296,7 @@ function catalog(int $publisher): array
     foreach ($courses as &$course) {
         $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($chapters as &$chapter) {
-            $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,CASE WHEN kind='text' THEN source END AS body,
+            $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,CASE WHEN kind IN ('text','exam') THEN source END AS body,
                 (kind='upload' AND source LIKE 'hls:%') AS is_hls
                 FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
         }
@@ -387,7 +387,8 @@ function copyLicense(int $publisher, int $id, bool $replaceLegacy): string
 
 function deleteContent(string $type, int $id, int $publisher, array $config): void
 {
-    $files = transaction(function () use ($type, $id, $publisher) {
+    $exams = [];
+    $files = transaction(function () use ($type, $id, $publisher, &$exams) {
         $content = owned($type, $id, $publisher);
         $courseId = match ($type) {
             'course' => $id,
@@ -408,6 +409,7 @@ function deleteContent(string $type, int $id, int $publisher, array $config): vo
                 ? query('SELECT * FROM lessons WHERE id=? FOR UPDATE', [$id])->fetchAll()
                 : query('SELECT * FROM lessons WHERE chapter_id=? FOR UPDATE', [$chapterId])->fetchAll();
             foreach ($lessons as $lesson) {
+                if ($lesson['kind'] === 'exam') $exams[] = $lesson['source'];
                 query('DELETE FROM license_lessons WHERE lesson_id=?', [$lesson['id']]);
                 query('DELETE FROM lessons WHERE id=?', [$lesson['id']]);
                 if ($lesson['kind'] === 'upload') {
@@ -428,6 +430,9 @@ function deleteContent(string $type, int $id, int $publisher, array $config): vo
         }
         return $files;
     });
+    foreach ($exams as $exam) {
+        removeExamImages($config, $exam);
+    }
     foreach ($files as $file) {
         if ($asset = hlsAsset($file)) {
             finishHlsDeletion($config, $asset);

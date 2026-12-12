@@ -3,11 +3,13 @@ for (const form of document.querySelectorAll('.lesson-form')) {
     const file = form.querySelector('[data-file]');
     const url = form.querySelector('[data-url]');
     const text = form.querySelector('[data-text]');
+    const exam = form.querySelector('[data-exam]');
     const sync = () => {
         const type = form.elements.kind.value;
         file.hidden = type !== 'upload';
         url.hidden = !['link', 'video'].includes(type);
         text.hidden = type !== 'text';
+        if (exam) exam.hidden = type !== 'exam';
         file.querySelector('input').required = !file.hidden;
         url.querySelector('input').required = !url.hidden;
     };
@@ -15,6 +17,94 @@ for (const form of document.querySelectorAll('.lesson-form')) {
         if (event.target.name === 'kind') sync();
     });
     sync();
+}
+
+// Exam editor: questions can be added and removed; each has a text, an optional picture and four options.
+for (const editor of document.querySelectorAll('[data-exam-editor]')) {
+    const list = editor.querySelector('[data-exam-questions]');
+    const template = editor.querySelector('[data-exam-template]');
+    const number = new Intl.NumberFormat('fa-IR');
+    let next = Date.now();
+    const renumber = () => {
+        const questions = list.querySelectorAll('[data-exam-question]');
+        questions.forEach((question, index) => {
+            question.querySelector('[data-exam-num]').textContent = number.format(index + 1);
+            question.querySelector('[data-exam-remove]').hidden = questions.length === 1;
+        });
+    };
+    editor.querySelector('[data-exam-add]').addEventListener('click', () => {
+        list.insertAdjacentHTML('beforeend', template.innerHTML.replaceAll('__K__', String(next++)));
+        renumber();
+        list.lastElementChild.querySelector('textarea').focus();
+    });
+    list.addEventListener('click', (event) => {
+        const remove = event.target.closest('[data-exam-remove]');
+        if (remove) {
+            remove.closest('[data-exam-question]').remove();
+            renumber();
+        }
+        const image = event.target.closest('[data-exam-image-remove]');
+        if (image) {
+            const question = image.closest('[data-exam-question]');
+            image.closest('[data-exam-image-current]').remove();
+            question.querySelector('[data-exam-image-name]').textContent = 'افزودن تصویر به سؤال (اختیاری)';
+        }
+    });
+    list.addEventListener('change', (event) => {
+        if (event.target.type !== 'file') return;
+        const name = event.target.files[0]?.name;
+        event.target.closest('label').querySelector('[data-exam-image-name]').textContent = name || 'افزودن تصویر به سؤال (اختیاری)';
+    });
+    renumber();
+}
+
+// Exam sheet: a countdown that sends the answers when time is up, and a check for unanswered questions.
+for (const sheet of document.querySelectorAll('[data-exam-sheet]')) {
+    const questions = sheet.querySelectorAll('.exam-sheet-list > li');
+    const answered = sheet.querySelector('[data-exam-answered]');
+    const number = new Intl.NumberFormat('fa-IR');
+    let finishing = false;
+    const count = () => sheet.querySelectorAll('.exam-choice input:checked').length;
+    const update = () => { answered.textContent = number.format(count()) + ' از ' + number.format(questions.length) + ' سؤال پاسخ داده شده'; };
+    sheet.addEventListener('change', update);
+    update();
+    sheet.addEventListener('submit', (event) => {
+        const left = questions.length - count();
+        if (!finishing && left > 0 && !confirm(number.format(left) + ' سؤال بی‌پاسخ مانده است. آزمون تمام شود؟')) event.preventDefault();
+    });
+    const deadline = Number(sheet.dataset.deadline);
+    const clock = sheet.querySelector('[data-exam-clock]');
+    if (deadline && clock) {
+        const skew = Date.now() / 1000 - Number(sheet.dataset.now);
+        const two = new Intl.NumberFormat('fa-IR', { minimumIntegerDigits: 2 });
+        const tick = () => {
+            const left = Math.max(0, Math.round(deadline + skew - Date.now() / 1000));
+            const hours = Math.floor(left / 3600);
+            clock.textContent = (hours ? number.format(hours) + ':' : '') + two.format(Math.floor(left % 3600 / 60)) + ':' + two.format(left % 60);
+            clock.closest('.exam-timer').classList.toggle('ending', left <= 60);
+            if (left === 0 && !finishing) {
+                finishing = true;
+                sheet.requestSubmit();
+                return;
+            }
+            setTimeout(tick, 1000);
+        };
+        tick();
+    }
+}
+
+// Retry delay after a failed exam: count down and reload when the exam can be taken again.
+for (const wait of document.querySelectorAll('[data-exam-wait]')) {
+    const clock = wait.querySelector('[data-exam-clock]');
+    const skew = Date.now() / 1000 - Number(wait.dataset.now);
+    const number = new Intl.NumberFormat('fa-IR');
+    const tick = () => {
+        const left = Math.round(Number(wait.dataset.until) + skew - Date.now() / 1000);
+        if (left <= 0) { location.reload(); return; }
+        clock.textContent = left >= 60 ? number.format(Math.ceil(left / 60)) + ' دقیقهٔ' : number.format(left) + ' ثانیهٔ';
+        setTimeout(tick, 1000);
+    };
+    tick();
 }
 
 // Mini course outline: chapters can be added and removed; each keeps a title and one line per part.
@@ -116,6 +206,86 @@ document.addEventListener('click', (event) => {
     }
     if (event.target instanceof HTMLDialogElement) event.target.close();
 });
+
+// A link to ?page=courses&course=N#course-settings opens that dialog.
+if (location.hash.length > 1) {
+    const linked = document.getElementById(location.hash.slice(1) + '-dialog');
+    if (linked instanceof HTMLDialogElement) linked.showModal();
+}
+
+// Reordering chapters or lessons by dragging. [data-reorder-start="x"] turns on sorting inside #x,
+// whose own [data-reorder-item] children can then be dragged; its [data-reorder-bar] saves or cancels.
+{
+    const own = (scope, selector) => [...scope.querySelectorAll(selector)].filter(element =>
+        element.parentElement.closest('[data-reorder]') === scope);
+    let active = null;
+    const finish = (scope, restore) => {
+        if (restore) {
+            for (const item of scope.originalOrder) item.parentElement.insertBefore(item, scope.orderAnchor);
+        }
+        scope.classList.remove('reordering');
+        document.body.classList.remove('reorder-mode');
+        own(scope, '[data-reorder-bar]')[0].hidden = true;
+        active = null;
+    };
+    document.addEventListener('click', (event) => {
+        const start = event.target.closest('[data-reorder-start]');
+        if (start) {
+            const scope = document.getElementById(start.dataset.reorderStart);
+            if (!scope || active) return;
+            active = scope;
+            scope.originalOrder = own(scope, '[data-reorder-item]');
+            scope.orderAnchor = scope.originalOrder[scope.originalOrder.length - 1]?.nextSibling ?? null;
+            scope.classList.add('reordering');
+            document.body.classList.add('reorder-mode');
+            const bar = own(scope, '[data-reorder-bar]')[0];
+            bar.hidden = false;
+            bar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            return;
+        }
+        const cancel = event.target.closest('[data-reorder-cancel]');
+        if (cancel) finish(cancel.closest('[data-reorder]'), true);
+    });
+    document.addEventListener('submit', (event) => {
+        const bar = event.target.closest('[data-reorder-bar]');
+        if (!bar) return;
+        bar.querySelector('[data-reorder-order]').value = own(bar.closest('[data-reorder]'), '[data-reorder-item]')
+            .map(item => item.dataset.reorderItem).join(',');
+    });
+    document.addEventListener('pointerdown', (event) => {
+        if (!active || event.button !== 0) return;
+        const item = event.target.closest('[data-reorder-item]');
+        if (!item || item.parentElement.closest('[data-reorder]') !== active) return;
+        event.preventDefault();
+        item.classList.add('dragging');
+        item.setPointerCapture(event.pointerId);
+        const move = (moveEvent) => {
+            const siblings = own(active, '[data-reorder-item]').filter(other => other !== item);
+            const before = siblings.find(other => {
+                const box = other.getBoundingClientRect();
+                return moveEvent.clientY < box.top + box.height / 2;
+            });
+            if (before) {
+                if (item.nextElementSibling !== before) before.parentElement.insertBefore(item, before);
+            } else {
+                const last = siblings[siblings.length - 1];
+                if (last && last.nextElementSibling !== item) last.after(item);
+            }
+            const edge = 60;
+            if (moveEvent.clientY < edge) window.scrollBy(0, -12);
+            else if (moveEvent.clientY > innerHeight - edge) window.scrollBy(0, 12);
+        };
+        const stop = () => {
+            item.classList.remove('dragging');
+            item.removeEventListener('pointermove', move);
+            item.removeEventListener('pointerup', stop);
+            item.removeEventListener('pointercancel', stop);
+        };
+        item.addEventListener('pointermove', move);
+        item.addEventListener('pointerup', stop);
+        item.addEventListener('pointercancel', stop);
+    });
+}
 
 // Mobile sidebar.
 const sidebar = document.getElementById('sidebar');

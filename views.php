@@ -76,6 +76,8 @@ function icon(string $name, int $size = 20): string
         'play' => '<path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
         'logout' => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/>',
         'plus' => '<path d="M12 5v14M5 12h14"/>',
+        'move' => '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>',
+        'grip' => '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
         'edit' => '<path d="m14 6 4 4M4 20l5-1L20 8l-4-4L5 15l-1 5Z"/>',
         'trash' => '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
         'copy' => '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
@@ -88,6 +90,7 @@ function icon(string $name, int $size = 20): string
         'globe' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
         'phone' => '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
         'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'exam' => '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 12l2 2 4-4M8.5 17h7"/>',
         'eye' => '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><circle cx="12" cy="12" r="3"/>',
         'trend' => '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
         'monitor' => '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
@@ -108,7 +111,7 @@ function icon(string $name, int $size = 20): string
 
 function lessonIcon(string $kind): string
 {
-    return icon(['text' => 'text', 'link' => 'link'][$kind] ?? 'video', 18);
+    return icon(['text' => 'text', 'link' => 'link', 'exam' => 'exam'][$kind] ?? 'video', 18);
 }
 
 function titleInput(string $value = '', string $placeholder = ''): void
@@ -116,9 +119,29 @@ function titleInput(string $value = '', string $placeholder = ''): void
     echo '<label>عنوان<input name="title" maxlength="180" required value="' . e($value) . '"' . ($placeholder !== '' ? ' placeholder="' . e($placeholder) . '"' : '') . '></label>';
 }
 
-function positionInput(int $value = 0): void
+// Bar shown while the publisher drags chapters or lessons into a new order.
+function reorderBar(array $values, string $hint): void
 {
-    echo '<label>ترتیب نمایش<input type="number" name="position" min="0" max="999999" value="' . $value . '"><small>عدد کوچک‌تر بالاتر نمایش داده می‌شود.</small></label>';
+    ?>
+    <form method="post" class="reorder-bar" data-reorder-bar hidden>
+        <?php form('reorder', $values); ?>
+        <input type="hidden" name="order" data-reorder-order>
+        <span><?= icon('move', 16) ?><?= e($hint) ?></span>
+        <div class="actions"><button class="accent">ذخیرهٔ تغییرات</button><button type="button" class="plain" data-reorder-cancel>لغو تغییرات</button></div>
+    </form>
+    <?php
+}
+
+function courseTextFields(array $course = []): void
+{
+    ?>
+    <label>پیام قسمت‌های قفل‌شده <small>(اختیاری)</small>
+        <input name="contact" maxlength="2000" value="<?= e($course['contact'] ?? '') ?>" placeholder="مثلاً برای خرید این قسمت به آیدی تلگرام ‎@videro_support پیام بدهید">
+        <small>وقتی در لایسنس، قسمتی را برای خریدار باز نکنید و آن قسمت «با قفل» نمایش داده شود، خریدار با زدن روی آن همین متن را می‌بیند. مثلاً راه خرید یا ارتقای دسترسی را بنویسید.</small></label>
+    <label>پشتیبانی دوره <small>(اختیاری)</small>
+        <input name="support" maxlength="2000" value="<?= e($course['support'] ?? '') ?>" placeholder="آیدی تلگرام، شمارهٔ تماس یا لینک صفحهٔ پشتیبانی">
+        <small>زیر پلیر، در وب، ویندوز و اندروید با عنوان «پشتیبانی دوره» به خریدار نمایش داده می‌شود. اگر خالی بماند، چیزی نمایش داده نمی‌شود.</small></label>
+    <?php
 }
 
 function coverInput(?string $url = null): void
@@ -218,6 +241,120 @@ function deleteForm(string $type, int $id, string $label, string $confirmation, 
     <?php
 }
 
+/** The exam editor: settings, then multiple-choice questions with an optional picture each. */
+function examEditor(?string $source = null, int $lessonId = 0): void
+{
+    $exam = $source === null ? ['minutes' => 30, 'pass' => 50, 'retry' => 30, 'required' => false, 'questions' => []] : examData($source);
+    $questions = $exam['questions'] ?: [['text' => '', 'image' => null, 'options' => [], 'answer' => 0]];
+    ?>
+    <div class="exam-editor" data-exam-editor>
+        <div class="exam-settings">
+            <label>زمان آزمون (دقیقه)<input type="number" name="exam_minutes" min="0" max="600" value="<?= (int) $exam['minutes'] ?>"><small>۰ یعنی بدون محدودیت زمان</small></label>
+            <label>حداقل نمرهٔ قبولی (درصد)<input type="number" name="exam_pass" min="1" max="100" value="<?= (int) $exam['pass'] ?>"><small>مثلاً ۵۰ یعنی نصف پاسخ‌ها درست باشد</small></label>
+            <label>فاصلهٔ شرکت دوباره (دقیقه)<input type="number" name="exam_retry" min="0" max="10080" value="<?= (int) $exam['retry'] ?>"><small>اگر قبول نشود، بعد از این مدت دوباره شرکت می‌کند</small></label>
+        </div>
+        <label class="check exam-required"><input type="checkbox" name="exam_required" value="1"<?= checked($exam['required']) ?>> <span><b>پیش‌نیاز قسمت‌های بعدی</b><small>تا خریدار در این آزمون قبول نشود، قسمت‌های بعد از آن در همین دوره برایش قفل می‌ماند.</small></span></label>
+        <div class="exam-questions" data-exam-questions>
+            <?php foreach ($questions as $index => $question) examQuestion((string) $index, $question, $lessonId, $index); ?>
+        </div>
+        <button type="button" class="plain exam-add" data-exam-add><?= icon('plus', 16) ?>افزودن سؤال</button>
+        <template data-exam-template><?php examQuestion('__K__', ['text' => '', 'image' => null, 'options' => [], 'answer' => 0], 0, 0); ?></template>
+    </div>
+    <?php
+}
+
+function examQuestion(string $key, array $question, int $lessonId, int $index): void
+{
+    $options = array_pad(array_values($question['options'] ?? []), 4, '');
+    ?>
+    <fieldset class="exam-question" data-exam-question>
+        <div class="exam-question-head"><b>سؤال <span data-exam-num></span></b><button type="button" class="icon-button" data-exam-remove title="حذف سؤال" aria-label="حذف سؤال"><?= icon('trash', 16) ?></button></div>
+        <textarea name="q_text[<?= e($key) ?>]" rows="2" maxlength="2000" placeholder="متن سؤال" aria-label="متن سؤال"><?= e($question['text'] ?? '') ?></textarea>
+        <div class="exam-image">
+            <?php if (!empty($question['image']) && $lessonId): ?>
+                <span class="exam-image-current" data-exam-image-current>
+                    <img src="?page=exam-image&amp;id=<?= $lessonId ?>&amp;q=<?= $index ?>" alt="تصویر سؤال">
+                    <input type="hidden" name="q_keep_image[<?= e($key) ?>]" value="<?= e($question['image']) ?>">
+                    <button type="button" class="plain" data-exam-image-remove><?= icon('trash', 14) ?>حذف تصویر</button>
+                </span>
+            <?php endif; ?>
+            <label class="exam-image-pick"><?= icon('plus', 15) ?><span data-exam-image-name><?= empty($question['image']) ? 'افزودن تصویر به سؤال (اختیاری)' : 'عوض کردن تصویر' ?></span><input type="file" name="q_image[<?= e($key) ?>]" accept="image/jpeg,image/png,image/webp"></label>
+        </div>
+        <div class="exam-options">
+            <?php foreach ($options as $option => $value): ?>
+                <div class="exam-option">
+                    <label title="گزینهٔ درست"><input type="radio" name="q_answer[<?= e($key) ?>]" value="<?= $option ?>"<?= checked((int) ($question['answer'] ?? 0) === $option) ?>><span><?= icon('check', 14) ?></span><span class="visually-hidden">گزینهٔ درست</span></label>
+                    <input name="q_options[<?= e($key) ?>][<?= $option ?>]" maxlength="500" value="<?= e($value) ?>" placeholder="گزینهٔ <?= fa($option + 1) ?>" aria-label="گزینهٔ <?= fa($option + 1) ?>">
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <small class="muted">دایرهٔ کنار پاسخ درست را بزنید تا سبز شود. گزینه‌های خالی نمایش داده نمی‌شوند.</small>
+    </fieldset>
+    <?php
+}
+
+/** The exam as the viewer sees it in the web player. */
+function examView(array $lesson, array $state, string $courseTitle): void
+{
+    $exam = $state['exam'];
+    $count = count($exam['questions']);
+    $last = $state['attempts'][0] ?? null;
+    $lessonId = (int) $lesson['id'];
+    ?>
+    <div class="card reading-card exam-card">
+        <p class="eyebrow"><?= e($courseTitle) ?></p>
+        <h1><?= e($lesson['title']) ?></h1>
+        <?php if ($lesson['description']): ?><p><?= e($lesson['description']) ?></p><?php endif; ?>
+        <?php if ($state['status'] === 'taking'): $attempt = $state['attempt'];
+            $deadline = $exam['minutes'] ? (int) $attempt['started_at'] + $exam['minutes'] * 60 : 0; ?>
+            <form method="post" class="exam-sheet" data-exam-sheet data-deadline="<?= $deadline ?>" data-now="<?= time() ?>">
+                <?php form('exam_submit', ['id' => $lessonId, 'attempt' => (int) $attempt['id']]); ?>
+                <?php if ($deadline): ?><div class="exam-timer" role="timer"><?= icon('clock', 18) ?>زمان باقی‌مانده <b data-exam-clock></b></div><?php endif; ?>
+                <ol class="exam-sheet-list">
+                    <?php foreach ($exam['questions'] as $index => $question): ?>
+                        <li><fieldset>
+                            <legend><span class="exam-q-num"><?= fa($index + 1) ?></span><span><?= nl2br(e($question['text'])) ?></span></legend>
+                            <?php if (!empty($question['image'])): ?><img class="exam-q-image" src="?page=exam-image&amp;id=<?= $lessonId ?>&amp;q=<?= $index ?>" alt="تصویر سؤال <?= fa($index + 1) ?>" loading="lazy"><?php endif; ?>
+                            <div class="exam-choices">
+                                <?php foreach ($question['options'] as $option => $text): ?>
+                                    <label class="exam-choice"><input type="radio" name="answer[<?= $index ?>]" value="<?= $option ?>"><span><?= e($text) ?></span></label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset></li>
+                    <?php endforeach; ?>
+                </ol>
+                <div class="exam-submit"><span class="muted" data-exam-answered></span><button class="accent">ثبت پاسخ‌ها و پایان آزمون</button></div>
+            </form>
+        <?php else: ?>
+            <?php if ($last && $last['finished_at'] !== null): $shown = $state['status'] === 'passed' ? $state['attempt'] : $last; ?>
+                <div class="exam-result <?= $shown['passed'] ? 'pass' : 'fail' ?>">
+                    <span class="exam-score"><?= fa((int) $shown['percent']) ?>٪</span>
+                    <div><b><?= $shown['passed'] ? 'در این آزمون قبول شدید' : 'در این آزمون قبول نشدید' ?></b>
+                        <small><?= fa((int) $shown['correct']) ?> پاسخ درست از <?= fa((int) $shown['total']) ?> سؤال · حداقل نمرهٔ قبولی <?= fa($exam['pass']) ?>٪</small></div>
+                </div>
+            <?php endif; ?>
+            <ul class="exam-facts">
+                <li><?= icon('text', 16) ?><?= fa($count) ?> سؤال چهارگزینه‌ای</li>
+                <li><?= icon('clock', 16) ?><?= $exam['minutes'] ? 'زمان: ' . fa($exam['minutes']) . ' دقیقه' : 'بدون محدودیت زمان' ?></li>
+                <li><?= icon('check', 16) ?>حداقل نمرهٔ قبولی: <?= fa($exam['pass']) ?>٪</li>
+            </ul>
+            <?php if ($exam['required'] && $state['status'] !== 'passed'): ?>
+                <p class="notice">تا در این آزمون قبول نشوید، قسمت‌های بعدی دوره برایتان باز نمی‌شود.</p>
+            <?php endif; ?>
+            <?php if ($state['status'] === 'ready' && $count): ?>
+                <form method="post" class="exam-start">
+                    <?php form('exam_start', ['id' => $lessonId]); ?>
+                    <button class="accent"><?= $last ? 'شرکت دوباره در آزمون' : 'شروع آزمون' ?></button>
+                    <?php if ($exam['minutes']): ?><small class="muted">با زدن این دکمه زمان آزمون شروع می‌شود و با بستن صفحه متوقف نمی‌شود.</small><?php endif; ?>
+                </form>
+            <?php elseif ($state['status'] === 'waiting'): ?>
+                <p class="exam-wait" data-exam-wait data-until="<?= (int) $state['wait_until'] ?>" data-now="<?= time() ?>">می‌توانید <b data-exam-clock><?= fa((int) ceil(($state['wait_until'] - time()) / 60)) ?> دقیقهٔ</b> دیگر دوباره در آزمون شرکت کنید.</p>
+            <?php endif; ?>
+        <?php endif; ?>
+    </div>
+    <?php
+}
+
 function textEditor(string $value = ''): void
 {
     ?>
@@ -249,11 +386,11 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
         <div class="playlist-head"><h2>دوره‌های من</h2><span class="muted"><?= fa(count($watchCourses)) ?> دوره</span></div>
         <?php if (!$watchCourses): ?><p class="playlist-empty">پس از فعال‌سازی کلید، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
         <?php foreach ($watchCourses as $course): ?>
-            <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] || count($watchCourses) === 1 ? ' open' : '' ?>>
+            <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
                 <summary><?= e($course['title']) ?></summary>
                 <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره</a>
                 <?php foreach ($course['chapters'] as $chapterIndex => $chapter): ?>
-                    <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] || (!$playing && $chapterIndex === 0) ? ' open' : '' ?>>
+                    <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
                         <summary><?= e($chapter['title']) ?></summary>
                         <?php $number = 0; foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; $number++; ?>
                             <?php if (isset($allowed[$lessonId])): ?>
@@ -261,13 +398,14 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
                                     <?= $lesson['kind'] === 'link' ? 'target="_blank" rel="noopener noreferrer"' : '' ?><?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
                                     <span class="watch-num"><?= $id === $lessonId ? icon('play', 12) : fa($number) ?></span>
                                     <span class="watch-title"><?= e($lesson['title']) ?></span>
-                                    <small><?= $lesson['kind'] === 'link' ? 'لینک ↗' : ($lesson['kind'] === 'text' ? 'متن' : 'ویدئو') ?></small>
+                                    <small><?= ['link' => 'لینک ↗', 'text' => 'متن', 'exam' => 'آزمون'][$lesson['kind']] ?? 'ویدئو' ?></small>
                                 </a>
                             <?php else: ?>
                                 <details class="watch-locked" data-locked="<?= $lessonId ?>">
                                     <summary><span class="watch-num"><?= icon('lock', 13) ?></span><span class="watch-title"><?= e($lesson['title']) ?></span></summary>
                                     <?php if ($lesson['description']): ?><p><?= e($lesson['description']) ?></p><?php endif; ?>
-                                    <p>این قسمت در لایسنس شما باز نیست.<?php if ($course['contact'] !== ''): ?> برای دسترسی: <bdi><?= e($course['contact']) ?></bdi><?php endif; ?></p>
+                                    <?php if (!empty($lesson['exam_lock'])): ?><p>این قسمت بعد از قبولی در آزمون «<?= e($lesson['exam_lock']) ?>» باز می‌شود.</p>
+                                    <?php else: ?><p><?= $course['contact'] !== '' ? '<bdi>' . e($course['contact']) . '</bdi>' : 'این قسمت در لایسنس شما باز نیست.' ?></p><?php endif; ?>
                                 </details>
                             <?php endif; ?>
                         <?php endforeach; ?>
@@ -528,6 +666,16 @@ if ($page === 'courses') {
                     </div>
                 <?php endforeach; ?>
             </div>
+            <div class="download-help">
+                <div>
+                    <b><?= icon('monitor', 16) ?>نصب روی ویندوز</b>
+                    <p>اگر مرورگر هنگام دانلود فایل را بررسی کرد یا هشدار داد، صبر کنید و بعد «<bdi dir="ltr">Keep</bdi>» (نگه‌داشتن) را بزنید. اگر هنگام اجرا صفحهٔ آبی ویندوز آمد، «<bdi dir="ltr">More info</bdi>» و بعد «<bdi dir="ltr">Run anyway</bdi>» را بزنید.</p>
+                </div>
+                <div>
+                    <b><?= icon('phone', 16) ?>نصب روی اندروید</b>
+                    <p>اگر مرورگر هشدار داد، «دانلود در هر صورت» را بزنید. هنگام نصب، اگر گوشی خواست، به مرورگر یا برنامهٔ مدیریت فایل اجازهٔ «نصب برنامه‌های ناشناس» بدهید. اگر <bdi dir="ltr">Play Protect</bdi> هشدار داد، «جزئیات بیشتر» و بعد «نصب در هر صورت» را بزنید.</p>
+                </div>
+            </div>
         </div>
     </section>
 
@@ -745,8 +893,7 @@ if ($page === 'courses') {
     <dialog class="modal" id="new-course-dialog">
         <form method="post" enctype="multipart/form-data" class="stack">
             <div class="modal-head"><h2>دورهٔ جدید</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-            <?php form('course'); titleInput('', 'مثلاً آموزش فتوشاپ از صفر'); coverInput(); descriptionInput(); ?>
-            <label>راه تماس برای خرید بخش‌های قفل‌شده <small>(اختیاری)</small><input name="contact" maxlength="2000" placeholder="شماره، آیدی تلگرام یا لینک صفحهٔ خرید"></label>
+            <?php form('course'); titleInput('', 'مثلاً آموزش فتوشاپ از صفر'); coverInput(); descriptionInput(); courseTextFields(); ?>
             <div class="modal-actions"><button class="accent">ساخت دوره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
     </dialog>
@@ -765,6 +912,7 @@ if ($page === 'courses') {
             <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس</p></div>
         </div>
         <div class="actions">
+            <?php if (count($course['chapters']) > 1): ?><button type="button" class="reorder-start quiet" data-reorder-start="curriculum"><?= icon('move', 18) ?>جابه‌جایی فصل‌ها</button><?php endif; ?>
             <button type="button" class="secondary" data-dialog-open="course-settings"><?= icon('settings', 18) ?>تنظیمات دوره</button>
             <button type="button" class="accent" data-dialog-open="new-chapter"><?= icon('plus', 18) ?>فصل جدید</button>
         </div>
@@ -783,7 +931,8 @@ if ($page === 'courses') {
             <button type="button" class="accent" data-dialog-open="new-chapter"><?= icon('plus', 18) ?>ساخت فصل</button>
         </div>
     <?php endif; ?>
-    <div class="curriculum">
+    <div class="curriculum" id="curriculum" data-reorder>
+    <?php if (count($course['chapters']) > 1) reorderBar(['course' => $courseId, 'return_course' => $courseId], 'فصل‌ها را با موس بگیرید و بالا یا پایین ببرید.'); ?>
     <?php if (!$course['mini']): ?>
         <section class="mini-empty" id="mini-course">
             <span class="mini-icon"><?= icon('gift', 22) ?></span>
@@ -799,10 +948,11 @@ if ($page === 'courses') {
         $miniUsed = $isMini ? array_sum(array_map(fn ($item) => (int) ($item['duration_seconds'] ?? 0), $chapter['lessons'])) : 0;
         $miniOutline = $isMini ? miniOutline($chapter['free_outline']) : [];
         if (!$isMini) $chapterNumber++; ?>
-        <section class="chapter-block<?= $isMini ? ' mini-block' : '' ?>" id="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>">
+        <section class="chapter-block<?= $isMini ? ' mini-block' : '' ?>" id="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>" data-reorder<?= $isMini ? '' : ' data-reorder-item="' . $chapterId . '"' ?>>
             <header class="chapter-head">
                 <span class="chapter-num"><?= $isMini ? icon('gift', 18) : fa($chapterNumber) ?></span>
                 <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? 'مینی‌دورهٔ رایگان · ' . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
+                <?php if (count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
                 <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>" aria-label="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>"><?= icon($isMini ? 'settings' : 'edit', 18) ?></button>
             </header>
             <?php if ($isMini): $miniLink = miniCourseUrl($config, $chapter['free_token']); ?>
@@ -832,19 +982,32 @@ if ($page === 'courses') {
                     </form>
                 </dialog>
             <?php endif; ?>
+            <?php if (count($chapter['lessons']) > 1) reorderBar(['id' => $chapterId, 'return_course' => $courseId], 'قسمت‌ها را با موس بگیرید و بالا یا پایین ببرید.'); ?>
             <ul class="lesson-list">
                 <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
-                    <li class="lesson-row" id="lesson-<?= $lessonId ?>">
+                    <li class="lesson-row" id="lesson-<?= $lessonId ?>" data-reorder-item="<?= $lessonId ?>">
                         <span class="lesson-kind kind-<?= e($lesson['kind']) ?>"><?= lessonIcon($lesson['kind']) ?></span>
                         <span class="lesson-name"><?= e($lesson['title']) ?>
-                            <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن'][$lesson['kind']] ?? '' ?></small></span>
+                            <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن', 'exam' => 'آزمون · ' . fa(count(examData($lesson['body'])['questions'])) . ' سؤال'][$lesson['kind']] ?? '' ?></small></span>
                         <?php if ($lesson['is_hls']): ?><span class="badge" role="status" data-hls-status="<?= $lessonId ?>"></span><?php endif; ?>
                         <button type="button" class="icon-button" data-dialog-open="lesson-<?= $lessonId ?>" title="ویرایش" aria-label="ویرایش <?= e($lesson['title']) ?>"><?= icon('edit', 18) ?></button>
-                        <dialog class="modal<?= $lesson['kind'] === 'text' ? ' wide' : '' ?>" id="lesson-<?= $lessonId ?>-dialog">
-                            <form method="post" class="stack"<?= $lesson['kind'] === 'video' ? ' enctype="multipart/form-data"' : '' ?>>
+                        <dialog class="modal<?= in_array($lesson['kind'], ['text', 'exam'], true) ? ' wide' : '' ?>" id="lesson-<?= $lessonId ?>-dialog">
+                            <form method="post" class="stack"<?= in_array($lesson['kind'], ['video', 'exam'], true) ? ' enctype="multipart/form-data"' : '' ?>>
                                 <div class="modal-head"><h2>ویرایش قسمت</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-                                <?php form('lesson', ['id' => $lessonId, 'return_course' => $courseId]); titleInput($lesson['title']); descriptionInput($lesson['description']); positionInput((int) $lesson['position']); ?>
+                                <?php form('lesson', ['id' => $lessonId, 'return_course' => $courseId]); titleInput($lesson['title']); descriptionInput($lesson['description']); ?>
                                 <?php if ($lesson['kind'] === 'text') textEditor($lesson['body'] ?? ''); ?>
+                                <?php if ($lesson['kind'] === 'exam'): examEditor($lesson['body'], $lessonId); $results = examResults($lessonId); ?>
+                                    <details class="more exam-results">
+                                        <summary>نتیجهٔ شرکت‌کننده‌ها (<?= fa(count($results)) ?> نفر)</summary>
+                                        <?php if (!$results): ?><p class="muted">هنوز کسی در این آزمون شرکت نکرده است.</p><?php else: ?>
+                                            <table class="batch-table"><thead><tr><th>لایسنس</th><th>دفعات</th><th>بهترین نمره</th><th>وضعیت</th></tr></thead><tbody>
+                                                <?php foreach ($results as $result): ?>
+                                                    <tr><td><?= e($result['label'] !== '' ? $result['label'] : $result['public_id']) ?></td><td><?= fa((int) $result['tries']) ?></td><td><?= fa((int) $result['best']) ?>٪</td><td><?= $result['passed'] ? '<span class="exam-tag pass">قبول</span>' : '<span class="exam-tag">قبول نشده</span>' ?></td></tr>
+                                                <?php endforeach; ?>
+                                            </tbody></table>
+                                        <?php endif; ?>
+                                    </details>
+                                <?php endif; ?>
                                 <?php if ($lesson['kind'] === 'video'): ?>
                                     <label>جایگزینی لینک قدیمی با ویدئوی آپلودی<input type="file" name="video" accept="video/mp4,.mp4"></label>
                                 <?php endif; ?>
@@ -880,7 +1043,7 @@ if ($page === 'courses') {
                 <?php else: ?>
                 <form method="post" class="stack">
                     <div class="modal-head"><h2>ویرایش فصل</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-                    <?php form('chapter', ['id' => $chapterId, 'return_course' => $courseId]); titleInput($chapter['title']); positionInput((int) $chapter['position']); ?>
+                    <?php form('chapter', ['id' => $chapterId, 'return_course' => $courseId]); titleInput($chapter['title']); ?>
                     <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
                 </form>
                 <?php deleteForm('chapter', $chapterId, 'حذف فصل', 'این فصل و همهٔ قسمت‌های آن حذف شوند؟', $courseId); ?>
@@ -897,6 +1060,7 @@ if ($page === 'courses') {
                         <label><input type="radio" name="kind" value="upload" checked><span><?= icon('video', 22) ?><b>ویدئو</b><small>آپلود فایل MP4</small></span></label>
                         <label><input type="radio" name="kind" value="text"><span><?= icon('text', 22) ?><b>متن</b><small>نوشته با قالب‌بندی</small></span></label>
                         <label><input type="radio" name="kind" value="link"><span><?= icon('link', 22) ?><b>لینک</b><small>آدرس صفحه‌ای دیگر</small></span></label>
+                        <?php if (!$isMini): ?><label><input type="radio" name="kind" value="exam"><span><?= icon('exam', 22) ?><b>آزمون</b><small>سؤال‌های چهارگزینه‌ای</small></span></label><?php endif; ?>
                     </div>
                     <?php titleInput('', 'مثلاً قسمت ۱: معرفی'); ?>
                     <div class="upload-video-field" data-file>
@@ -917,9 +1081,10 @@ if ($page === 'courses') {
                     </div>
                     <label data-url>آدرس لینک<input type="url" name="source" dir="ltr" maxlength="2000" placeholder="https://"></label>
                     <div data-text hidden><?php textEditor(); ?></div>
+                    <?php if (!$isMini): ?><div data-exam hidden><?php examEditor(); ?><p class="muted exam-web-note">آزمون فعلاً فقط در پلیر وب برگزار می‌شود.</p></div><?php endif; ?>
                     <details class="more">
-                        <summary>توضیحات و ترتیب نمایش</summary>
-                        <div class="stack"><?php descriptionInput(); positionInput(count($chapter['lessons']) + 1); ?></div>
+                        <summary>توضیحات</summary>
+                        <div class="stack"><?php descriptionInput(); ?></div>
                     </details>
                     <div class="lesson-progress" data-lesson-progress hidden>
                         <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
@@ -935,15 +1100,14 @@ if ($page === 'courses') {
     <dialog class="modal" id="new-chapter-dialog">
         <form method="post" class="stack">
             <div class="modal-head"><h2>فصل جدید</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-            <?php form('chapter', ['course' => $courseId, 'return_course' => $courseId]); titleInput('', 'مثلاً فصل ۱: آشنایی'); positionInput(count($course['chapters']) + 1); ?>
+            <?php form('chapter', ['course' => $courseId, 'return_course' => $courseId]); titleInput('', 'مثلاً فصل ۱: آشنایی'); ?>
             <div class="modal-actions"><button class="accent">ساخت فصل</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
     </dialog>
     <dialog class="modal" id="course-settings-dialog">
         <form method="post" enctype="multipart/form-data" class="stack">
             <div class="modal-head"><h2>تنظیمات دوره</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-            <?php form('course', ['id' => $courseId]); titleInput($course['title']); coverInput(coverUrl($config, $courseId)); descriptionInput($course['description']); ?>
-            <label>راه تماس برای خرید بخش‌های قفل‌شده<input name="contact" maxlength="2000" value="<?= e($course['contact']) ?>" placeholder="شماره، آیدی تلگرام یا لینک صفحهٔ خرید"></label>
+            <?php form('course', ['id' => $courseId]); titleInput($course['title']); coverInput(coverUrl($config, $courseId)); descriptionInput($course['description']); courseTextFields($course); ?>
             <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
         <?php deleteForm('course', $courseId, 'حذف کل دوره', 'دوره همراه همهٔ فصل‌ها، قسمت‌ها و دسترسی‌های مربوط حذف شود؟'); ?>
@@ -1141,6 +1305,7 @@ if ($page === 'courses') {
                                         </select>
                                     </label>
                                 </div>
+                                <p class="grant-locked-help"><?= icon('alert', 15) ?><span>خریدار با زدن روی قسمتِ قفل‌شده، «پیام قسمت‌های قفل‌شده» را می‌بیند. این متن را در <a href="?page=courses&amp;course=<?= $courseId ?>#course-settings" target="_blank" rel="noopener">تنظیمات همین دوره</a> می‌نویسید.<?= trim((string) $course['contact']) === '' ? ' برای این دوره هنوز پیامی نوشته نشده است.' : '' ?></span></p>
                                 <?php if (!$course['chapters']): ?><p class="muted">این دوره هنوز فصلی ندارد.</p><?php endif; ?>
                                 <?php foreach ($course['chapters'] as $chapter):
                                     $chapterId = (int) $chapter['id'];
@@ -1153,7 +1318,7 @@ if ($page === 'courses') {
                                         <div class="grant-chapter-head">
                                             <label class="check"><input type="checkbox" name="<?= $name ?>[chapters][<?= $chapterId ?>]" data-grant-chapter-all<?= checked($fullChapter) ?>>
                                                 <span><?= e($chapter['title']) ?> <small class="muted"><?= fa(count($chapter['lessons'])) ?> قسمت</small></span></label>
-                                            <span class="grant-chapter-note"><?= icon('sparkle', 14) ?>قسمت‌های بعدی هم باز می‌شوند</span>
+                                            <span class="grant-chapter-note"><?= icon('sparkle', 14) ?>هر قسمتی که بعداً به این فصل اضافه شود، برای این خریدار هم باز است</span>
                                         </div>
                                         <?php if ($hasLegacyExceptions): ?><p class="legacy-note">این فصل قبلاً استثنا داشت. با ذخیره، دسترسی قسمت‌ها طبق انتخاب‌های زیر اعمال می‌شود.</p><?php endif; ?>
                                         <?php if ($chapter['lessons']): ?>
@@ -1254,6 +1419,8 @@ if ($page === 'courses') {
                         <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
                         <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
                     </div>
+                <?php elseif ($playing['kind'] === 'exam'): ?>
+                    <?php examView($playing, $examState, $activeCourse['title'] ?? ''); ?>
                 <?php elseif ($playing['kind'] === 'video'): ?>
                     <div class="card reading-card"><h1><?= e($playing['title']) ?></h1><p class="notice">مدرس باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.</p></div>
                 <?php else: ?>
@@ -1276,7 +1443,7 @@ if ($page === 'courses') {
                     <p><?= $watchCourses ? 'از فهرست کنار صفحه، فصل و قسمت مورد نظر را باز کنید.' : 'کلید لایسنسی را که از مدرس گرفته‌اید در کادر «فعال‌سازی کلید» وارد کنید.' ?></p>
                 </div>
             <?php endif; ?>
-            <?php if (!empty($activeCourse['contact'])): $contact = $activeCourse['contact']; ?>
+            <?php if (!empty($activeCourse['support'])): $contact = $activeCourse['support']; ?>
                 <div class="publisher-contact">
                     <strong>پشتیبانی دوره</strong>
                     <?php if (filter_var($contact, FILTER_VALIDATE_URL) && in_array(strtolower(parse_url($contact, PHP_URL_SCHEME) ?? ''), ['https', 'http'], true)): ?>

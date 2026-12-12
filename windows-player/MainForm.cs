@@ -35,6 +35,9 @@ namespace Videro.Windows
         private readonly Panel controls = new Panel();
         private readonly Label eyebrow = new Label();
         private readonly Label heading = new Label();
+        // Course support (Telegram id, phone or link) the publisher wrote in the course settings.
+        private readonly Label support = new Label();
+        private string supportText = "";
         private readonly Label timing = new Label();
         private readonly VideoWatermark watermark = new VideoWatermark();
         private static readonly string[] WatermarkPositions = {
@@ -341,8 +344,19 @@ namespace Videro.Windows
             heading.TextAlign = ContentAlignment.MiddleLeft;
             heading.AutoEllipsis = true;
             heading.BackColor = Theme.Surface;
+            support.Dock = DockStyle.Left;
+            support.Width = 300;
+            support.Visible = false;
+            support.BackColor = Theme.Surface;
+            support.ForeColor = Theme.Muted;
+            support.Font = Theme.Font(9);
+            support.TextAlign = ContentAlignment.MiddleRight;
+            support.AutoEllipsis = true;
+            support.Cursor = Cursors.Hand;
+            support.Click += (sender, args) => UseSupport();
             info.Controls.Add(heading);
             info.Controls.Add(eyebrow);
+            info.Controls.Add(support);
             main.Controls.Add(info, 0, 1);
             ShowLesson(null);
             ShowMessage("یک قسمت را از فهرست دوره‌ها انتخاب کن.", false);
@@ -494,10 +508,11 @@ namespace Videro.Windows
                 catalog.Mark(null);
                 ShowLesson(item);
                 SetPlayerButtons(false);
+                // The publisher's own message for locked lessons, written in the course settings.
                 string contact = PlayerService.Text(item, "course_contact");
                 string reason = PlayerService.Text(item, "description");
-                ShowMessage("این قسمت برای کلید تو باز نیست." + (reason.Length == 0 ? "" : "\n" + reason) +
-                    (contact.Length == 0 ? "" : "\nبرای دسترسی: " + contact), false);
+                ShowMessage((reason.Length == 0 ? "" : reason + "\n\n") +
+                    (contact.Length == 0 ? "این قسمت برای کلید تو باز نیست." : contact), false);
                 return;
             }
             await OpenLesson(item);
@@ -507,6 +522,34 @@ namespace Videro.Windows
         {
             eyebrow.Text = item == null ? "ویدرو" : PlayerService.Text(item, "course_title");
             heading.Text = item == null ? "یک قسمت را انتخاب کن" : PlayerService.Text(item, "title");
+            supportText = item == null ? "" : PlayerService.Text(item, "course_support").Trim();
+            support.Text = "پشتیبانی دوره\n" + Isolated(supportText);
+            support.Visible = supportText.Length > 0;
+        }
+
+        // Keeps "@id", phone numbers and links in their own left-to-right order inside the Persian label.
+        private static string Isolated(string value)
+        {
+            return Regex.IsMatch(value, "[\u0600-\u06FF]") ? value : "\u200E" + value + "\u200E";
+        }
+
+        private void UseSupport()
+        {
+            Uri link;
+            if (Uri.TryCreate(supportText, UriKind.Absolute, out link) && (link.Scheme == Uri.UriSchemeHttps || link.Scheme == Uri.UriSchemeHttp))
+            {
+                OpenBrowser(link.AbsoluteUri);
+                return;
+            }
+            try
+            {
+                Clipboard.SetText(supportText);
+                support.Text = "پشتیبانی دوره\nکپی شد ✓";
+                var timer = new System.Windows.Forms.Timer { Interval = 1500 };
+                timer.Tick += (sender, args) => { timer.Dispose(); support.Text = "پشتیبانی دوره\n" + Isolated(supportText); };
+                timer.Start();
+            }
+            catch (Exception) { }
         }
 
         private async Task OpenLesson(Dictionary<string, object> item)

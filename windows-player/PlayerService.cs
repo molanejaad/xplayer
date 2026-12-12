@@ -10,8 +10,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.0.0.0")]
 [assembly: System.Reflection.AssemblyTitle("ویدرو")]
 [assembly: System.Reflection.AssemblyProduct("Videro")]
 [assembly: System.Reflection.AssemblyCompany("Videro")]
@@ -21,7 +21,7 @@ namespace Videro.Windows
     internal sealed class PlayerService
     {
         // Raise this with every release, together with app_releases.windows.minimum_version on the server.
-        public const int Version = 2;
+        public const int Version = 3;
         public static readonly string Agent = "VideroWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
 #if VIDERO_LOCAL
         // Test build only (build.ps1 -Local): talks to the PHP dev server on this computer.

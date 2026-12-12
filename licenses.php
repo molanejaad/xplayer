@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/exams.php';
+
 function licenseIds(mixed $values): array
 {
     if (!is_array($values) || array_values($values) !== $values) {
@@ -295,6 +297,17 @@ const VIEWER_LICENSE_CURRENT = '(o.test_expires_at IS NULL OR o.test_expires_at>
 
 function playback(int $id): ?array
 {
+    $lesson = grantedLesson($id);
+    // A required exam the viewer has not passed yet keeps the rest of the course closed, on every platform.
+    if ($lesson && examGatedCourse((int) $lesson['course_id']) &&
+        !empty(viewerLessonAccess(browserHash())[$id]['exam_lock'])) {
+        return null;
+    }
+    return $lesson;
+}
+
+function grantedLesson(int $id): ?array
+{
     return row('SELECT l.*,h.course_id,n.id AS grant_license_id,o.offline_days,o.allow_recording,o.test_expires_at' . VIEWER_LESSON_GRANTS .
         ' WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . ' AND ' .
         VIEWER_LICENSE_CURRENT . ' ORDER BY n.id DESC LIMIT 1', [$id, browserHash()]);
@@ -302,10 +315,15 @@ function playback(int $id): ?array
 
 function viewerLessonAccess(string $browser): array
 {
-    return query('SELECT l.id,MAX(' . VIEWER_CAN_PLAY . ") AS can_play,
+    $access = query('SELECT l.id,MAX(' . VIEWER_CAN_PLAY . ") AS can_play,
         MAX(COALESCE(lv.visibility='locked',lc.locked_visibility='show')) AS show_locked" .
         VIEWER_LESSON_GRANTS . ' WHERE a.browser_hash=? AND ' . platformAccessSql() . ' AND ' .
         VIEWER_LICENSE_CURRENT . ' GROUP BY l.id', [$browser])->fetchAll(PDO::FETCH_UNIQUE);
+    $playable = array_keys(array_filter($access, static fn(array $grant): bool => (bool) $grant['can_play']));
+    foreach (examLocks($browser, $playable) as $lesson => $exam) {
+        $access[$lesson] = ['can_play' => 0, 'show_locked' => 1, 'exam_lock' => $exam];
+    }
+    return $access;
 }
 
 function viewerCourses(string $browser, array $access): array
@@ -324,6 +342,8 @@ function viewerCourses(string $browser, array $access): array
                 [$chapter['id']])->fetchAll();
             $chapter['lessons'] = array_values(array_filter($lessons, static fn(array $lesson): bool =>
                 !empty($access[$lesson['id']]['can_play']) || !empty($access[$lesson['id']]['show_locked'])));
+            foreach ($chapter['lessons'] as &$lesson) $lesson['exam_lock'] = $access[$lesson['id']]['exam_lock'] ?? null;
+            unset($lesson);
             if ($chapter['lessons'] || (!$lessons && $course['show_locked'])) $course['chapters'][] = $chapter;
         }
     }

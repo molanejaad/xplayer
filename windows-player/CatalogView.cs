@@ -9,6 +9,10 @@ namespace Videro.Windows
     internal sealed class CatalogView : Panel
     {
         private readonly List<LessonRow> rows = new List<LessonRow>();
+        private readonly List<Heading> courses = new List<Heading>();
+        private readonly List<Control> items = new List<Control>();
+        // Drawers the viewer opened; kept across refreshes. Everything starts closed.
+        private readonly HashSet<string> open = new HashSet<string>();
         public event Action<Dictionary<string, object>> Opened;
 
         public CatalogView()
@@ -24,30 +28,39 @@ namespace Videro.Windows
         public void Show(Dictionary<string, object> catalog)
         {
             SuspendLayout();
-            foreach (Control old in Controls) old.Dispose();
+            foreach (Control old in items) old.Dispose();
             Controls.Clear();
             rows.Clear();
-            var items = new List<Control>();
+            courses.Clear();
+            items.Clear();
             foreach (var course in PlayerService.List(catalog, "courses"))
             {
-                items.Add(new Heading(PlayerService.Text(course, "title"), true));
+                var courseHeading = new Heading(PlayerService.Text(course, "title"), true, "c" + PlayerService.Text(course, "id"));
+                courseHeading.Toggled += Toggle;
+                courses.Add(courseHeading);
+                items.Add(courseHeading);
                 foreach (var chapter in PlayerService.List(course, "chapters"))
                 {
-                    items.Add(new Heading(PlayerService.Text(chapter, "title"), false));
+                    var chapterHeading = new Heading(PlayerService.Text(chapter, "title"), false, "h" + PlayerService.Text(chapter, "id"));
+                    chapterHeading.Toggled += Toggle;
+                    courseHeading.Children.Add(chapterHeading);
+                    items.Add(chapterHeading);
                     int number = 0;
                     foreach (var part in PlayerService.List(chapter, "lessons"))
                     {
                         part["course_contact"] = PlayerService.Text(course, "contact");
+                        part["course_support"] = PlayerService.Text(course, "support");
                         part["course_title"] = PlayerService.Text(course, "title");
                         var row = new LessonRow(part, ++number);
                         row.Click += (sender, args) => { if (Opened != null) Opened(row.Item); };
+                        chapterHeading.Children.Add(row);
                         rows.Add(row);
                         items.Add(row);
                     }
                 }
+                items.Add(new Gap());
             }
-            // Dock = Top stacks the last added control on top, so add from the end.
-            for (int i = items.Count - 1; i >= 0; i--) Controls.Add(items[i]);
+            Apply();
             ResumeLayout();
         }
 
@@ -56,30 +69,122 @@ namespace Videro.Windows
             foreach (var row in rows) row.Current = row.Item == current;
         }
 
+        private void Toggle(Heading heading)
+        {
+            if (!open.Remove(heading.Key)) open.Add(heading.Key);
+            SuspendLayout();
+            Apply();
+            ResumeLayout();
+        }
+
+        // Only the open drawers' rows are placed in the panel, in order, so docking never shuffles them.
+        private void Apply()
+        {
+            var shown = new HashSet<Control>();
+            foreach (var course in courses)
+            {
+                course.Expanded = open.Contains(course.Key);
+                foreach (Heading chapter in course.Children)
+                {
+                    chapter.Expanded = open.Contains(chapter.Key);
+                    if (!course.Expanded) continue;
+                    shown.Add(chapter);
+                    if (chapter.Expanded) foreach (Control row in chapter.Children) shown.Add(row);
+                }
+            }
+            int scroll = -AutoScrollPosition.Y;
+            Controls.Clear();
+            // Dock = Top stacks the last added control on top, so add from the end.
+            for (int i = items.Count - 1; i >= 0; i--)
+                if (items[i] is Heading && courses.Contains((Heading) items[i]) || items[i] is Gap || shown.Contains(items[i]))
+                    Controls.Add(items[i]);
+            AutoScrollPosition = new Point(0, scroll);
+            Invalidate(true);
+        }
+
+        private sealed class Gap : Control
+        {
+            public Gap() { Dock = DockStyle.Top; Height = 8; BackColor = Theme.Surface; TabStop = false; }
+        }
+
+        /// <summary>A course or chapter title that opens and closes the drawer under it.</summary>
         private sealed class Heading : Control
         {
             private readonly bool course;
+            private bool expanded;
+            private bool hover;
+            public readonly string Key;
+            public readonly List<Control> Children = new List<Control>();
+            public event Action<Heading> Toggled;
 
-            public Heading(string text, bool course)
+            public Heading(string text, bool course, string key)
             {
                 this.course = course;
+                Key = key;
                 Text = text;
                 Dock = DockStyle.Top;
-                Height = course ? 46 : 32;
-                Font = course ? Theme.Font(10.5f, FontStyle.Bold) : Theme.Font(8.5f, FontStyle.Bold);
-                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+                Height = course ? 52 : 42;
+                Font = course ? Theme.Font(10.5f, FontStyle.Bold) : Theme.Font(9.5f, FontStyle.Bold);
+                Cursor = Cursors.Hand;
+                TabStop = true;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                    ControlStyles.UserPaint | ControlStyles.Selectable, true);
+            }
+
+            public bool Expanded
+            {
+                get { return expanded; }
+                set
+                {
+                    if (expanded == value) return;
+                    expanded = value;
+                    AccessibleDescription = value ? "باز" : "بسته";
+                    Invalidate();
+                }
+            }
+
+            protected override AccessibleObject CreateAccessibilityInstance()
+            {
+                return new Pressable(this, AccessibleRole.PushButton, () => OnClick(EventArgs.Empty));
+            }
+
+            protected override void OnClick(EventArgs e) { if (Toggled != null) Toggled(this); base.OnClick(e); }
+            protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+            protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+            protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+            protected override bool IsInputKey(Keys key) { return key == Keys.Enter || key == Keys.Space || base.IsInputKey(key); }
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) OnClick(EventArgs.Empty);
+                base.OnKeyDown(e);
             }
 
             protected override void OnPaint(PaintEventArgs paint)
             {
-                paint.Graphics.Clear(Theme.Surface);
-                var area = new Rectangle(8, course ? 10 : 6, Width - 16, Height - (course ? 10 : 6));
-                TextRenderer.DrawText(paint.Graphics, Text, Font, area, course ? Theme.Navy : Theme.Muted,
+                var g = paint.Graphics;
+                g.Clear(Theme.Surface);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var box = course ? new RectangleF(1, 4, Width - 3, Height - 6) : new RectangleF(8, 3, Width - 11, Height - 6);
+                Color fill = course ? (hover || Focused ? Theme.Navy50 : Theme.Background) : (hover || Focused ? Theme.Background : Theme.Surface);
+                using (var path = Theme.Rounded(box, 12))
+                using (var brush = new SolidBrush(fill))
+                    g.FillPath(brush, path);
+
+                // Chevron on the left: down when closed, up when open.
+                float cx = box.X + 18, cy = box.Y + box.Height / 2;
+                using (var pen = new Pen(course ? Theme.Navy : Theme.Muted, 1.8f))
+                {
+                    pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float d = expanded ? -2.5f : 2.5f;
+                    g.DrawLines(pen, new[] { new PointF(cx - 5, cy - d), new PointF(cx, cy + d), new PointF(cx + 5, cy - d) });
+                }
+                var area = new Rectangle((int) box.X + 34, (int) box.Y, (int) box.Width - 46, (int) box.Height);
+                TextRenderer.DrawText(g, Text, Font, area, course ? Theme.Navy : Theme.Text,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
             }
         }
-
         private sealed class LessonRow : Control
         {
             public readonly Dictionary<string, object> Item;

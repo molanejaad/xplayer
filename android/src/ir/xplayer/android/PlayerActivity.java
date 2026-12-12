@@ -81,6 +81,8 @@ public final class PlayerActivity extends Activity {
     private NativeApi api;
     private VideoCache cache;
     private LinearLayout shell;
+    // Chapter drawers the viewer opened; everything starts closed.
+    private final java.util.HashSet<Long> openChapters = new java.util.HashSet<>();
     private LinearLayout body;
     private LinearLayout toolbar;
     private JSONObject currentCourse;
@@ -442,11 +444,12 @@ public final class PlayerActivity extends Activity {
         long id = course.optLong("id");
         String description = course.optString("description");
         String contact = course.optString("contact");
+        View support = supportLine(course);
         long stored = cache.bytes(id);
-        if (!description.isEmpty() || !contact.isEmpty() || stored > 0) {
+        if (!description.isEmpty() || support != null || stored > 0) {
             LinearLayout about = card();
             if (!description.isEmpty()) add(about, text(description, 14, MUTED, false), 6);
-            if (!contact.isEmpty()) add(about, text("پشتیبانی: " + contact, 13, MUTED, false), 6);
+            if (support != null) add(about, support, 6);
             if (stored > 0) {
                 LinearLayout line = row();
                 line.addView(text("ذخیره روی دستگاه: " + bytes(stored), 13, FAINT, false), new LinearLayout.LayoutParams(0, -2, 1));
@@ -471,13 +474,33 @@ public final class PlayerActivity extends Activity {
             JSONObject chapter = chapters.optJSONObject(i);
             JSONArray lessons = chapter == null ? null : chapter.optJSONArray("lessons");
             if (lessons == null) continue;
-            TextView heading = text(chapter.optString("title"), 13, MUTED, true);
-            heading.setPadding(dp(8), dp(i == 0 ? 4 : 14), dp(8), dp(6));
-            add(list, heading, 0);
+            long chapterId = chapter.optLong("id");
+            LinearLayout drawer = column();
+            drawer.setVisibility(openChapters.contains(chapterId) ? View.VISIBLE : View.GONE);
             for (int n = 0; n < lessons.length(); n++) {
                 JSONObject lesson = lessons.optJSONObject(n);
-                if (lesson != null) add(list, lessonRow(course, lesson, n + 1, contact), 4);
+                if (lesson != null) add(drawer, lessonRow(course, lesson, n + 1, contact), 4);
             }
+            LinearLayout heading = row();
+            heading.setPadding(dp(10), dp(12), dp(10), dp(12));
+            heading.setMinimumHeight(dp(50));
+            heading.setBackground(rounded(BG, 12, 0));
+            LinearLayout names = column();
+            add(names, text(chapter.optString("title"), 15, NAVY, true), 2);
+            add(names, text(persian(lessons.length()) + " قسمت", 12, FAINT, false), 0);
+            heading.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView chevron = text(openChapters.contains(chapterId) ? "⌃" : "⌄", 20, NAVY, true);
+            heading.addView(chevron);
+            heading.setClickable(true);
+            heading.setContentDescription(chapter.optString("title"));
+            heading.setOnClickListener(v -> {
+                boolean opening = drawer.getVisibility() != View.VISIBLE;
+                if (opening) openChapters.add(chapterId); else openChapters.remove(chapterId);
+                drawer.setVisibility(opening ? View.VISIBLE : View.GONE);
+                chevron.setText(opening ? "⌃" : "⌄");
+            });
+            add(list, heading, 6);
+            add(list, drawer, 6);
         }
         add(body, list);
     }
@@ -505,9 +528,10 @@ public final class PlayerActivity extends Activity {
         line.setClickable(true);
         line.setOnClickListener(v -> {
             if (allowed) { openLesson(course, lesson); return; }
+            // The publisher's own message for locked lessons, written in the course settings.
             String reason = lesson.optString("description");
             new AlertDialog.Builder(this).setTitle("این قسمت برای کلید تو باز نیست")
-                .setMessage((reason.isEmpty() ? "" : reason + "\n") + (contact.isEmpty() ? "" : "برای دسترسی: " + contact))
+                .setMessage((reason.isEmpty() ? "" : reason + "\n\n") + contact)
                 .setPositiveButton("باشه", null).show();
         });
         return line;
@@ -582,7 +606,38 @@ public final class PlayerActivity extends Activity {
             add(page, text("این قسمت در یک صفحهٔ دیگر است و در مرورگر باز می‌شود.", 15, MUTED, false), 12);
             add(page, button("باز کردن لینک", true, () -> openLink(content.optString("url"))), 0);
         }
-        add(body, page);
+        add(body, page, 12);
+        View support = supportLine(course);
+        if (support != null) {
+            LinearLayout box = card();
+            box.addView(support);
+            add(body, box);
+        }
+    }
+
+    /** The course's support text (Telegram id, phone or link): tap to open a link or copy the rest. */
+    private View supportLine(JSONObject course) {
+        String value = course.optString("support").trim();
+        if (value.isEmpty()) return null;
+        LinearLayout line = row();
+        line.setPadding(0, dp(4), 0, dp(4));
+        line.addView(text("پشتیبانی دوره", 13, NAVY, true));
+        TextView shown = text(value, 14, MUTED, false);
+        shown.setTextDirection(View.TEXT_DIRECTION_ANY_RTL);
+        shown.setPadding(dp(10), 0, 0, 0);
+        line.addView(shown, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Uri link = Uri.parse(value);
+        boolean web = "https".equalsIgnoreCase(link.getScheme()) || "http".equalsIgnoreCase(link.getScheme());
+        TextView action = text(web ? "باز کردن" : "کپی", 13, ORANGE, true);
+        line.addView(action);
+        line.setClickable(true);
+        line.setOnClickListener(v -> {
+            if (web) { openLink(value); return; }
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("پشتیبانی دوره", value));
+            action.setText("کپی شد ✓");
+        });
+        return line;
     }
 
     private void openLink(String value) {
@@ -692,6 +747,8 @@ public final class PlayerActivity extends Activity {
         add(about, title, 4);
         playbackStatus = text("در حال دریافت ویدئو…", 13, MUTED, false);
         add(about, playbackStatus, 0);
+        View support = supportLine(course);
+        if (support != null) add(about, support, 0);
         info = about;
         add(body, about, 0);
 
