@@ -973,11 +973,13 @@ for (const frame of document.querySelectorAll('[data-player]')) {
             const markIndex = step % texts.length;
             const style = appearance?.styles?.[markIndex];
             watermark.textContent = texts[markIndex];
-            watermark.style.opacity = (style?.opacity ?? 100) / 100;
-            watermark.style.fontWeight = style?.weight ?? '';
-            watermark.style.fontSize = style ? style.size + 'px' : '';
-            watermark.style.color = style?.color ?? '';
-            watermark.style.webkitTextStroke = style ? style.stroke + 'px ' + style.stroke_color : '';
+            // Same look as the Android and Windows players: plain see-through text sized to the video's height.
+            const size = Math.min(72, Math.max(10, style?.size ?? 16));
+            watermark.style.opacity = (style?.opacity ?? 55) / 100;
+            watermark.style.fontWeight = style?.weight ?? 500;
+            watermark.style.fontSize = Math.min(size * 1.5, Math.max(11, size * video.clientHeight / 600)) + 'px';
+            watermark.style.color = style?.color ?? '#ffffff';
+            watermark.style.webkitTextStroke = style?.stroke ? style.stroke + 'px ' + style.stroke_color : '';
             watermark.dataset.position = positions[(startPosition + step) % positions.length];
         }
     };

@@ -39,7 +39,7 @@ namespace Videro.Windows
         private readonly Label support = new Label();
         private string supportText = "";
         private readonly Label timing = new Label();
-        private readonly VideoWatermark watermark = new VideoWatermark();
+        private string shownMark;
         private static readonly string[] WatermarkPositions = {
             "top-right", "top-center", "top-left", "middle-right", "middle-center", "middle-left",
             "bottom-right", "bottom-center", "bottom-left"
@@ -65,7 +65,6 @@ namespace Videro.Windows
         private long lessonId;
         private List<string> marks;
         private long markInterval;
-        private int lastMark = -1;
         private readonly Random watermarkRandom = new Random();
         private int watermarkStart;
         private List<string> markPositions;
@@ -315,19 +314,13 @@ namespace Videro.Windows
             lessonReading.Font = Theme.Font(11);
             lessonReading.BorderStyle = BorderStyle.None;
             readingPanel.Controls.Add(lessonReading);
-            watermark.Dock = DockStyle.None;
-            watermark.AutoSize = true;
-            watermark.BackColor = Color.Black;
-            watermark.Padding = new Padding(6);
-            watermark.RightToLeft = RightToLeft.Yes;
-            watermark.Visible = false;
+            playerSurface.Resize += (sender, args) => shownMark = null;
             videoBox.Controls.Add(playerSurface);
             videoBox.Controls.Add(readingPanel);
             examView.Dock = DockStyle.Fill;
             examView.Passed += async () => await RefreshCatalog();
             videoBox.Controls.Add(examView);
             videoBox.Controls.Add(messagePanel);
-            videoBox.Controls.Add(watermark);
             videoBox.Controls.Add(controls);
             messagePanel.BringToFront();
             controls.SendToBack();
@@ -657,7 +650,7 @@ namespace Videro.Windows
         {
             marks = new List<string>();
             markInterval = 15;
-            lastMark = -1;
+            shownMark = null;
             object value;
             var data = response.TryGetValue("watermark", out value) ? value as Dictionary<string, object> : null;
             markPositions = new List<string>(WatermarkPositions);
@@ -786,34 +779,15 @@ namespace Videro.Windows
 
         private void ShowWatermark(int index)
         {
-            if (lastMark != index)
-            {
-                lastMark = index;
-                int mark = index % marks.Count;
-                watermark.Apply(mark < markStyles.Count ? markStyles[mark] : null);
-                watermark.Text = marks[mark];
-            }
-            if (!watermark.HasVisibleInk)
-            {
-                watermark.Hide();
-                return;
-            }
-            PlaceWatermark(watermark, markPositions[(watermarkStart + index) % markPositions.Count]);
-        }
-
-        private void PlaceWatermark(Label mark, string position)
-        {
-            int areaHeight = videoBox.Height - controls.Height;
-            mark.MaximumSize = new Size(Math.Max(1, videoBox.Width * 3 / 4), 0);
-            int width = videoBox.Width - mark.Width;
-            int height = areaHeight - mark.Height;
-            int margin = Math.Min(markMargin, Math.Min(videoBox.Width, areaHeight) / 4);
-            mark.Left = Math.Max(0, position.EndsWith("-left", StringComparison.Ordinal) ? margin :
-                (position.EndsWith("-right", StringComparison.Ordinal) ? width - margin : width / 2));
-            mark.Top = Math.Max(0, position.StartsWith("top-", StringComparison.Ordinal) ? margin :
-                (position.StartsWith("bottom-", StringComparison.Ordinal) ? height - margin : height / 2));
-            mark.Visible = true;
-            mark.BringToFront();
+            int mark = index % marks.Count;
+            string data = VideoWatermark.Build(marks[mark], mark < markStyles.Count ? markStyles[mark] : null,
+                markPositions[(watermarkStart + index) % markPositions.Count], markMargin,
+                playerSurface.ClientSize.Width, playerSurface.ClientSize.Height);
+            if (data == shownMark) return;
+            shownMark = data;
+            if (data == null) player.Run("osd-overlay", VideoWatermark.Overlay.ToString(), "none", "");
+            else player.Run("osd-overlay", VideoWatermark.Overlay.ToString(), "ass-events", data,
+                playerSurface.ClientSize.Width.ToString(), playerSurface.ClientSize.Height.ToString());
         }
 
         private void ToggleFullscreen()
@@ -871,7 +845,7 @@ namespace Videro.Windows
             }
             hasMedia = false;
             lessonId = 0;
-            watermark.Visible = false;
+            shownMark = null;
             SetPlayerButtons(false);
             seek.Value = 0;
             timing.Text = "0:00 / 0:00";

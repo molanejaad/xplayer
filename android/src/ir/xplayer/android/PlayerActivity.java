@@ -24,6 +24,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
+import android.util.TypedValue;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -894,10 +895,8 @@ public final class PlayerActivity extends Activity {
         surface.setSecure(!allowRecording);
         frame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         watermark = new VideoWatermark(this);
-        watermark.setTextSize(13);
         watermark.setTextColor(Color.WHITE);
-        watermark.setTypeface(bold);
-        watermark.setPadding(dp(6), dp(3), dp(6), dp(3));
+        watermark.setShadowLayer(dp(2), 0, dp(1), 0x73000000);
         watermark.setVisibility(View.GONE);
         frame.addView(watermark, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         frame.setOnClickListener(v -> togglePlay());
@@ -1170,17 +1169,18 @@ public final class PlayerActivity extends Activity {
         watermark.setVisibility(View.VISIBLE);
         int mark = index % marks.length();
         watermark.setText(marks.optString(mark));
-        JSONObject style = markStyles == null ? null : markStyles.optJSONObject(mark);
-        watermark.setAlpha(style == null ? 1f : Math.max(0, Math.min(100, style.optInt("opacity", 100))) / 100f);
-        if (style != null) {
-            try {
-                watermark.setTextColor(Color.parseColor(style.optString("color", "#ffffff")));
-                watermark.setOutline(dp(style.optInt("stroke", 1)), Color.parseColor(style.optString("stroke_color", "#000000")));
-            } catch (IllegalArgumentException ignored) { }
-            watermark.setTextSize(style.optInt("size", 18));
-            int weight = style.optInt("weight", 600);
-            watermark.setTypeface(weight >= 600 ? bold : regular);
-        }
+        JSONObject style = markStyles == null ? new JSONObject() : markStyles.optJSONObject(mark);
+        if (style == null) style = new JSONObject();
+        // Same look as the web and Windows players: plain see-through text sized to the video's height.
+        watermark.setAlpha(Math.max(0, Math.min(100, style.optInt("opacity", 55))) / 100f);
+        try {
+            watermark.setTextColor(Color.parseColor(style.optString("color", "#ffffff")));
+            watermark.setOutline(dp(style.optInt("stroke", 0)), Color.parseColor(style.optString("stroke_color", "#000000")));
+        } catch (IllegalArgumentException ignored) { }
+        float size = Math.min(72, Math.max(10, style.optInt("size", 16)));
+        float height = frame.getHeight() / getResources().getDisplayMetrics().density;
+        watermark.setTextSize(TypedValue.COMPLEX_UNIT_DIP, Math.min(size * 1.5f, Math.max(11, size * height / 600)));
+        watermark.setTypeface(style.optInt("weight", 500) >= 600 ? bold : regular);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) watermark.getLayoutParams();
         String positionName = markPositions[(watermarkStart + index) % markPositions.length];
         int vertical = positionName.startsWith("top-") ? Gravity.TOP : positionName.startsWith("bottom-") ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL;

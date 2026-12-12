@@ -14,8 +14,9 @@ const LICENSE_TAG_COLORS = [
 
 function markDefaults(): array
 {
-    return ['weight' => 600, 'size' => 18, 'stroke' => 1, 'stroke_color' => '#15100d', 'color' => '#ffffff',
-        'opacity' => 100];
+    // Plain white see-through text: enough to tell who leaked a copy, without getting in the way of the lesson.
+    return ['weight' => 500, 'size' => 16, 'stroke' => 0, 'stroke_color' => '#000000', 'color' => '#ffffff',
+        'opacity' => 55];
 }
 
 /** One watermark text's look from the form: weight, size, outline, opacity and colors. */

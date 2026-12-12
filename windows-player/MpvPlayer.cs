@@ -63,6 +63,8 @@ namespace Videro.Windows
                 Set("input-default-bindings", "no");
                 Set("input-vo-keyboard", "no");
                 Set("osc", "no");
+                string fonts = Theme.FontFolder();
+                if (fonts != null) TrySet("osd-fonts-dir", fonts);
                 Set("terminal", "no");
                 Set("cache-on-disk", "no");
                 Set("keep-open", "yes");
@@ -79,6 +81,13 @@ namespace Videro.Windows
             IntPtr symbol = GetProcAddress(library, name);
             if (symbol == IntPtr.Zero) throw new IOException("نسخهٔ libmpv با پلیر سازگار نیست.");
             return (T) (object) Marshal.GetDelegateForFunctionPointer(symbol, typeof(T));
+        }
+
+        private void TrySet(string name, string value)
+        {
+            IntPtr argument = Utf8(value);
+            try { option(player, name, argument); }
+            finally { Marshal.FreeHGlobal(argument); }
         }
 
         private void Set(string name, string value)

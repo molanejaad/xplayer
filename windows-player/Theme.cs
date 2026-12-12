@@ -60,6 +60,28 @@ namespace Videro.Windows
 
         public static FontFamily Family { get { return family; } }
 
+        /// <summary>A folder with the Vazirmatn files for mpv's watermark, or null when it can't be written.</summary>
+        public static string FontFolder()
+        {
+            try
+            {
+                string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Videro", "fonts");
+                Directory.CreateDirectory(folder);
+                foreach (string name in new[] { "Vazirmatn-Regular.ttf", "Vazirmatn-Bold.ttf" })
+                {
+                    using (Stream stream = typeof(Theme).Assembly.GetManifestResourceStream("Videro." + name))
+                    {
+                        if (stream == null) return null;
+                        string file = Path.Combine(folder, name);
+                        if (File.Exists(file) && new FileInfo(file).Length == stream.Length) continue;
+                        using (var output = File.Create(file)) stream.CopyTo(output);
+                    }
+                }
+                return folder;
+            }
+            catch (Exception) { return null; }
+        }
+
         public static Font Font(float size, FontStyle style = FontStyle.Regular)
         {
             return new Font(family, size, style);
