@@ -1077,6 +1077,8 @@ video { display: block; width: 100%; background: #000; }
 .course-grant .grant-choice legend { float: right; width: 100%; margin-bottom: 4px; }
 .grant-sub { display: grid; gap: 6px; max-height: 180px; overflow-y: auto; margin-inline-start: 28px; padding: 10px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--line); }
 .grant-sub[hidden] { display: none; }
+.grant-dates { grid-template-columns: 1fr 1fr; gap: 8px 12px; max-height: none; }
+.grant-dates small { grid-column: 1 / -1; }
 .grant-hint { margin: -4px 28px 4px 0; font-size: .82rem; line-height: 1.7; }
 .grant-preview { margin: 0; padding: 12px 16px; border-radius: var(--r); background: var(--navy-50); color: var(--navy); font-weight: 600; }
 .grant-preview.error { background: var(--red-50); color: var(--red); }

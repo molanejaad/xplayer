@@ -1169,8 +1169,12 @@ if ($page === 'courses') {
                         <?php foreach ($otherCourses as $otherId => $otherTitle): ?><label class="check"><input type="checkbox" name="courses[]" value="<?= (int) $otherId ?>"> <?= e($otherTitle) ?></label><?php endforeach; ?>
                     </div>
                 <?php endif; ?>
-                <label class="check"><input type="radio" name="scope" value="tag"> لایسنس‌های دارای یک برچسب</label>
-                <div class="grant-sub" data-grant-for="tag" hidden><input name="tag" maxlength="60" placeholder="مثلاً خریداران ۱۴۰۴" aria-label="برچسب"></div>
+                <label class="check"><input type="checkbox" name="dated" data-grant-toggle="dated"> فقط لایسنس‌هایی که در این بازه ساخته شده‌اند</label>
+                <div class="grant-sub grant-dates" data-grant-part="dated" hidden>
+                    <label>از تاریخ<input name="from" dir="ltr" inputmode="numeric" maxlength="10" placeholder="۱۴۰۴/۰۹/۱۱" autocomplete="off"></label>
+                    <label>تا تاریخ<input name="to" dir="ltr" inputmode="numeric" maxlength="10" placeholder="۱۴۰۴/۰۹/۲۰" autocomplete="off"></label>
+                    <small class="muted">هر دو روز هم حساب می‌شوند. اگر یکی را خالی بگذارید، از آن طرف محدودیتی نیست.</small>
+                </div>
                 <label class="check"><input type="checkbox" name="active_only" checked> فقط لایسنس‌های فعال</label>
             </fieldset>
             <fieldset class="grant-choice">

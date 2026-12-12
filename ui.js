@@ -593,6 +593,7 @@ for (const form of document.querySelectorAll('[data-course-grant]')) {
     const refresh = async () => {
         const scope = form.querySelector('[name="scope"]:checked').value;
         for (const part of form.querySelectorAll('[data-grant-for]')) part.hidden = part.dataset.grantFor !== scope;
+        for (const part of form.querySelectorAll('[data-grant-part]')) part.hidden = !form.querySelector('[data-grant-toggle="' + part.dataset.grantPart + '"]').checked;
         const ticket = ++request;
         submit.disabled = true;
         preview.classList.remove('error');
@@ -601,9 +602,9 @@ for (const form of document.querySelectorAll('[data-course-grant]')) {
         data.set('action', 'course_grant_preview');
         try {
             const response = await fetch(window.location.href, { method: 'POST', body: data });
-            const result = await response.json();
+            const result = await response.json().catch(() => ({}));
             if (ticket !== request) return;
-            if (!response.ok) throw new Error(result.error || '');
+            if (!response.ok || result.error || typeof result.add !== 'number') throw new Error(result.error || '');
             count = result.add;
             preview.textContent = (count ? 'این دوره به ' + count.toLocaleString('fa-IR') + ' لایسنس اضافه می‌شود.'
                 : 'لایسنسی برای افزودن پیدا نشد.') + (result.already ? ' ' + result.already.toLocaleString('fa-IR') +

@@ -232,7 +232,7 @@ try {
             try {
                 echo json_encode(['key' => copyLicense($publisher, $target, isset($_POST['replace_legacy']))], JSON_THROW_ON_ERROR);
             } catch (DomainException $exception) {
-                http_response_code(422);
+                // Status 200 on purpose: IIS replaces an error status's body with its own HTML page.
                 echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
             }
             exit;
@@ -243,7 +243,7 @@ try {
                 $targets = courseGrantTargets($publisher, $target, $_POST);
                 echo json_encode(['add' => count($targets['add']), 'already' => $targets['already']], JSON_THROW_ON_ERROR);
             } catch (DomainException $exception) {
-                http_response_code(422);
+                // Status 200 on purpose: IIS replaces an error status's body with its own HTML page.
                 echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
             }
             exit;

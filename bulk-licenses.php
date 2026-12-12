@@ -226,7 +226,7 @@ function courseGrantTargets(int $publisher, int $course, array $input): array
 {
     owned('course', $course, $publisher);
     $scope = $input['scope'] ?? 'all';
-    if (!in_array($scope, ['all', 'courses', 'tag'], true)) {
+    if (!in_array($scope, ['all', 'courses'], true)) {
         throw new DomainException('گروه لایسنس‌ها معتبر نیست.');
     }
     $filters = ['n.publisher_id=?'];
@@ -245,23 +245,67 @@ function courseGrantTargets(int $publisher, int $course, array $input): array
             implode(',', array_fill(0, count($chosen), '?')) . '))';
         array_push($params, ...$chosen);
     }
-    $tag = '';
-    if ($scope === 'tag') {
-        $tag = is_string($input['tag'] ?? null) ? mb_strtolower(trim($input['tag'])) : '';
-        if ($tag === '' || mb_strlen($tag) > 60) {
-            throw new DomainException('برچسب لایسنس‌ها را بنویسید.');
+    if (isset($input['dated'])) {
+        // Licenses made between two Persian calendar days, both included (Tehran time).
+        $from = persianDay($input['from'] ?? '', 'از تاریخ');
+        $to = persianDay($input['to'] ?? '', 'تا تاریخ');
+        if ($from === null && $to === null) {
+            throw new DomainException('حداقل یکی از تاریخ‌ها را بنویسید.');
         }
+        if ($from !== null && $to !== null && $from > $to) {
+            throw new DomainException('«از تاریخ» باید قبل از «تا تاریخ» باشد.');
+        }
+        if ($from !== null) { $filters[] = 'UNIX_TIMESTAMP(n.created_at)>=?'; $params[] = $from; }
+        if ($to !== null) { $filters[] = 'UNIX_TIMESTAMP(n.created_at)<?'; $params[] = $to + 86400; }
     }
-    $rows = query('SELECT n.id, o.tag, EXISTS (SELECT 1 FROM license_courses x WHERE x.license_id=n.id AND x.course_id=?) AS has_course
+    $rows = query('SELECT n.id, EXISTS (SELECT 1 FROM license_courses x WHERE x.license_id=n.id AND x.course_id=?) AS has_course
         FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id WHERE ' . implode(' AND ', $filters), $params)->fetchAll();
     $add = [];
     $already = 0;
     foreach ($rows as $row) {
-        if ($tag !== '' && !in_array($tag, array_map('mb_strtolower', batchSplit((string) $row['tag'])), true)) continue;
         if ($row['has_course']) $already++;
         else $add[] = (int) $row['id'];
     }
     return ['add' => $add, 'already' => $already];
+}
+
+/** The start of a Persian calendar day such as ۱۴۰۴/۰۹/۱۱ in Tehran, as a Unix time; null when left empty. */
+function persianDay(mixed $value, string $label): ?int
+{
+    $text = is_string($value) ? trim(strtr($value, ['۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6',
+        '۷' => '7', '۸' => '8', '۹' => '9', '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6',
+        '٧' => '7', '٨' => '8', '٩' => '9'])) : '';
+    if ($text === '') return null;
+    if (!preg_match('~^(1[34]\d\d)\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{1,2})$~', $text, $m) ||
+        (int) $m[2] < 1 || (int) $m[2] > 12 || (int) $m[3] < 1 || (int) $m[3] > ((int) $m[2] <= 6 ? 31 : 30)) {
+        throw new DomainException("«{$label}» را مثل ۱۴۰۴/۰۹/۱۱ بنویسید.");
+    }
+    [$year, $month, $day] = jalaliToGregorian((int) $m[1], (int) $m[2], (int) $m[3]);
+    return (new DateTimeImmutable(sprintf('%04d-%02d-%02d 00:00:00', $year, $month, $day), new DateTimeZone('Asia/Tehran')))->getTimestamp();
+}
+
+function jalaliToGregorian(int $jy, int $jm, int $jd): array
+{
+    $jy += 1595;
+    $days = -355668 + 365 * $jy + intdiv($jy, 33) * 8 + intdiv($jy % 33 + 3, 4) + $jd + ($jm < 7 ? ($jm - 1) * 31 : ($jm - 7) * 30 + 186);
+    $gy = 400 * intdiv($days, 146097);
+    $days %= 146097;
+    if ($days > 36524) {
+        $days--;
+        $gy += 100 * intdiv($days, 36524);
+        $days %= 36524;
+        if ($days >= 365) $days++;
+    }
+    $gy += 4 * intdiv($days, 1461);
+    $days %= 1461;
+    if ($days > 365) {
+        $gy += intdiv($days - 1, 365);
+        $days = ($days - 1) % 365;
+    }
+    $gd = $days + 1;
+    $months = [0, 31, ($gy % 4 === 0 && $gy % 100 !== 0) || $gy % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    for ($gm = 0; $gm < 13 && $gd > $months[$gm]; $gm++) $gd -= $months[$gm];
+    return [$gy, $gm, $gd];
 }
 
 /** Adds a course to many existing licenses at once: locked (seen with the publisher's message) or fully open. */
