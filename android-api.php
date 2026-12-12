@@ -25,9 +25,11 @@ $_COOKIE['xp_browser'] = $device;
 
 try {
     $local = __DIR__ . '/config.local.php';
-    $config = require is_file($local) ? $local : __DIR__ . '/config.example.php';
+    $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only, as in index.php
+    $config = require is_file($dev) ? $dev : (is_file($local) ? $local : __DIR__ . '/config.example.php');
     if (nativeUpdateRequired($config, $nativePlatform)) {
-        androidResponse(['error' => APP_UPDATE_MESSAGE], 426);
+        // Every release is mandatory: the app shows an update screen and installs the file below.
+        androidResponse(['error' => APP_UPDATE_MESSAGE, 'update' => appUpdateInfo($config, $nativePlatform)], 426);
     }
     $db = openDatabase($config);
     $method = $_SERVER['REQUEST_METHOD'];
@@ -39,6 +41,20 @@ try {
             androidResponse(['error' => 'کلید لایسنس را وارد کنید.'], 400);
         }
         activate(trim($key));
+        androidResponse(['ok' => true]);
+    }
+    if ($action === 'ping' && $method === 'POST') {
+        // Watch time for the publisher dashboard, like the web player: seconds actually played, at most about a minute per call.
+        $body = json_decode(file_get_contents('php://input', false, null, 0, 1024), true);
+        $lessonId = filter_var($body['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $seconds = max(0, min(65, (int) ($body['seconds'] ?? 0)));
+        $plays = empty($body['start']) ? 0 : 1;
+        $media = $lessonId ? playback($lessonId) : null;
+        if ($media && $media['grant_license_id'] && ($seconds || $plays)) {
+            query('INSERT INTO lesson_views (license_id,lesson_id,day,platform,plays,seconds) VALUES (?,?,CURDATE(),?,?,?)
+                ON DUPLICATE KEY UPDATE plays=plays+VALUES(plays),seconds=seconds+VALUES(seconds)',
+                [(int) $media['grant_license_id'], $lessonId, $nativePlatform, $plays, $seconds]);
+        }
         androidResponse(['ok' => true]);
     }
     if ($method !== 'GET') {
@@ -63,7 +79,7 @@ try {
             }
             $courses[] = [
                 'id' => (int) $course['id'], 'title' => $course['title'], 'description' => $course['description'],
-                'contact' => $course['contact'], 'chapters' => $chapters,
+                'contact' => $course['contact'], 'cover' => coverUrl($config, (int) $course['id']), 'chapters' => $chapters,
             ];
         }
         androidResponse(['courses' => $courses]);
@@ -97,6 +113,6 @@ try {
 } catch (DomainException $error) {
     androidResponse(['error' => $error->getMessage()], 422);
 } catch (Throwable $error) {
-    error_log('Videro ' . $nativePlatform . ' API: ' . get_class($error) . ' (' . $error->getCode() . ')');
+    // No error_log here: on IIS any logged line turns the JSON reply into an HTML 500 page.
     androidResponse(['error' => 'سرویس فعلاً در دسترس نیست.'], 503);
 }

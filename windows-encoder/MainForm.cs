@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Videro.Windows;
 
 [assembly: System.Reflection.AssemblyTitle("Videro Optimizer")]
 [assembly: System.Reflection.AssemblyProduct("Videro Optimizer")]
@@ -15,10 +16,6 @@ namespace VideroOptimizer
 {
     internal sealed class MainForm : Form
     {
-        private readonly Color background = Color.FromArgb(19, 15, 13);
-        private readonly Color surface = Color.FromArgb(40, 29, 23);
-        private readonly Color orange = Color.FromArgb(255, 133, 65);
-        private readonly Color muted = Color.FromArgb(218, 192, 175);
         private readonly ListView queue = new ListView();
         private readonly ComboBox quality = new ComboBox();
         private readonly ComboBox height = new ComboBox();
@@ -29,12 +26,12 @@ namespace VideroOptimizer
         private readonly CheckBox mono = new CheckBox();
         private readonly Label output = new Label();
         private readonly Label status = new Label();
-        private readonly ProgressBar progress = new ProgressBar();
-        private readonly Button add;
-        private readonly Button remove;
-        private readonly Button choose;
-        private readonly Button start;
-        private readonly Button cancel;
+        private readonly Slider progress = new Slider { Interactive = false, Track = Theme.Line, Maximum = 100 };
+        private readonly FlatButton add = FlatButton.Primary("افزودن ویدئو");
+        private readonly FlatButton remove = FlatButton.Quiet("برداشتن از صف");
+        private readonly FlatButton choose = FlatButton.Quiet("پوشهٔ خروجی");
+        private readonly FlatButton start = FlatButton.Primary("شروع بهینه‌سازی");
+        private readonly FlatButton cancel = FlatButton.Quiet("لغو");
         private string folder;
         private CancellationTokenSource active;
         private CancellationTokenSource scanning;
@@ -49,40 +46,55 @@ namespace VideroOptimizer
 
         private MainForm()
         {
-            Text = "Videro Optimizer";
+            Text = "بهینه‌ساز ویدرو";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            Font = new Font("Segoe UI", 10);
-            BackColor = background;
-            ForeColor = Color.WhiteSmoke;
+            Font = Theme.Font(9.5f);
+            BackColor = Theme.Background;
+            ForeColor = Theme.Text;
             StartPosition = FormStartPosition.CenterScreen;
             RightToLeft = RightToLeft.Yes;
             RightToLeftLayout = false;
             AutoScaleMode = AutoScaleMode.Dpi;
-            MinimumSize = new Size(690, 565);
-            ClientSize = new Size(870, 615);
+            MinimumSize = new Size(780, 640);
+            ClientSize = new Size(920, 700);
 
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20), ColumnCount = 1, RowCount = 8 };
-            foreach (var size in new[] { 57f, 47f, 100f, 66f, 75f, 43f, 27f, 46f })
-                root.RowStyles.Add(new RowStyle(root.RowStyles.Count == 2 ? SizeType.Percent : SizeType.Absolute, size));
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(root);
-            var title = new Label
-            {
-                Text = "Videro Optimizer", Dock = DockStyle.Fill, Font = new Font("Segoe UI", 19, FontStyle.Bold),
-                ForeColor = orange, TextAlign = ContentAlignment.MiddleRight
-            };
-            root.Controls.Add(title, 0, 0);
+            root.Controls.Add(Header(), 0, 0);
 
-            add = ButtonFor("افزودن ویدئو", false);
-            remove = ButtonFor("برداشتن از صف", false);
+            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(14), RightToLeft = RightToLeft.Yes };
+            body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            body.RowStyles.Add(new RowStyle(SizeType.Absolute, 168));
+            body.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+            root.Controls.Add(body, 0, 1);
+
+            // The queue of videos, with the selected file's details under it.
+            var queueCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(18, 12, 18, 12), Margin = new Padding(0, 0, 0, 12) };
+            var queueGrid = Grid(3);
+            queueGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+            queueGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            queueGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+            var queueHead = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.Surface, RightToLeft = RightToLeft.Yes, Margin = Padding.Empty };
+            queueHead.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            queueHead.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+            queueHead.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+            queueHead.Controls.Add(Title("ویدئوهای صف"), 0, 0);
+            Place(remove, queueHead, 1);
+            Place(add, queueHead, 2);
             add.Click += async (sender, args) => await AddVideos();
             remove.Click += (sender, args) => RemoveSelected();
-            root.Controls.Add(Row(add, remove), 0, 1);
+            queueGrid.Controls.Add(queueHead, 0, 0);
 
             queue.Dock = DockStyle.Fill;
             queue.View = View.Details;
             queue.FullRowSelect = true;
-            queue.BackColor = surface;
-            queue.ForeColor = ForeColor;
+            queue.BorderStyle = BorderStyle.None;
+            queue.BackColor = Theme.Surface;
+            queue.ForeColor = Theme.Text;
+            queue.Font = Theme.Font(9.5f);
+            queue.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             queue.RightToLeftLayout = true;
             queue.Columns.Add("فایل ورودی", 300);
             queue.Columns.Add("حجم اولیه", 95);
@@ -90,36 +102,53 @@ namespace VideroOptimizer
             queue.Resize += (sender, args) => queue.Columns[0].Width = Math.Max(160, queue.ClientSize.Width - 435);
             queue.DoubleClick += (sender, args) => RevealOutput();
             queue.SelectedIndexChanged += (sender, args) => ShowMediaInfo();
-            root.Controls.Add(queue, 0, 2);
-            var metadata = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 2,
-                Padding = new Padding(8, 3, 8, 3), BackColor = surface };
-            metadata.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            queueGrid.Controls.Add(queue, 0, 1);
+
+            var metadata = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 2, BackColor = Theme.Background,
+                Padding = new Padding(10, 4, 10, 4), Margin = new Padding(0, 8, 0, 0), RightToLeft = RightToLeft.Yes };
+            metadata.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
             metadata.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             metadata.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
             metadata.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-            metadata.Controls.Add(Caption("تصویر ورودی"), 0, 0);
-            metadata.Controls.Add(Caption("صدای ورودی"), 0, 1);
+            // In a right-to-left window Windows mirrors label alignment: MiddleLeft puts the text on the right.
+            metadata.Controls.Add(new Label { Text = "تصویر ورودی", Dock = DockStyle.Fill, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
+            metadata.Controls.Add(new Label { Text = "صدای ورودی", Dock = DockStyle.Fill, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft }, 0, 1);
             foreach (var label in new[] { videoInfo, audioInfo })
             {
                 label.Dock = DockStyle.Fill;
                 label.AutoEllipsis = true;
-                label.TextAlign = ContentAlignment.MiddleRight;
+                label.TextAlign = ContentAlignment.MiddleLeft;
+                label.ForeColor = Theme.Text;
+                label.Font = Theme.Font(9);
             }
             metadata.Controls.Add(videoInfo, 1, 0);
             metadata.Controls.Add(audioInfo, 1, 1);
-            root.Controls.Add(metadata, 0, 3);
+            queueGrid.Controls.Add(metadata, 0, 2);
+            queueCard.Controls.Add(queueGrid);
+            body.Controls.Add(queueCard, 0, 0);
             ShowMediaInfo();
 
+            // Output settings.
+            var settingsCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(18, 10, 18, 10), Margin = new Padding(0, 0, 0, 12) };
+            var settingsGrid = Grid(3);
+            settingsGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+            settingsGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            settingsGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            settingsGrid.Controls.Add(Title("تنظیمات خروجی"), 0, 0);
             SetupCombo(quality, new[] { "کیفیت بالاتر", "متعادل", "حجم کمتر" }, 1);
             SetupCombo(height, new[] { "اندازهٔ اصلی", "حداکثر 1080p", "حداکثر 720p", "حداکثر 480p" }, 2);
             SetupCombo(frameRate, new[] { "بدون تغییر", "10", "12", "15", "20", "23.976", "24", "25", "29.97", "30", "50", "59.94", "60" }, 0);
             preview.Text = "فقط ۶۰ ثانیهٔ اول";
             mono.Text = "صدای مونو";
-            preview.AutoSize = mono.AutoSize = true;
-            root.Controls.Add(Row(Caption("کیفیت"), quality, Caption("وضوح"), height,
-                Caption("فریم‌ریت"), frameRate, mono, preview), 0, 4);
-
-            choose = ButtonFor("پوشهٔ خروجی", false);
+            foreach (var check in new[] { mono, preview })
+            {
+                check.AutoSize = true;
+                check.ForeColor = Theme.Text;
+                check.BackColor = Theme.Surface;
+                check.Margin = new Padding(14, 9, 4, 0);
+            }
+            settingsGrid.Controls.Add(Row(Caption("کیفیت"), quality, Caption("وضوح"), height,
+                Caption("فریم‌ریت"), frameRate, mono, preview), 0, 1);
             choose.Click += (sender, args) =>
             {
                 using (var dialog = new FolderBrowserDialog())
@@ -128,28 +157,43 @@ namespace VideroOptimizer
                     if (dialog.ShowDialog(this) == DialogResult.OK) SetFolder(dialog.SelectedPath);
                 }
             };
-            output.Text = "پس از انتخاب ویدئو، پوشهٔ ورودی برای خروجی پیشنهاد می‌شود.";
+            output.Text = "پس از انتخاب ویدئو، پوشهٔ همان ویدئو برای خروجی پیشنهاد می‌شود.";
             output.Dock = DockStyle.Fill;
             output.AutoEllipsis = true;
-            output.TextAlign = ContentAlignment.MiddleRight;
-            output.ForeColor = muted;
-            var destination = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-            destination.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            output.TextAlign = ContentAlignment.MiddleLeft;
+            output.ForeColor = Theme.Muted;
+            output.BackColor = Theme.Surface;
+            var destination = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.Surface, RightToLeft = RightToLeft.Yes, Margin = Padding.Empty };
+            destination.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
             destination.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            destination.Controls.Add(choose, 0, 0);
+            Place(choose, destination, 0);
             destination.Controls.Add(output, 1, 0);
-            root.Controls.Add(destination, 0, 5);
+            settingsGrid.Controls.Add(destination, 0, 2);
+            settingsCard.Controls.Add(settingsGrid);
+            body.Controls.Add(settingsCard, 0, 1);
 
-            progress.Dock = DockStyle.Fill;
-            root.Controls.Add(progress, 0, 6);
-            start = ButtonFor("شروع بهینه‌سازی", true);
-            cancel = ButtonFor("لغو", false);
+            // Start, cancel and progress.
+            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, RightToLeft = RightToLeft.Yes, Margin = Padding.Empty };
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
+            start.Font = Theme.Font(10.5f, FontStyle.Bold);
+            Place(start, footer, 0, 46);
+            Place(cancel, footer, 1, 46);
             cancel.Enabled = false;
             start.Click += async (sender, args) => await RunQueue();
             cancel.Click += (sender, args) => { cancel.Enabled = false; active.Cancel(); };
-            status.AutoSize = true;
-            status.ForeColor = muted;
-            root.Controls.Add(Row(start, cancel, status), 0, 7);
+            status.Dock = DockStyle.Fill;
+            status.ForeColor = Theme.Muted;
+            status.TextAlign = ContentAlignment.MiddleLeft;
+            status.Padding = new Padding(0, 0, 12, 0);
+            footer.Controls.Add(status, 2, 0);
+            progress.Dock = DockStyle.Fill;
+            progress.Margin = new Padding(0, 14, 0, 14);
+            footer.Controls.Add(progress, 3, 0);
+            body.Controls.Add(footer, 0, 2);
+
             FormClosing += (sender, args) =>
             {
                 if (scanning != null) scanning.Cancel();
@@ -159,38 +203,72 @@ namespace VideroOptimizer
             };
         }
 
+        private Control Header()
+        {
+            var header = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(20, 0, 20, 1), Margin = Padding.Empty };
+            header.Paint += (sender, args) => { using (var pen = new Pen(Theme.Line)) args.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1); };
+            var logoBox = new Panel { Dock = DockStyle.Right, Width = 112, Padding = new Padding(0, 15, 0, 15) };
+            logoBox.Controls.Add(new PictureBox { Image = Theme.Logo(false), SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Fill });
+            var name = new Label { Text = "بهینه‌ساز ویدئو", Dock = DockStyle.Right, AutoSize = false, Width = 170, Font = Theme.Font(12, FontStyle.Bold),
+                ForeColor = Theme.Navy, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(0, 0, 14, 0) };
+            var hint = new Label { Text = "ویدئوها را برای آپلود در ویدرو آماده و سبک می‌کند", Dock = DockStyle.Fill, ForeColor = Theme.Faint,
+                Font = Theme.Font(9), TextAlign = ContentAlignment.MiddleLeft };
+            header.Controls.Add(hint);
+            header.Controls.Add(name);
+            header.Controls.Add(logoBox);
+            return header;
+        }
+
+        private static TableLayoutPanel Grid(int rows)
+        {
+            return new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = rows, BackColor = Theme.Surface,
+                RightToLeft = RightToLeft.Yes, Margin = Padding.Empty };
+        }
+
+        private static void Place(FlatButton button, TableLayoutPanel table, int column, int height = 40)
+        {
+            button.Dock = DockStyle.None;
+            button.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            button.Height = height;
+            button.Margin = new Padding(6, 0, 0, 0);
+            table.Controls.Add(button, column, 0);
+        }
+
+        private static Label Title(string text)
+        {
+            return new Label { Text = text, Dock = DockStyle.Fill, Font = Theme.Font(11.5f, FontStyle.Bold), ForeColor = Theme.Navy,
+                TextAlign = ContentAlignment.MiddleLeft, BackColor = Theme.Surface };
+        }
+
         private Control Row(params Control[] controls)
         {
-            var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, Padding = new Padding(0, 3, 0, 0) };
+            var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Padding = new Padding(0, 2, 0, 0),
+                BackColor = Theme.Surface, Margin = Padding.Empty };
             panel.Controls.AddRange(controls);
             return panel;
         }
 
         private Label Caption(string text)
         {
-            return new Label { Text = text, AutoSize = true, ForeColor = muted, Margin = new Padding(5, 6, 5, 3) };
+            return new Label { Text = text, AutoSize = true, ForeColor = Theme.Muted, BackColor = Color.Transparent, Margin = new Padding(4, 10, 6, 3) };
         }
 
         private void SetupCombo(ComboBox combo, string[] choices, int selected)
         {
             combo.DropDownStyle = ComboBoxStyle.DropDownList;
-            combo.Width = 120;
+            combo.FlatStyle = FlatStyle.Flat;
+            combo.Width = 128;
+            combo.Margin = new Padding(4, 5, 4, 0);
             combo.Items.AddRange(choices);
             combo.SelectedIndex = selected;
-            combo.BackColor = surface;
-            combo.ForeColor = ForeColor;
+            combo.BackColor = Theme.Background;
+            combo.ForeColor = Theme.Text;
         }
 
-        private Button ButtonFor(string text, bool primary)
+        private void SetProgress(int value)
         {
-            return new OptimizerButton
-            {
-                Text = text, AutoSize = true, Height = 33, FlatStyle = FlatStyle.Flat,
-                BackColor = primary ? Color.FromArgb(153, 55, 19) : surface, ForeColor = Color.White,
-                Padding = new Padding(6, 0, 6, 0)
-            };
+            progress.Value = Math.Max(0, Math.Min(100, value));
         }
-
         private async Task AddVideos()
         {
             var added = new List<ListViewItem>();
@@ -325,13 +403,12 @@ namespace VideroOptimizer
                     job.Output = null;
                     job.Error = null;
                     item.SubItems[2].Text = "در حال بررسی فایل…";
-                    progress.Style = ProgressBarStyle.Marquee;
+                    SetProgress(0);
                     status.Text = "فایل " + (item.Index + 1) + " از " + queue.Items.Count;
                     var meter = new Progress<int>(value =>
                     {
                         if (value < 0) return;
-                        progress.Style = ProgressBarStyle.Continuous;
-                        progress.Value = value;
+                        SetProgress(value);
                         item.SubItems[2].Text = "در حال تبدیل · " + value + "٪";
                     });
                     try
@@ -357,8 +434,7 @@ namespace VideroOptimizer
             }
             finally
             {
-                progress.Style = ProgressBarStyle.Continuous;
-                progress.Value = active.IsCancellationRequested || failed > 0 ? 0 : 100;
+                SetProgress(active.IsCancellationRequested || failed > 0 ? 0 : 100);
                 status.Text = (active.IsCancellationRequested ? "لغو شد · " : "") + done + " فایل آماده · " + failed + " خطا";
                 active.Dispose();
                 active = null;
@@ -382,23 +458,6 @@ namespace VideroOptimizer
         private static string SizeOf(long bytes)
         {
             return (bytes / (1024.0 * 1024)).ToString("0.##", CultureInfo.CurrentCulture) + " MB";
-        }
-
-        private sealed class OptimizerButton : Button
-        {
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                if (Enabled)
-                {
-                    base.OnPaint(e);
-                    return;
-                }
-                var disabled = Color.FromArgb(52, 43, 38);
-                e.Graphics.Clear(disabled);
-                ControlPaint.DrawBorder(e.Graphics, ClientRectangle, Color.FromArgb(89, 73, 64), ButtonBorderStyle.Solid);
-                TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft);
-            }
         }
 
         private sealed class Job

@@ -17,16 +17,23 @@ namespace Videro.Windows
 {
     internal sealed class MainForm : Form
     {
-        private static readonly Color Ink = Color.FromArgb(21, 15, 13);
-        private static readonly Color Surface = Color.FromArgb(41, 28, 22);
-        private static readonly Color Orange = Color.FromArgb(255, 159, 102);
-        private static readonly Color Muted = Color.FromArgb(215, 187, 169);
+        private static readonly double[] Speeds = { 1, 1.25, 1.5, 1.75, 2, 0.75 };
         private readonly CaptureProtection guard = new CaptureProtection();
         private readonly System.Windows.Forms.Timer monitor = new System.Windows.Forms.Timer { Interval = 500 };
-        private readonly Panel playerSurface = new Panel();
+        private readonly TableLayoutPanel root = new TableLayoutPanel();
+        private readonly Panel header = new Panel();
+        private readonly TableLayoutPanel body = new TableLayoutPanel();
+        private readonly Card sidebar = new Card();
+        private readonly Card info = new Card();
         private readonly Panel videoBox = new Panel();
-        private readonly RichTextBox lessonReading = new RichTextBox();
+        private readonly Panel playerSurface = new Panel();
+        private readonly Panel messagePanel = new Panel();
         private readonly Label message = new Label();
+        private readonly FlatButton messageAction = FlatButton.Primary("");
+        private readonly Panel readingPanel = new Panel();
+        private readonly RichTextBox lessonReading = new RichTextBox();
+        private readonly Panel controls = new Panel();
+        private readonly Label eyebrow = new Label();
         private readonly Label heading = new Label();
         private readonly Label timing = new Label();
         private readonly VideoWatermark watermark = new VideoWatermark();
@@ -34,20 +41,24 @@ namespace Videro.Windows
             "top-right", "top-center", "top-left", "middle-right", "middle-center", "middle-left",
             "bottom-right", "bottom-center", "bottom-left"
         };
-        private readonly TrackBar seek = new TrackBar();
-        private readonly TreeView catalog = new TreeView();
+        private readonly Slider seek = new Slider();
+        private readonly Slider volume = new Slider { Maximum = 100, Value = 100 };
+        private readonly CatalogView catalog = new CatalogView();
         private readonly Label catalogStatus = new Label();
         private readonly TextBox activation = new TextBox();
-        private readonly Button submit;
-        private readonly Button play;
-        private readonly Button tasks;
-        private readonly Button fullscreen;
-        private readonly SplitContainer layout;
+        private readonly FlatButton submit = FlatButton.Primary("فعال‌سازی");
+        private readonly FlatButton play = FlatButton.Player(Glyph.Play, "", "پخش");
+        private readonly FlatButton back = FlatButton.Player(Glyph.Back, "۱۰", "۱۰ ثانیه عقب");
+        private readonly FlatButton forward = FlatButton.Player(Glyph.Forward, "۱۰", "۱۰ ثانیه جلو");
+        private readonly FlatButton mute = FlatButton.Player(Glyph.Volume, "", "قطع صدا");
+        private readonly FlatButton speed = FlatButton.Player(Glyph.None, "1×", "سرعت پخش");
+        private readonly FlatButton fullscreen = FlatButton.Player(Glyph.Expand, "", "تمام‌صفحه");
         private PlayerService service;
         private MpvPlayer player;
         private HlsRelay relay;
         private CancellationTokenSource playback;
         private Dictionary<string, object> lesson;
+        private long lessonId;
         private List<string> marks;
         private long markInterval;
         private int lastMark = -1;
@@ -59,10 +70,16 @@ namespace Videro.Windows
         private bool recordingAllowed;
         private DateTime startedAt;
         private bool hasMedia;
-        private bool settingSeek;
         private bool full;
         private bool shuttingDown;
         private bool updateRequired;
+        private bool muted;
+        private int speedIndex;
+        private Action messageClick;
+        // Watch time for the dashboard, counted like the web player: only seconds actually played.
+        private double watched;
+        private DateTime? lastTick;
+        private bool pingStarted;
 
         [STAThread]
         private static void Main()
@@ -74,159 +91,39 @@ namespace Videro.Windows
 
         private MainForm()
         {
-            Text = "ویدرو برای ویندوز";
+            Text = "ویدرو";
             Icon = Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location);
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(780, 530);
-            ClientSize = new Size(1110, 660);
-            Font = new Font("Segoe UI", 10);
+            MinimumSize = new Size(900, 600);
+            ClientSize = new Size(1200, 720);
+            Font = Theme.Font(9.5f);
             RightToLeft = RightToLeft.Yes;
-            RightToLeftLayout = false;
-            BackColor = Ink;
-            ForeColor = Color.White;
-            layout = new SplitContainer {
-                Dock = DockStyle.Fill, BackColor = Ink, FixedPanel = FixedPanel.Panel2,
-                RightToLeft = RightToLeft.No,
-                Size = new Size(1110, 660), SplitterDistance = 747, Panel1MinSize = 400, Panel2MinSize = 285
-            };
-            Controls.Add(layout);
-
-            var sidebar = Grid(5);
-            sidebar.Padding = new Padding(12);
-            sidebar.BackColor = Surface;
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-            layout.Panel2.Controls.Add(sidebar);
-            var sidebarTitle = new Label();
-            ConfigureLabel(sidebarTitle, "دوره‌های من", Orange, true);
-            sidebar.Controls.Add(sidebarTitle, 0, 0);
-            var input = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RightToLeft = RightToLeft.Yes };
-            input.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            input.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            activation.Dock = DockStyle.Fill;
-            activation.RightToLeft = RightToLeft.No;
-            activation.AccessibleName = "کلید لایسنس";
-            activation.MaxLength = 160;
-            activation.UseSystemPasswordChar = true;
-            activation.BackColor = Ink;
-            activation.ForeColor = Color.White;
-            submit = Button("فعال‌سازی", true);
-            submit.Click += async (sender, args) => await ActivateLicense();
-            activation.KeyDown += async (sender, args) => {
-                if (args.KeyCode != Keys.Enter) return;
-                args.SuppressKeyPress = true;
-                await ActivateLicense();
-            };
-            input.Controls.Add(activation, 0, 0);
-            input.Controls.Add(submit, 1, 0);
-            sidebar.Controls.Add(input, 0, 1);
-            ConfigureLabel(catalogStatus, "کلید لایسنس را وارد کن.", Muted, false);
-            sidebar.Controls.Add(catalogStatus, 0, 2);
-            catalog.Dock = DockStyle.Fill;
-            catalog.BackColor = Ink;
-            catalog.ForeColor = Color.White;
-            catalog.BorderStyle = BorderStyle.FixedSingle;
-            catalog.RightToLeft = RightToLeft.Yes;
-            catalog.RightToLeftLayout = true;
-            catalog.NodeMouseDoubleClick += async (sender, args) => await OpenNode(args.Node);
-            catalog.KeyDown += async (sender, args) => {
-                if (args.KeyCode == Keys.Enter) await OpenNode(catalog.SelectedNode);
-            };
-            sidebar.Controls.Add(catalog, 0, 3);
-            var refresh = Button("همگام‌سازی", false);
-            refresh.Dock = DockStyle.Fill;
-            refresh.Click += async (sender, args) => await RefreshCatalog();
-            sidebar.Controls.Add(refresh, 0, 4);
-
-            var left = Grid(4);
-            left.Padding = new Padding(13);
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-            layout.Panel1.Controls.Add(left);
-            ConfigureLabel(heading, "ویدرو", Orange, true);
-            left.Controls.Add(heading, 0, 0);
-            videoBox.Dock = DockStyle.Fill;
-            videoBox.BackColor = Color.Black;
-            playerSurface.Dock = DockStyle.Fill;
-            playerSurface.BackColor = Color.Black;
-            videoBox.Controls.Add(playerSurface);
-            ConfigureLabel(message, "یک جلسه از فهرست کناری انتخاب کن.", Muted, false);
-            message.TextAlign = ContentAlignment.MiddleCenter;
-            message.BackColor = Color.Black;
-            videoBox.Controls.Add(message);
-            message.BringToFront();
-            lessonReading.Dock = DockStyle.Fill;
-            lessonReading.AccessibleName = "متن جلسه";
-            lessonReading.ReadOnly = true;
-            lessonReading.DetectUrls = false;
-            lessonReading.RightToLeft = RightToLeft.Yes;
-            lessonReading.WordWrap = true;
-            lessonReading.ScrollBars = RichTextBoxScrollBars.Vertical;
-            lessonReading.BackColor = Ink;
-            lessonReading.ForeColor = Color.White;
-            lessonReading.BorderStyle = BorderStyle.None;
-            lessonReading.Visible = false;
-            videoBox.Controls.Add(lessonReading);
-            ConfigureLabel(watermark, "", Color.White, false);
-            watermark.Dock = DockStyle.None;
-            watermark.AutoSize = true;
-            watermark.BackColor = Surface;
-            watermark.Padding = new Padding(6);
-            watermark.Visible = false;
-            videoBox.Controls.Add(watermark);
-            left.Controls.Add(videoBox, 0, 1);
-
-            seek.Dock = DockStyle.Fill;
-            seek.Minimum = 0;
-            seek.Maximum = 1;
-            seek.TickStyle = TickStyle.None;
-            seek.Enabled = false;
-            seek.Scroll += (sender, args) =>
-            {
-                if (player != null && !settingSeek && CheckProtection())
-                    player.Run("seek", seek.Value.ToString(CultureInfo.InvariantCulture), "absolute+exact");
-            };
-            left.Controls.Add(seek, 0, 2);
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, RightToLeft = RightToLeft.Yes, WrapContents = false };
-            play = Button("پخش", true);
-            play.Click += async (sender, args) =>
-            {
-                if (lesson == null) return;
-                if (player == null) await OpenLesson(lesson);
-                else if (CheckProtection())
-                {
-                    if (player.Flag("eof-reached"))
-                    {
-                        if (markPositions.Count > 1)
-                            watermarkStart = (watermarkStart + 1 + watermarkRandom.Next(markPositions.Count - 1)) % markPositions.Count;
-                        player.Run("seek", "0", "absolute");
-                        player.Run("set", "pause", "no");
-                    }
-                    else player.Run("cycle", "pause");
-                }
-            };
-            play.Enabled = false;
-            fullscreen = Button("تمام‌صفحه", false);
-            fullscreen.Click += (sender, args) => ToggleFullscreen();
-            tasks = Button("مدیر وظایف", false);
-            tasks.Click += (sender, args) =>
-            {
-                try { Process.Start(Path.Combine(Environment.SystemDirectory, "Taskmgr.exe")); }
-                catch (Exception) { ShowMessage("باز کردن مدیر وظایف ممکن نشد.", true); }
-            };
-            tasks.Visible = false;
-            ConfigureLabel(timing, "۰:۰۰", Muted, false);
-            timing.Dock = DockStyle.None;
-            timing.AutoSize = true;
-            buttons.Controls.AddRange(new Control[] { play, fullscreen, tasks, timing });
-            left.Controls.Add(buttons, 0, 3);
+            BackColor = Theme.Background;
+            ForeColor = Theme.Text;
             KeyPreview = true;
-            KeyDown += (sender, args) => { if (args.KeyCode == Keys.Escape && full) ToggleFullscreen(); };
+
+            root.Dock = DockStyle.Fill;
+            root.ColumnCount = 1;
+            root.RowCount = 2;
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.Margin = Padding.Empty;
+            Controls.Add(root);
+            BuildHeader();
+            root.Controls.Add(header, 0, 0);
+
+            body.Dock = DockStyle.Fill;
+            body.RightToLeft = RightToLeft.Yes;
+            body.ColumnCount = 2;
+            body.RowCount = 1;
+            body.Padding = new Padding(12);
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            root.Controls.Add(body, 0, 1);
+            BuildSidebar();
+            body.Controls.Add(sidebar, 0, 0);
+            body.Controls.Add(BuildMain(), 1, 0);
+
             monitor.Tick += (sender, args) => MonitorPlayback();
             Shown += async (sender, args) =>
             {
@@ -239,29 +136,301 @@ namespace Videro.Windows
             FormClosing += (sender, args) => { shuttingDown = true; monitor.Stop(); StopPlayback(); };
         }
 
-        private static TableLayoutPanel Grid(int rows)
+#if VIDERO_LOCAL
+        // Test build only: with VIDERO_PREVIEW=1 the window opens without taking the keyboard from other apps.
+        protected override bool ShowWithoutActivation { get { return Environment.GetEnvironmentVariable("VIDERO_PREVIEW") == "1"; } }
+#endif
+
+        private void BuildHeader()
         {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = rows, ColumnCount = 1 };
-            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            return panel;
+            header.Dock = DockStyle.Fill;
+            header.BackColor = Theme.Surface;
+            header.Margin = Padding.Empty;
+            header.Padding = new Padding(20, 0, 20, 1);
+            header.Paint += (sender, args) => { using (var pen = new Pen(Theme.Line)) args.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1); };
+            var logo = new PictureBox { Image = Theme.Logo(false), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(112, 34),
+                Dock = DockStyle.Right, BackColor = Color.Transparent, Margin = Padding.Empty };
+            var logoBox = new Panel { Dock = DockStyle.Right, Width = 112, Padding = new Padding(0, 15, 0, 15) };
+            logoBox.Controls.Add(logo);
+            logo.Dock = DockStyle.Fill;
+            var refresh = FlatButton.Quiet("همگام‌سازی");
+            refresh.Icon = Glyph.Refresh;
+            refresh.Size = new Size(130, 38);
+            refresh.Click += async (sender, args) => await RefreshCatalog();
+            var refreshBox = new Panel { Dock = DockStyle.Left, Width = 130, Padding = new Padding(0, 13, 0, 13) };
+            refreshBox.Controls.Add(refresh);
+            refresh.Dock = DockStyle.Fill;
+            var version = new Label { Text = "نسخهٔ " + Persian(PlayerService.Version), ForeColor = Theme.Faint, Dock = DockStyle.Left,
+                Width = 90, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Font(8.5f) };
+            header.Controls.Add(version);
+            header.Controls.Add(refreshBox);
+            header.Controls.Add(logoBox);
         }
 
-        private void ConfigureLabel(Label label, string value, Color color, bool large)
+        private void BuildSidebar()
         {
-            label.Text = value;
-            label.Dock = DockStyle.Fill;
-            label.TextAlign = ContentAlignment.MiddleRight;
-            label.Padding = new Padding(6);
-            label.ForeColor = color;
-            label.RightToLeft = RightToLeft.Yes;
-            if (large) label.Font = new Font("Segoe UI", 15, FontStyle.Bold);
+            sidebar.Dock = DockStyle.Fill;
+            sidebar.Padding = new Padding(16, 14, 16, 12);
+            sidebar.Margin = new Padding(0, 0, 12, 0);
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Theme.Surface, RightToLeft = RightToLeft.Yes };
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            sidebar.Controls.Add(grid);
+
+            var title = new Label { Text = "دوره‌های من", Font = Theme.Font(12, FontStyle.Bold), ForeColor = Theme.Navy, Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft, BackColor = Theme.Surface };
+            grid.Controls.Add(title, 0, 0);
+
+            var input = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, RightToLeft = RightToLeft.Yes, BackColor = Theme.Surface, Margin = Padding.Empty };
+            input.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            input.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
+            input.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var field = new Card { Dock = DockStyle.Fill, Radius = 10, Padding = new Padding(10, 10, 10, 6), Margin = new Padding(0, 4, 0, 4), Fill = Theme.Background };
+            activation.BorderStyle = BorderStyle.None;
+            activation.Dock = DockStyle.Fill;
+            activation.BackColor = Theme.Background;
+            activation.ForeColor = Theme.Text;
+            activation.Font = Theme.Font(10);
+            activation.RightToLeft = RightToLeft.No;
+            activation.AccessibleName = "کلید لایسنس";
+            activation.MaxLength = 160;
+            activation.UseSystemPasswordChar = true;
+            activation.KeyDown += async (sender, args) =>
+            {
+                if (args.KeyCode != Keys.Enter) return;
+                args.SuppressKeyPress = true;
+                await ActivateLicense();
+            };
+            field.Controls.Add(activation);
+            submit.Dock = DockStyle.Fill;
+            submit.Margin = new Padding(8, 4, 0, 4);
+            submit.Click += async (sender, args) => await ActivateLicense();
+            input.Controls.Add(field, 0, 0);
+            input.Controls.Add(submit, 1, 0);
+            grid.Controls.Add(input, 0, 1);
+
+            catalogStatus.Dock = DockStyle.Fill;
+            catalogStatus.ForeColor = Theme.Muted;
+            catalogStatus.Font = Theme.Font(8.5f);
+            catalogStatus.TextAlign = ContentAlignment.MiddleLeft;
+            catalogStatus.BackColor = Theme.Surface;
+            catalogStatus.Text = "کلید لایسنس را وارد کن.";
+            grid.Controls.Add(catalogStatus, 0, 2);
+
+            catalog.Dock = DockStyle.Fill;
+            catalog.Margin = Padding.Empty;
+            catalog.Opened += async item => await OpenNode(item);
+            grid.Controls.Add(catalog, 0, 3);
         }
 
-        private static Button Button(string label, bool primary)
+        private Control BuildMain()
         {
-            return new Button { Text = label, AutoSize = true, Padding = new Padding(7, 0, 7, 0),
-                Height = 34, FlatStyle = FlatStyle.Flat, BackColor = primary ? Color.FromArgb(142, 51, 22) : Surface,
-                ForeColor = Color.White };
+            var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, BackColor = Theme.Background };
+            main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+
+            videoBox.Dock = DockStyle.Fill;
+            videoBox.BackColor = Theme.Navy900;
+            videoBox.Margin = Padding.Empty;
+            videoBox.Resize += (sender, args) => RoundVideo();
+
+            // The dark bar under the video, laid out left to right like the web player.
+            controls.Dock = DockStyle.Bottom;
+            controls.Height = 74;
+            controls.BackColor = Theme.Navy900;
+            controls.Padding = new Padding(12, 4, 12, 8);
+            controls.RightToLeft = RightToLeft.No;
+            seek.Dock = DockStyle.Top;
+            seek.Enabled = false;
+            seek.AccessibleName = "زمان پخش";
+            seek.Moved += position =>
+            {
+                if (player != null && CheckProtection())
+                    player.Run("seek", position.ToString("0.###", CultureInfo.InvariantCulture), "absolute+exact");
+            };
+            var row = new Panel { Dock = DockStyle.Fill, RightToLeft = RightToLeft.No };
+            var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, RightToLeft = RightToLeft.No, Padding = new Padding(0, 4, 0, 0) };
+            var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, RightToLeft = RightToLeft.No, Padding = new Padding(0, 4, 0, 0) };
+            foreach (var button in new[] { play, back, forward, mute, speed, fullscreen }) button.Margin = new Padding(0, 0, 6, 0);
+            volume.Size = new Size(86, 34);
+            volume.Margin = new Padding(0, 0, 10, 0);
+            volume.Track = Color.FromArgb(60, 255, 255, 255);
+            volume.AccessibleName = "بلندی صدا";
+            timing.AutoSize = false;
+            timing.Size = new Size(120, 34);
+            timing.ForeColor = Color.White;
+            timing.Font = Theme.Font(9);
+            timing.TextAlign = ContentAlignment.MiddleLeft;
+            timing.RightToLeft = RightToLeft.No;
+            timing.Text = "0:00 / 0:00";
+            left.Controls.AddRange(new Control[] { play, back, forward, mute, volume, timing });
+            right.Controls.AddRange(new Control[] { speed, fullscreen });
+            row.Controls.Add(left);
+            row.Controls.Add(right);
+            controls.Controls.Add(row);
+            controls.Controls.Add(seek);
+
+            play.Click += async (sender, args) => await TogglePlay();
+            back.Click += (sender, args) => Skip(-10);
+            forward.Click += (sender, args) => Skip(10);
+            mute.Click += (sender, args) => SetMuted(!muted);
+            volume.Moved += value => { if (muted) SetMuted(false); ApplyAudio(); };
+            speed.Click += (sender, args) => { speedIndex = (speedIndex + 1) % Speeds.Length; ApplySpeed(); };
+            fullscreen.Click += (sender, args) => ToggleFullscreen();
+            SetPlayerButtons(false);
+
+            playerSurface.Dock = DockStyle.Fill;
+            playerSurface.BackColor = Color.Black;
+            messagePanel.Dock = DockStyle.Fill;
+            messagePanel.BackColor = Theme.Navy900;
+            message.ForeColor = Color.FromArgb(205, 212, 240);
+            message.Font = Theme.Font(11);
+            message.TextAlign = ContentAlignment.MiddleCenter;
+            message.RightToLeft = RightToLeft.Yes;
+            messageAction.Size = new Size(180, 42);
+            messageAction.Visible = false;
+            messageAction.Click += (sender, args) => { if (messageClick != null) messageClick(); };
+            messagePanel.Controls.Add(message);
+            messagePanel.Controls.Add(messageAction);
+            messagePanel.Resize += (sender, args) => LayoutMessage();
+            readingPanel.Dock = DockStyle.Fill;
+            readingPanel.BackColor = Theme.Surface;
+            readingPanel.Padding = new Padding(28, 22, 28, 22);
+            readingPanel.Visible = false;
+            lessonReading.Dock = DockStyle.Fill;
+            lessonReading.AccessibleName = "متن جلسه";
+            lessonReading.ReadOnly = true;
+            lessonReading.DetectUrls = false;
+            lessonReading.RightToLeft = RightToLeft.Yes;
+            lessonReading.WordWrap = true;
+            lessonReading.ScrollBars = RichTextBoxScrollBars.Vertical;
+            lessonReading.BackColor = Theme.Surface;
+            lessonReading.ForeColor = Theme.Text;
+            lessonReading.Font = Theme.Font(11);
+            lessonReading.BorderStyle = BorderStyle.None;
+            readingPanel.Controls.Add(lessonReading);
+            watermark.Dock = DockStyle.None;
+            watermark.AutoSize = true;
+            watermark.BackColor = Color.Black;
+            watermark.Padding = new Padding(6);
+            watermark.RightToLeft = RightToLeft.Yes;
+            watermark.Visible = false;
+            videoBox.Controls.Add(playerSurface);
+            videoBox.Controls.Add(readingPanel);
+            videoBox.Controls.Add(messagePanel);
+            videoBox.Controls.Add(watermark);
+            videoBox.Controls.Add(controls);
+            messagePanel.BringToFront();
+            controls.SendToBack();
+            main.Controls.Add(videoBox, 0, 0);
+
+            info.Dock = DockStyle.Fill;
+            info.Margin = new Padding(0, 12, 0, 0);
+            info.Padding = new Padding(22, 14, 22, 12);
+            eyebrow.Dock = DockStyle.Top;
+            eyebrow.Height = 26;
+            eyebrow.ForeColor = Theme.Orange;
+            eyebrow.Font = Theme.Font(9, FontStyle.Bold);
+            eyebrow.TextAlign = ContentAlignment.MiddleLeft;
+            eyebrow.BackColor = Theme.Surface;
+            heading.Dock = DockStyle.Fill;
+            heading.ForeColor = Theme.Navy;
+            heading.Font = Theme.Font(14, FontStyle.Bold);
+            heading.TextAlign = ContentAlignment.MiddleLeft;
+            heading.AutoEllipsis = true;
+            heading.BackColor = Theme.Surface;
+            info.Controls.Add(heading);
+            info.Controls.Add(eyebrow);
+            main.Controls.Add(info, 0, 1);
+            ShowLesson(null);
+            ShowMessage("یک قسمت را از فهرست دوره‌ها انتخاب کن.", false);
+            return main;
+        }
+
+        private void RoundVideo()
+        {
+            if (full || videoBox.Width < 2 || videoBox.Height < 2) { videoBox.Region = null; return; }
+            using (var path = Theme.Rounded(new RectangleF(0, 0, videoBox.Width, videoBox.Height), 18))
+                videoBox.Region = new Region(path);
+        }
+
+        private void LayoutMessage()
+        {
+            int buttonSpace = messageAction.Visible ? messageAction.Height + 16 : 0;
+            message.Bounds = new Rectangle(30, 20, Math.Max(10, messagePanel.Width - 60), Math.Max(10, messagePanel.Height / 2 + 20 - buttonSpace / 2));
+            message.TextAlign = messageAction.Visible ? ContentAlignment.BottomCenter : ContentAlignment.MiddleCenter;
+            if (!messageAction.Visible) message.Height = Math.Max(10, messagePanel.Height - 40);
+            messageAction.Location = new Point((messagePanel.Width - messageAction.Width) / 2, message.Bottom + 16);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            // Player shortcuts, except while typing the license key.
+            if (!activation.Focused && !updateRequired)
+            {
+                switch (keyData)
+                {
+                    case Keys.Space: if (player != null) { var _ = TogglePlay(); return true; } break;
+                    case Keys.Left: if (player != null) { Skip(-10); return true; } break;
+                    case Keys.Right: if (player != null) { Skip(10); return true; } break;
+                    case Keys.F: ToggleFullscreen(); return true;
+                    case Keys.M: SetMuted(!muted); return true;
+                    case Keys.Escape: if (full) { ToggleFullscreen(); return true; } break;
+                }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private async Task TogglePlay()
+        {
+            if (lesson == null) return;
+            if (player == null) { await OpenLesson(lesson); return; }
+            if (!CheckProtection()) return;
+            if (player.Flag("eof-reached"))
+            {
+                if (markPositions.Count > 1)
+                    watermarkStart = (watermarkStart + 1 + watermarkRandom.Next(markPositions.Count - 1)) % markPositions.Count;
+                player.Run("seek", "0", "absolute");
+                player.Run("set", "pause", "no");
+            }
+            else player.Run("cycle", "pause");
+        }
+
+        private void Skip(int seconds)
+        {
+            if (player == null || !hasMedia || !CheckProtection()) return;
+            player.Run("seek", seconds.ToString(CultureInfo.InvariantCulture), "relative+exact");
+        }
+
+        private void SetMuted(bool value)
+        {
+            muted = value;
+            mute.Icon = muted ? Glyph.Mute : Glyph.Volume;
+            mute.AccessibleName = muted ? "وصل صدا" : "قطع صدا";
+            mute.Invalidate();
+            ApplyAudio();
+        }
+
+        private void ApplyAudio()
+        {
+            if (player == null) return;
+            player.Run("set", "mute", muted ? "yes" : "no");
+            player.Run("set", "volume", ((int) volume.Value).ToString(CultureInfo.InvariantCulture));
+        }
+
+        private void ApplySpeed()
+        {
+            double rate = Speeds[speedIndex];
+            speed.Text = rate.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+            if (player != null) player.Run("set", "speed", rate.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private void SetPlayerButtons(bool enabled)
+        {
+            foreach (var button in new Control[] { back, forward, seek }) button.Enabled = enabled;
+            play.Enabled = lesson != null;
         }
 
         private async Task RefreshCatalog()
@@ -272,33 +441,11 @@ namespace Videro.Windows
             {
                 var response = await service.Catalog(CancellationToken.None);
                 if (shuttingDown || updateRequired) return;
-                catalog.BeginUpdate();
-                try
-                {
-                    catalog.Nodes.Clear();
-                    foreach (var course in PlayerService.List(response, "courses"))
-                    {
-                        TreeNode courseNode = catalog.Nodes.Add(PlayerService.Text(course, "title"));
-                        courseNode.NodeFont = new Font(catalog.Font, FontStyle.Bold);
-                        foreach (var chapter in PlayerService.List(course, "chapters"))
-                        {
-                            TreeNode chapterNode = courseNode.Nodes.Add(PlayerService.Text(chapter, "title"));
-                            foreach (var part in PlayerService.List(chapter, "lessons"))
-                            {
-                                bool allowed = PlayerService.Text(part, "allowed") == "True";
-                                TreeNode entry = chapterNode.Nodes.Add(PlayerService.Text(part, "title") + (allowed ? "" : " · قفل‌شده"));
-                                part["course_contact"] = PlayerService.Text(course, "contact");
-                                entry.Tag = part;
-                                if (!allowed) entry.ForeColor = Muted;
-                            }
-                        }
-                        courseNode.Expand();
-                    }
-                }
-                finally { catalog.EndUpdate(); }
+                catalog.Show(response);
+                catalog.Mark(lesson);
                 catalogStatus.Text = PlayerService.Text(response, "offline_catalog") == "True"
                     ? "آفلاین · فقط فایل‌های ذخیره‌شده با مجوز معتبر"
-                    : catalog.Nodes.Count == 0 ? "کلید لایسنس را وارد کن." : "برای باز کردن جلسه دوبار کلیک کن.";
+                    : catalog.LessonCount == 0 ? "کلید لایسنس را وارد کن." : "برای دیدن هر قسمت رویش کلیک کن.";
             }
             catch (Exception error)
             {
@@ -313,21 +460,11 @@ namespace Videro.Windows
             if (updateRequired) return true;
             updateRequired = true;
             StopPlayback();
-            layout.Visible = false;
-            var update = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
-                RightToLeft = RightToLeft.Yes, Padding = new Padding(30) };
-            const string address = "https://videro.ir/#download-windows";
-            var notice = new Label { AutoSize = true, Text = failure.Message, ForeColor = Orange };
-            var download = Button("به‌روزرسانی", true);
-            download.Click += (sender, args) =>
-            {
-                try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
-                catch (Exception) { notice.Text = address; }
-            };
-            update.Controls.Add(notice);
-            update.Controls.Add(download);
-            Controls.Add(update);
-            update.BringToFront();
+            if (full) ToggleFullscreen();
+            root.Visible = false;
+            var screen = new UpdateScreen(failure);
+            Controls.Add(screen);
+            screen.BringToFront();
             return true;
         }
 
@@ -335,6 +472,7 @@ namespace Videro.Windows
         {
             if (service == null || updateRequired || !submit.Enabled || activation.Text.Trim().Length == 0) return;
             submit.Enabled = false;
+            catalogStatus.Text = "در حال فعال‌سازی…";
             try
             {
                 await service.Activate(activation.Text.Trim(), CancellationToken.None);
@@ -346,21 +484,29 @@ namespace Videro.Windows
             finally { if (!shuttingDown && !updateRequired) submit.Enabled = true; }
         }
 
-        private async Task OpenNode(TreeNode node)
+        private async Task OpenNode(Dictionary<string, object> item)
         {
-            var item = node == null ? null : node.Tag as Dictionary<string, object>;
             if (item == null) return;
             if (PlayerService.Text(item, "allowed") != "True")
             {
                 StopPlayback();
                 lesson = null;
-                play.Enabled = false;
+                catalog.Mark(null);
+                ShowLesson(item);
+                SetPlayerButtons(false);
                 string contact = PlayerService.Text(item, "course_contact");
-                string support = contact.Length == 0 ? "" : "\nراه تماس برای دسترسی: " + contact;
-                ShowMessage("این جلسه قفل است.\n" + PlayerService.Text(item, "description") + support, false);
+                string reason = PlayerService.Text(item, "description");
+                ShowMessage("این قسمت برای کلید تو باز نیست." + (reason.Length == 0 ? "" : "\n" + reason) +
+                    (contact.Length == 0 ? "" : "\nبرای دسترسی: " + contact), false);
                 return;
             }
             await OpenLesson(item);
+        }
+
+        private void ShowLesson(Dictionary<string, object> item)
+        {
+            eyebrow.Text = item == null ? "ویدرو" : PlayerService.Text(item, "course_title");
+            heading.Text = item == null ? "یک قسمت را انتخاب کن" : PlayerService.Text(item, "title");
         }
 
         private async Task OpenLesson(Dictionary<string, object> item)
@@ -368,9 +514,10 @@ namespace Videro.Windows
             if (updateRequired) return;
             StopPlayback();
             lesson = item;
-            heading.Text = PlayerService.Text(item, "title");
-            play.Enabled = true;
-            ShowMessage("در حال دریافت جلسه…", false);
+            catalog.Mark(item);
+            ShowLesson(item);
+            SetPlayerButtons(false);
+            ShowMessage("در حال دریافت قسمت…", false);
             var current = new CancellationTokenSource();
             playback = current;
             var cancellation = current.Token;
@@ -391,9 +538,9 @@ namespace Videro.Windows
                 {
                     Uri url;
                     if (Uri.TryCreate(PlayerService.Text(response, "url"), UriKind.Absolute, out url) &&
-                        (url.Scheme == "https" || url.Scheme == "http"))
-                        ShowMessage("لینک این جلسه:\n" + url.AbsoluteUri, false);
-                    else ShowMessage("لینک معتبر نیست.", false);
+                        (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp))
+                        ShowMessage("این قسمت در یک صفحهٔ دیگر است و در مرورگر باز می‌شود.", false, "باز کردن لینک", () => OpenBrowser(url.AbsoluteUri));
+                    else ShowMessage("لینک این قسمت معتبر نیست.", true);
                     return;
                 }
                 recordingAllowed = PlayerService.Text(response, "allow_recording") == "True";
@@ -406,7 +553,7 @@ namespace Videro.Windows
                 {
                     string state = PlayerService.Text(response, "state");
                     if (state != "ready") throw new IOException(state == "processing" ?
-                        "ویدئو هنوز در حال آماده‌سازی است." : "آماده‌سازی ویدئو ناموفق بود.");
+                        "ویدئو هنوز در حال آماده‌سازی است. چند دقیقهٔ دیگر دوباره امتحان کن." : "آماده‌سازی این ویدئو ناموفق بود.");
                     stage = "اتصال به سرور ویدئو";
                     newRelay = await HlsRelay.Start(service, id, response, cancellation);
                     source = newRelay.Url;
@@ -433,8 +580,12 @@ namespace Videro.Windows
                 stage = "راه‌اندازی موتور پخش";
                 LoadWatermark(response);
                 player = new MpvPlayer(playerSurface.Handle, cookie);
+                ApplyAudio();
+                ApplySpeed();
                 if (!player.Run("loadfile", source, "replace")) throw new IOException("موتور پخش نتوانست فایل را باز کند.");
+                lessonId = id;
                 startedAt = DateTime.UtcNow;
+                play.Enabled = true;
                 ShowMessage("در حال شروع پخش…", false);
             }
             catch (Exception error)
@@ -493,7 +644,11 @@ namespace Videro.Windows
             string reason = guard.Reason(Handle);
             if (reason == null) return true;
             StopPlayback();
-            ShowMessage(reason, true);
+            ShowMessage(reason, true, "باز کردن مدیر وظایف", () =>
+            {
+                try { Process.Start(Path.Combine(Environment.SystemDirectory, "Taskmgr.exe")); }
+                catch (Exception) { }
+            });
             return false;
         }
 
@@ -503,7 +658,7 @@ namespace Videro.Windows
             if (relay != null && relay.Expired)
             {
                 StopPlayback();
-                ShowMessage("مهلت آفلاین تمام شده است.", true);
+                ShowMessage("مهلت آفلاین تمام شده است. یک بار با اینترنت پخش کن.", true);
                 return;
             }
             if (relay != null && relay.UpdateFailure != null && RequireUpdate(relay.UpdateFailure)) return;
@@ -531,17 +686,49 @@ namespace Videro.Windows
             if (!hasMedia)
             {
                 hasMedia = true;
-                message.Visible = false;
+                messagePanel.Visible = false;
                 playerSurface.BringToFront();
-                seek.Enabled = true;
+                SetPlayerButtons(true);
             }
-            seek.Maximum = (int)Math.Max(1, Math.Min(duration, int.MaxValue));
-            settingSeek = true;
-            seek.Value = (int)Math.Min(seek.Maximum, position);
-            settingSeek = false;
+            seek.Maximum = Math.Max(1, duration);
+            if (!seek.Dragging) seek.Value = Math.Min(seek.Maximum, position);
             timing.Text = FormatTime(position) + " / " + FormatTime(duration);
-            play.Text = player.Flag("pause") || player.Flag("eof-reached") ? "پخش" : "مکث";
+            bool paused = player.Flag("pause") || player.Flag("eof-reached");
+            if (play.Icon != (paused ? Glyph.Play : Glyph.Pause))
+            {
+                play.Icon = paused ? Glyph.Play : Glyph.Pause;
+                play.AccessibleName = paused ? "پخش" : "مکث";
+                play.Invalidate();
+            }
+            CountWatchTime(!paused);
             if (marks != null && marks.Count > 0) ShowWatermark((int)(position / markInterval));
+        }
+
+        private void CountWatchTime(bool playing)
+        {
+            if (!playing)
+            {
+                lastTick = null;
+                SendWatchTime();
+                return;
+            }
+            var now = DateTime.UtcNow;
+            if (lastTick.HasValue) watched += Math.Min(2, (now - lastTick.Value).TotalSeconds);
+            lastTick = now;
+            if (!pingStarted)
+            {
+                pingStarted = true;
+                if (service != null) { var _ = service.Ping(lessonId, 0, true); }
+            }
+            if (watched >= 60) SendWatchTime();
+        }
+
+        private void SendWatchTime()
+        {
+            int seconds = (int) watched;
+            if (seconds <= 0 || service == null || lessonId == 0) return;
+            watched -= seconds;
+            var _ = service.Ping(lessonId, Math.Min(65, seconds), false);
         }
 
         private void ShowWatermark(int index)
@@ -563,10 +750,11 @@ namespace Videro.Windows
 
         private void PlaceWatermark(Label mark, string position)
         {
+            int areaHeight = videoBox.Height - controls.Height;
             mark.MaximumSize = new Size(Math.Max(1, videoBox.Width * 3 / 4), 0);
             int width = videoBox.Width - mark.Width;
-            int height = videoBox.Height - mark.Height;
-            int margin = Math.Min(markMargin, Math.Min(videoBox.Width, videoBox.Height) / 4);
+            int height = areaHeight - mark.Height;
+            int margin = Math.Min(markMargin, Math.Min(videoBox.Width, areaHeight) / 4);
             mark.Left = Math.Max(0, position.EndsWith("-left", StringComparison.Ordinal) ? margin :
                 (position.EndsWith("-right", StringComparison.Ordinal) ? width - margin : width / 2));
             mark.Top = Math.Max(0, position.StartsWith("top-", StringComparison.Ordinal) ? margin :
@@ -577,11 +765,23 @@ namespace Videro.Windows
 
         private void ToggleFullscreen()
         {
+            if (updateRequired && !full) return;
             full = !full;
-            layout.Panel2Collapsed = full;
+            SuspendLayout();
+            header.Visible = !full;
+            root.RowStyles[0].Height = full ? 0 : 64;
+            sidebar.Visible = !full;
+            body.ColumnStyles[0].Width = full ? 0 : 340;
+            body.Padding = full ? Padding.Empty : new Padding(12);
+            ((TableLayoutPanel) videoBox.Parent).RowStyles[1].Height = full ? 0 : 96;
+            info.Visible = !full;
             FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
             WindowState = full ? FormWindowState.Maximized : FormWindowState.Normal;
-            fullscreen.Text = full ? "خروج از تمام‌صفحه" : "تمام‌صفحه";
+            ResumeLayout();
+            RoundVideo();
+            fullscreen.Icon = full ? Glyph.Shrink : Glyph.Expand;
+            fullscreen.AccessibleName = full ? "خروج از تمام‌صفحه" : "تمام‌صفحه";
+            fullscreen.Invalidate();
             if (recordingAllowed) guard.AllowRecording(Handle);
             else guard.Protect(Handle);
             if (player != null) CheckProtection();
@@ -589,6 +789,10 @@ namespace Videro.Windows
 
         private void StopPlayback()
         {
+            lastTick = null;
+            SendWatchTime();
+            watched = 0;
+            pingStarted = false;
             if (recordingAllowed)
             {
                 recordingAllowed = false;
@@ -613,21 +817,26 @@ namespace Videro.Windows
                 player = null;
             }
             hasMedia = false;
+            lessonId = 0;
             watermark.Visible = false;
-            seek.Enabled = false;
+            SetPlayerButtons(false);
             seek.Value = 0;
-            timing.Text = "۰:۰۰";
-            play.Text = "پخش";
+            timing.Text = "0:00 / 0:00";
+            play.Icon = Glyph.Play;
+            play.Invalidate();
         }
 
-        private void ShowMessage(string value, bool blocked)
+        private void ShowMessage(string value, bool blocked, string action = null, Action onAction = null)
         {
-            lessonReading.Hide();
+            readingPanel.Hide();
             message.Text = value;
-            message.ForeColor = blocked ? Orange : Muted;
-            message.Visible = true;
-            message.BringToFront();
-            tasks.Visible = blocked;
+            message.ForeColor = blocked ? ColorTranslator.FromHtml("#ffc9b0") : Color.FromArgb(205, 212, 240);
+            messageClick = onAction;
+            messageAction.Text = action ?? "";
+            messageAction.Visible = action != null;
+            messagePanel.Visible = true;
+            messagePanel.BringToFront();
+            LayoutMessage();
         }
 
         private void ShowTextLesson(string html)
@@ -636,11 +845,16 @@ namespace Videro.Windows
             lessonReading.SelectAll();
             lessonReading.SelectionAlignment = HorizontalAlignment.Right;
             lessonReading.Select(0, 0);
-            message.Hide();
-            tasks.Hide();
-            lessonReading.Show();
-            lessonReading.BringToFront();
+            messagePanel.Hide();
+            readingPanel.Show();
+            readingPanel.BringToFront();
             lessonReading.ScrollToCaret();
+        }
+
+        private void OpenBrowser(string address)
+        {
+            try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
+            catch (Exception) { ShowMessage("باز کردن مرورگر ممکن نشد:\n" + address, true); }
         }
 
         private static string ReadLessonLines(string html)
@@ -677,6 +891,13 @@ namespace Videro.Windows
             if (value <= 0 || double.IsNaN(value) || value > 86400 * 10) return "0:00";
             var time = TimeSpan.FromSeconds(value);
             return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
+        }
+
+        private static string Persian(int value)
+        {
+            char[] digits = value.ToString(CultureInfo.InvariantCulture).ToCharArray();
+            for (int i = 0; i < digits.Length; i++) digits[i] = (char) ('۰' + (digits[i] - '0'));
+            return new string(digits);
         }
 
         private static string ErrorText(Exception error, string stage = "اتصال به سرور")

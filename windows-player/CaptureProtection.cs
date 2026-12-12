@@ -54,8 +54,16 @@ namespace Videro.Windows
             catch (UnauthorizedAccessException) { }
         }
 
+#if VIDERO_LOCAL
+        // Test build only: VIDERO_PREVIEW=1 lets screenshots of the window be taken to check its look.
+        private static readonly bool Preview = Environment.GetEnvironmentVariable("VIDERO_PREVIEW") == "1";
+#else
+        private const bool Preview = false;
+#endif
+
         public bool Protect(IntPtr window)
         {
+            if (Preview) return true;
             uint affinity;
             return SetWindowDisplayAffinity(window, ExcludeFromCapture) &&
                 GetWindowDisplayAffinity(window, out affinity) && affinity == ExcludeFromCapture;
@@ -68,6 +76,7 @@ namespace Videro.Windows
 
         public string Reason(IntPtr window)
         {
+            if (Preview) return null;
             if (IsRemoteSession()) return "یک نشست Remote Desktop شناسایی شد. برای پخش به نشست محلی ویندوز برگرد.";
             uint affinity;
             if (!GetWindowDisplayAffinity(window, out affinity) || affinity != ExcludeFromCapture)

@@ -1,6 +1,8 @@
 param(
     [ValidatePattern('^[a-zA-Z0-9_-]+\.exe$')]
-    [string]$OutputName = 'Videro.exe'
+    [string]$OutputName = 'Videro.exe',
+    # A test build that talks to http://127.0.0.1:8092 instead of app.videro.ir. Never ship it.
+    [switch]$Local
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,36 +13,28 @@ $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $icon = Join-Path $dist 'Videro.ico'
 $exe = Join-Path $dist $OutputName
-Add-Type -AssemblyName WindowsBase, PresentationCore
-[xml]$svg = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../assets/videro-icon.svg') -Raw
-$visual = New-Object Windows.Media.DrawingVisual
-$brush = New-Object Windows.Media.BrushConverter
-$drawing = $visual.RenderOpen()
-try {
-    foreach ($shape in $svg.DocumentElement.ChildNodes) {
-        $fill = $brush.ConvertFromString($shape.fill)
-        if ($shape.LocalName -eq 'rect') {
-            $stroke = New-Object Windows.Media.Pen ($brush.ConvertFromString($shape.stroke)), ([double]$shape.'stroke-width')
-            $rect = New-Object Windows.Rect ([double]$shape.x), ([double]$shape.y), ([double]$shape.width), ([double]$shape.height)
-            $drawing.DrawRoundedRectangle($fill, $stroke, $rect, [double]$shape.rx, [double]$shape.rx)
-        }
-        if ($shape.LocalName -eq 'path') { $drawing.DrawGeometry($fill, $null, [Windows.Media.Geometry]::Parse($shape.d)) }
-    }
-}
-finally { $drawing.Close() }
-
+# The program icon is the site's Videro mark (assets/videro-favicon.png) at every Windows icon size.
+Add-Type -AssemblyName System.Drawing
+$mark = [Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot '../assets/videro-favicon.png')).Path)
 $sizes = @(16, 24, 32, 48, 64, 128, 256)
 $images = @{}
-foreach ($size in $sizes) {
-    $dpi = [double]$size
-    $bitmap = New-Object Windows.Media.Imaging.RenderTargetBitmap $size, $size, $dpi, $dpi, ([Windows.Media.PixelFormats]::Pbgra32)
-    $bitmap.Render($visual)
-    $encoder = New-Object Windows.Media.Imaging.PngBitmapEncoder
-    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
-    $memory = New-Object IO.MemoryStream
-    try { $encoder.Save($memory); $images[$size] = $memory.ToArray() }
-    finally { $memory.Dispose() }
+try {
+    foreach ($size in $sizes) {
+        $bitmap = New-Object Drawing.Bitmap $size, $size
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::HighQuality
+            $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $graphics.DrawImage($mark, 0, 0, $size, $size)
+            $memory = New-Object IO.MemoryStream
+            try { $bitmap.Save($memory, [Drawing.Imaging.ImageFormat]::Png); $images[$size] = $memory.ToArray() }
+            finally { $memory.Dispose() }
+        }
+        finally { $graphics.Dispose(); $bitmap.Dispose() }
+    }
 }
+finally { $mark.Dispose() }
 
 $writer = New-Object IO.BinaryWriter ([IO.File]::Create($icon))
 try {
@@ -63,6 +57,12 @@ try {
 finally { $writer.Dispose() }
 
 $sources = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs').FullName
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.Net.Http.dll "/win32icon:$icon" "/out:$exe" $sources
+# The site's logos are built into the program for the header and the update screen.
+$logo = Join-Path $PSScriptRoot '../assets/videro-logo.png'
+$logoLight = Join-Path $PSScriptRoot '../assets/videro-logo-light.png'
+$fontRegular = Join-Path $PSScriptRoot '../assets/fonts/Vazirmatn-Regular.ttf'
+$fontBold = Join-Path $PSScriptRoot '../assets/fonts/Vazirmatn-Bold.ttf'
+$defines = if ($Local) { '/define:VIDERO_LOCAL' } else { '/define:VIDERO_RELEASE' }
+& $compiler /nologo $defines /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.Net.Http.dll "/resource:$logo,Videro.logo.png" "/resource:$logoLight,Videro.logo-light.png" "/resource:$fontRegular,Videro.Vazirmatn-Regular.ttf" "/resource:$fontBold,Videro.Vazirmatn-Bold.ttf" "/win32icon:$icon" "/out:$exe" $sources
 if ($LASTEXITCODE -ne 0) { throw 'Videro build failed.' }
 Write-Output $exe

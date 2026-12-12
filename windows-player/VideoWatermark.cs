@@ -23,8 +23,7 @@ namespace Videro.Windows
             alpha = (int)Math.Round(Math.Min(100, Math.Max(0, opacity)) * 255 / 100.0);
             ForeColor = ParseColor(PlayerService.Text(style, "color"), Color.White);
             outline = ParseColor(PlayerService.Text(style, "stroke_color"), Color.Black);
-            string family = weight <= 300 ? "Segoe UI Light" : weight >= 600 && weight < 700 ? "Segoe UI Semibold" : "Segoe UI";
-            var replacement = new Font(family, size, weight >= 700 ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+            var replacement = new Font(Theme.Family, size, weight >= 600 ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
             Font = replacement;
             if (ownedFont != null) ownedFont.Dispose();
             ownedFont = replacement;

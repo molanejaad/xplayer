@@ -2,19 +2,26 @@ package ir.xplayer.android;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInstaller;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.Html;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -22,14 +29,23 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Locale;
@@ -43,11 +59,23 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class PlayerActivity extends Activity {
-    private static final int BG = Color.rgb(19, 14, 12);
-    private static final int CARD = Color.rgb(40, 27, 21);
-    private static final int MUTED = Color.rgb(216, 189, 173);
-    private static final int ACCENT = Color.rgb(255, 164, 112);
+    // The colors of the Videro website (style.css).
+    static final int BG = 0xfff2f4f9;
+    static final int SURFACE = Color.WHITE;
+    static final int LINE = 0xffe4e7f0;
+    static final int TEXT = 0xff0f1533;
+    static final int NAVY = 0xff0c1a5a;
+    static final int NAVY900 = 0xff071040;
+    static final int NAVY50 = 0xffeef1fb;
+    static final int MUTED = 0xff646b85;
+    static final int FAINT = 0xff9aa0b6;
+    static final int ORANGE = 0xffff5a00;
+    static final int RED = 0xffcf2e3e;
+    private static final float[] SPEEDS = {1f, 1.25f, 1.5f, 1.75f, 2f, 0.75f};
+    private static final String INSTALL_STATUS = "ir.xplayer.android.INSTALL_STATUS";
+    private static final String DOWNLOAD_PAGE = "https://videro.ir/?page=home#downloads";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService pings = Executors.newSingleThreadExecutor();
     private final Handler timer = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private NativeApi api;
@@ -61,8 +89,12 @@ public final class PlayerActivity extends Activity {
     private MediaPlayer player;
     private HlsCacheStream stream;
     private SurfaceView surface;
+    private AspectFrame frame;
+    private View info;
     private SeekBar seek;
-    private Button play;
+    private IconButton play;
+    private IconButton fullscreen;
+    private TextView speed;
     private TextView clock;
     private VideoWatermark watermark;
     private TextView playbackStatus;
@@ -75,29 +107,54 @@ public final class PlayerActivity extends Activity {
     private int watermarkStart;
     private boolean watermarkReplay;
     private int duration;
-    private int watched;
     private int lastPosition;
-    private int savedWatched;
     private int generation;
+    private int speedIndex;
     private boolean prepared;
     private boolean dragging;
-    private boolean seeking;
     private boolean renewing;
     private boolean full;
     private String progressKey;
+    // Watch time for the publisher dashboard, counted like the web player: only time actually played.
+    private long lessonId;
+    private double watchedSeconds;
+    private long lastTickAt;
+    private boolean pingStarted;
+    // The mandatory update.
+    private JSONObject update;
+    private ProgressBar updateBar;
+    private TextView updateStatus;
+    private TextView updateButton;
+    private boolean updating;
+    private boolean waitingForInstallPermission;
+    // Vazirmatn, the site's font (res/font, SIL Open Font License).
+    static Typeface regular = Typeface.DEFAULT;
+    static Typeface bold = Typeface.DEFAULT_BOLD;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(lightBars());
+        try {
+            regular = getResources().getFont(getResources().getIdentifier("vazirmatn_regular", "font", getPackageName()));
+            bold = getResources().getFont(getResources().getIdentifier("vazirmatn_bold", "font", getPackageName()));
+        } catch (RuntimeException ignored) { }
         prefs = getSharedPreferences("native-xplayer", MODE_PRIVATE);
         cache = new VideoCache(getNoBackupFilesDir());
         int version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; }
         catch (android.content.pm.PackageManager.NameNotFoundException error) { throw new IllegalStateException(error); }
         api = new NativeApi(device(), version, cache);
+        new File(getCacheDir(), "update.apk").delete();
         loadCatalog();
+    }
+
+    private static int lightBars() {
+        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        return flags;
     }
 
     private String device() {
@@ -126,14 +183,17 @@ public final class PlayerActivity extends Activity {
         return previous;
     }
 
-    private int dp(int value) {
+    // ---------- Building blocks, styled like the site ----------
+
+    int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private GradientDrawable rounded(int color) {
+    private GradientDrawable rounded(int color, float radius, int stroke) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
-        shape.setCornerRadius(dp(14));
+        shape.setCornerRadius(dp(radius));
+        if (stroke != 0) shape.setStroke(dp(1), stroke);
         return shape;
     }
 
@@ -150,63 +210,110 @@ public final class PlayerActivity extends Activity {
         return box;
     }
 
-    private TextView text(String value, int size, int color, boolean bold) {
+    private LinearLayout card() {
+        LinearLayout box = column();
+        box.setBackground(rounded(SURFACE, 16, LINE));
+        box.setPadding(dp(16), dp(14), dp(16), dp(14));
+        return box;
+    }
+
+    private TextView text(String value, float size, int color, boolean bold) {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
-        view.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        view.setPadding(dp(6), dp(7), dp(6), dp(7));
+        view.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL);
+        view.setGravity(Gravity.START);
+        view.setTypeface(bold ? PlayerActivity.bold : regular);
         return view;
     }
 
-    private Button button(String label, boolean primary, Runnable action) {
-        Button view = new Button(this);
-        view.setAllCaps(false);
-        view.setText(label);
-        view.setTextColor(primary ? BG : Color.WHITE);
-        view.setBackground(rounded(primary ? ACCENT : CARD));
-        view.setMinimumHeight(dp(44));
-        view.setPadding(dp(13), dp(4), dp(13), dp(4));
-        view.setOnClickListener(v -> action.run());
+    private TextView button(String label, boolean primary, Runnable action) {
+        TextView view = text(label, 15, primary ? Color.WHITE : NAVY, true);
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(rounded(primary ? ORANGE : NAVY50, 12, 0));
+        view.setMinHeight(dp(48));
+        view.setPadding(dp(16), dp(6), dp(16), dp(6));
+        view.setClickable(true);
+        view.setFocusable(true);
+        view.setOnClickListener(v -> { if (v.isEnabled()) action.run(); });
         return view;
+    }
+
+    private void enable(View view, boolean enabled) {
+        view.setEnabled(enabled);
+        view.setAlpha(enabled ? 1f : 0.55f);
     }
 
     private void add(LinearLayout container, View view) {
+        add(container, view, 10);
+    }
+
+    private void add(LinearLayout container, View view, int gap) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(8);
+        params.bottomMargin = dp(gap);
         container.addView(view, params);
     }
 
-    private void addRow(LinearLayout container, View view) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        params.setMarginEnd(dp(6));
+    private void addRow(LinearLayout container, View view, float weight) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            weight > 0 ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
+        params.setMarginEnd(dp(8));
         container.addView(view, params);
     }
 
+    private ImageView logo(int height) {
+        ImageView image = new ImageView(this);
+        image.setImageResource(getResources().getIdentifier("videro_logo", "drawable", getPackageName()));
+        image.setAdjustViewBounds(true);
+        image.setContentDescription("ویدرو");
+        image.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(height)));
+        return image;
+    }
+
+    private static String persian(long value) {
+        char[] digits = Long.toString(value).toCharArray();
+        for (int i = 0; i < digits.length; i++) if (digits[i] >= '0' && digits[i] <= '9') digits[i] = (char) ('۰' + digits[i] - '0');
+        return new String(digits);
+    }
+
+    /** A page: the Videro logo (or a back button) on top, then the page title and its content. */
     private void screen(String title, boolean scroll, Runnable back) {
         shell = column();
         shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         shell.setBackgroundColor(BG);
         shell.setOnApplyWindowInsetsListener((view, insets) -> {
-            view.setPadding(insets.getSystemWindowInsetLeft() + dp(14), insets.getSystemWindowInsetTop() + dp(8),
-                insets.getSystemWindowInsetRight() + dp(14), insets.getSystemWindowInsetBottom() + dp(8));
+            int side = full ? 0 : dp(16);
+            view.setPadding(insets.getSystemWindowInsetLeft() + side, insets.getSystemWindowInsetTop() + (full ? 0 : dp(10)),
+                insets.getSystemWindowInsetRight() + side, insets.getSystemWindowInsetBottom() + (full ? 0 : dp(10)));
             return insets;
         });
         setContentView(shell);
         shell.requestApplyInsets();
-        toolbar = row();
-        TextView heading = text(title, 23, Color.WHITE, true);
-        heading.setMaxLines(2);
-        addRow(toolbar, heading);
-        if (back != null) toolbar.addView(button("بازگشت", false, back));
-        add(shell, toolbar);
+        toolbar = column();
+        LinearLayout top = row();
+        top.addView(logo(30));
+        View space = new View(this);
+        top.addView(space, new LinearLayout.LayoutParams(0, 1, 1));
+        if (back != null) {
+            TextView backButton = button("بازگشت", false, back);
+            backButton.setMinHeight(dp(40));
+            top.addView(backButton);
+        }
+        add(toolbar, top, 14);
+        if (title != null) {
+            TextView heading = text(title, 22, NAVY, true);
+            heading.setMaxLines(2);
+            heading.setEllipsize(TextUtils.TruncateAt.END);
+            add(toolbar, heading, 12);
+        }
+        add(shell, toolbar, 0);
         body = column();
         if (scroll) {
             ScrollView view = new ScrollView(this);
             view.setFillViewport(true);
+            view.setClipToPadding(false);
             view.addView(body);
             shell.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         } else {
@@ -214,11 +321,13 @@ public final class PlayerActivity extends Activity {
         }
     }
 
+    // ---------- Courses ----------
+
     private void loadCatalog() {
         closePlayback();
         currentCourse = currentLesson = null;
-        screen("ویدرو", true, null);
-        add(body, text("در حال دریافت دوره‌ها…", 16, MUTED, false));
+        screen("دوره‌های من", true, null);
+        add(body, text("در حال دریافت دوره‌ها…", 15, MUTED, false));
         final int request = generation;
         io.execute(() -> {
             try {
@@ -241,26 +350,10 @@ public final class PlayerActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!visible(request) || requireUpdate(error)) return;
                     if (offline != null) courses = offline;
-                    showCourses(offline == null ? message(error) : "آفلاین · فقط جلسه‌های ذخیره‌شده با مجوز معتبر پخش می‌شوند.");
+                    showCourses(offline == null ? message(error) : "آفلاین · فقط قسمت‌های ذخیره‌شده با مجوز معتبر پخش می‌شوند.");
                 });
             }
         });
-    }
-
-    private boolean requireUpdate(Exception error) {
-        if (!(error instanceof NativeApi.HttpFailure) || ((NativeApi.HttpFailure) error).status != 426) return false;
-        closePlayback();
-        courses = new JSONArray();
-        currentCourse = currentLesson = null;
-        screen("به‌روزرسانی لازم است", true, null);
-        add(body, text(error.getMessage(), 16, MUTED, false));
-        add(body, button("به‌روزرسانی", true, () -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://videro.ir/#download-android"))); }
-            catch (android.content.ActivityNotFoundException ignored) {
-                add(body, text("https://videro.ir/#download-android", 15, ACCENT, false));
-            }
-        }));
-        return true;
     }
 
     private void showCourses(String error) {
@@ -268,21 +361,44 @@ public final class PlayerActivity extends Activity {
         currentCourse = currentLesson = null;
         screen("دوره‌های من", true, null);
         LinearLayout actions = row();
-        addRow(actions, button("فعال‌سازی لایسنس", true, this::activation));
-        addRow(actions, button("همگام‌سازی", false, this::loadCatalog));
-        add(body, actions);
-        if (error != null) add(body, text(error, 15, ACCENT, false));
-        if (courses.length() == 0) add(body, text("برای افزودن دوره، کلید لایسنس رو وارد کن.", 16, MUTED, false));
+        addRow(actions, button("فعال‌سازی لایسنس", true, this::activation), 1);
+        addRow(actions, button("همگام‌سازی", false, this::loadCatalog), 0);
+        add(body, actions, 14);
+        if (error != null) add(body, text(error, 14, RED, false));
+        if (courses.length() == 0) {
+            LinearLayout empty = card();
+            add(empty, text("هنوز دوره‌ای اضافه نشده", 16, NAVY, true), 4);
+            add(empty, text("کلید لایسنسی را که از مدرس گرفته‌ای با دکمهٔ «فعال‌سازی لایسنس» وارد کن تا دوره‌هایت اینجا بیایند.", 14, MUTED, false), 0);
+            add(body, empty);
+        }
         for (int i = 0; i < courses.length(); i++) {
             JSONObject course = courses.optJSONObject(i);
             if (course == null) continue;
-            LinearLayout panel = column();
-            panel.setPadding(dp(10), dp(8), dp(10), dp(8));
-            panel.setBackground(rounded(CARD));
-            add(panel, button(course.optString("title"), false, () -> showCourse(course)));
-            add(panel, text("روی دستگاه: " + bytes(cache.bytes(course.optLong("id"))), 14, MUTED, false));
+            LinearLayout panel = card();
+            LinearLayout line = row();
+            LinearLayout texts = column();
+            TextView title = text(course.optString("title"), 17, NAVY, true);
+            add(texts, title, 2);
+            long stored = cache.bytes(course.optLong("id"));
+            add(texts, text(stored > 0 ? "ذخیره روی دستگاه: " + bytes(stored) : countLessons(course), 13, FAINT, false), 0);
+            line.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            line.addView(text("‹", 26, FAINT, false));
+            panel.addView(line);
+            panel.setClickable(true);
+            panel.setOnClickListener(v -> showCourse(course));
             add(body, panel);
         }
+    }
+
+    private static String countLessons(JSONObject course) {
+        int count = 0;
+        JSONArray chapters = course.optJSONArray("chapters");
+        for (int i = 0; chapters != null && i < chapters.length(); i++) {
+            JSONObject chapter = chapters.optJSONObject(i);
+            JSONArray lessons = chapter == null ? null : chapter.optJSONArray("lessons");
+            if (lessons != null) count += lessons.length();
+        }
+        return persian(count) + " قسمت";
     }
 
     private void activation() {
@@ -291,7 +407,11 @@ public final class PlayerActivity extends Activity {
         key.setHint("XP-…");
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         key.setTextDirection(View.TEXT_DIRECTION_LTR);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("فعال‌سازی لایسنس").setView(key)
+        key.setTypeface(regular);
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(key);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("فعال‌سازی لایسنس").setView(box)
             .setPositiveButton("فعال‌سازی", null).setNegativeButton("بستن", null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String value = key.getText().toString().trim();
@@ -320,53 +440,87 @@ public final class PlayerActivity extends Activity {
         currentLesson = null;
         screen(course.optString("title"), true, () -> showCourses(null));
         long id = course.optLong("id");
-        add(body, text("روی دستگاه: " + bytes(cache.bytes(id)), 15, MUTED, false));
-        if (cache.bytes(id) > 0) add(body, button("پاک‌کردن کش دوره", false, () ->
-            new AlertDialog.Builder(this).setTitle("پاک‌کردن فایل‌های ذخیره‌شدهٔ دوره؟")
-                .setNegativeButton("لغو", null).setPositiveButton("پاک‌کردن", (dialog, which) -> {
-                    boolean cleared = cache.clear(id);
-                    showCourse(course);
-                    if (!cleared) add(body, text("پاک‌کردن بخشی از کش ممکن نبود.", 14, ACCENT, false));
-                }).show()));
-        addDescription(course.optString("description"));
+        String description = course.optString("description");
         String contact = course.optString("contact");
-        if (!contact.isEmpty()) add(body, text("پشتیبانی: " + contact, 14, MUTED, false));
+        long stored = cache.bytes(id);
+        if (!description.isEmpty() || !contact.isEmpty() || stored > 0) {
+            LinearLayout about = card();
+            if (!description.isEmpty()) add(about, text(description, 14, MUTED, false), 6);
+            if (!contact.isEmpty()) add(about, text("پشتیبانی: " + contact, 13, MUTED, false), 6);
+            if (stored > 0) {
+                LinearLayout line = row();
+                line.addView(text("ذخیره روی دستگاه: " + bytes(stored), 13, FAINT, false), new LinearLayout.LayoutParams(0, -2, 1));
+                TextView clear = button("پاک‌کردن", false, () ->
+                    new AlertDialog.Builder(this).setTitle("فایل‌های ذخیره‌شدهٔ این دوره پاک شوند؟")
+                        .setNegativeButton("لغو", null).setPositiveButton("پاک‌کردن", (dialog, which) -> {
+                            boolean cleared = cache.clear(id);
+                            showCourse(course);
+                            if (!cleared) add(body, text("پاک‌کردن بخشی از فایل‌ها ممکن نبود.", 14, RED, false));
+                        }).show());
+                clear.setMinHeight(dp(36));
+                line.addView(clear);
+                about.addView(line);
+            }
+            add(body, about, 14);
+        }
         JSONArray chapters = course.optJSONArray("chapters");
         if (chapters == null) return;
+        LinearLayout list = card();
+        list.setPadding(dp(8), dp(8), dp(8), dp(8));
         for (int i = 0; i < chapters.length(); i++) {
             JSONObject chapter = chapters.optJSONObject(i);
-            if (chapter == null) continue;
-            JSONArray lessons = chapter.optJSONArray("lessons");
+            JSONArray lessons = chapter == null ? null : chapter.optJSONArray("lessons");
             if (lessons == null) continue;
-            LinearLayout parts = column();
-            parts.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
-            add(body, button(chapter.optString("title") + " · " + lessons.length() + " جلسه", false,
-                () -> parts.setVisibility(parts.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
+            TextView heading = text(chapter.optString("title"), 13, MUTED, true);
+            heading.setPadding(dp(8), dp(i == 0 ? 4 : 14), dp(8), dp(6));
+            add(list, heading, 0);
             for (int n = 0; n < lessons.length(); n++) {
                 JSONObject lesson = lessons.optJSONObject(n);
-                if (lesson == null) continue;
-                if (lesson.optBoolean("allowed")) add(parts, button(lesson.optString("title"), false, () -> openLesson(course, lesson)));
-                else {
-                    add(parts, text(lesson.optString("title") + " · قفل‌شده", 16, MUTED, true));
-                    if (!lesson.optString("description").isEmpty())
-                        add(parts, text(lesson.optString("description"), 15, MUTED, false));
-                    if (!contact.isEmpty()) add(parts, text("راه تماس برای دسترسی: " + contact, 14, MUTED, false));
-                }
+                if (lesson != null) add(list, lessonRow(course, lesson, n + 1, contact), 4);
             }
-            add(body, parts);
         }
+        add(body, list);
     }
 
-    private void addDescription(String value) {
-        if (!value.isEmpty()) add(body, text(value, 15, MUTED, false));
+    private View lessonRow(JSONObject course, JSONObject lesson, int number, String contact) {
+        boolean allowed = lesson.optBoolean("allowed");
+        String kind = lesson.optString("kind");
+        LinearLayout line = row();
+        line.setPadding(dp(8), dp(8), dp(8), dp(8));
+        line.setMinimumHeight(dp(52));
+        GradientDrawable press = rounded(NAVY50, 12, 0);
+        line.setBackground(new android.graphics.drawable.StateListDrawable() {{
+            addState(new int[]{android.R.attr.state_pressed}, press);
+        }});
+        TextView badge = text(allowed ? persian(number) : "🔒", 13, allowed ? NAVY : FAINT, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(rounded(BG, 9, 0));
+        line.addView(badge, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        TextView title = text(lesson.optString("title"), 15, allowed ? TEXT : FAINT, false);
+        title.setPadding(dp(12), 0, dp(8), 0);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        line.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        line.addView(text(!allowed ? "قفل" : kind.equals("text") ? "متن" : kind.equals("link") ? "لینک" : "ویدئو", 12, FAINT, false));
+        line.setClickable(true);
+        line.setOnClickListener(v -> {
+            if (allowed) { openLesson(course, lesson); return; }
+            String reason = lesson.optString("description");
+            new AlertDialog.Builder(this).setTitle("این قسمت برای کلید تو باز نیست")
+                .setMessage((reason.isEmpty() ? "" : reason + "\n") + (contact.isEmpty() ? "" : "برای دسترسی: " + contact))
+                .setPositiveButton("باشه", null).show();
+        });
+        return line;
     }
+
+    // ---------- Lessons ----------
 
     private void openLesson(JSONObject course, JSONObject lesson) {
         closePlayback();
         currentCourse = course;
         currentLesson = lesson;
         screen(lesson.optString("title"), true, () -> showCourse(course));
-        add(body, text("در حال آماده‌سازی جلسه…", 16, MUTED, false));
+        add(body, text("در حال آماده‌سازی قسمت…", 15, MUTED, false));
         int request = generation;
         long id = lesson.optLong("id");
         io.execute(() -> {
@@ -384,14 +538,14 @@ public final class PlayerActivity extends Activity {
                     payload = new JSONObject(new String(saved, java.nio.charset.StandardCharsets.UTF_8));
                     long now = System.currentTimeMillis() / 1000;
                     if (now < payload.optLong("offline_checked_at") - 300 || now >= payload.optLong("offline_until"))
-                        throw new IOException("مهلت آفلاین تمام شده است. یک بار آنلاین پخش کنید.");
+                        throw new IOException("مهلت آفلاین تمام شده است. یک بار با اینترنت پخش کن.");
                     offline = true;
                 }
                 final JSONObject content = payload;
                 String kind = content.optString("kind");
                 if (kind.equals("hls") && !content.optString("state").equals("ready")) {
                     throw new IOException(content.optString("state").equals("processing")
-                        ? "ویدئو هنوز در حال آماده‌سازی است." : "آماده‌سازی ویدئو ناموفق بود.");
+                        ? "ویدئو هنوز در حال آماده‌سازی است. چند دقیقهٔ دیگر دوباره امتحان کن." : "آماده‌سازی این ویدئو ناموفق بود.");
                 }
                 if (kind.equals("hls")) opened = new HlsCacheStream(api, cache, course.optLong("id"), id, content, offline);
                 final HlsCacheStream result = opened;
@@ -406,7 +560,7 @@ public final class PlayerActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!visible(request) || requireUpdate(error)) return;
                     body.removeAllViews();
-                    add(body, text(message(error), 16, ACCENT, false));
+                    add(body, text(message(error), 15, RED, false));
                     add(body, button("تلاش دوباره", true, () -> openLesson(course, lesson)));
                 });
             }
@@ -415,46 +569,141 @@ public final class PlayerActivity extends Activity {
 
     private void showContent(JSONObject course, JSONObject lesson, JSONObject content) {
         screen(lesson.optString("title"), true, () -> showCourse(course));
-        addDescription(lesson.optString("description"));
+        LinearLayout page = card();
+        page.setPadding(dp(18), dp(16), dp(18), dp(16));
+        String description = lesson.optString("description");
+        if (!description.isEmpty()) add(page, text(description, 14, MUTED, false));
         if (content.optString("kind").equals("text")) {
-            TextView rich = text("", 17, Color.WHITE, false);
-            rich.setGravity(Gravity.TOP | Gravity.RIGHT);
-            rich.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL);
-            rich.setLineSpacing(dp(4), 1f);
+            TextView rich = text("", 16, TEXT, false);
+            rich.setLineSpacing(dp(5), 1f);
             rich.setText(Html.fromHtml(content.optString("body"), Html.FROM_HTML_MODE_COMPACT));
-            add(body, rich);
+            add(page, rich, 0);
         } else {
-            add(body, button("باز کردن لینک", true, () -> openLink(content.optString("url"))));
+            add(page, text("این قسمت در یک صفحهٔ دیگر است و در مرورگر باز می‌شود.", 15, MUTED, false), 12);
+            add(page, button("باز کردن لینک", true, () -> openLink(content.optString("url"))), 0);
         }
+        add(body, page);
     }
 
     private void openLink(String value) {
         Uri uri = Uri.parse(value);
         if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())) return;
         try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
-        catch (RuntimeException error) { add(body, text("مرورگری برای باز کردن لینک پیدا نشد.", 15, ACCENT, false)); }
+        catch (RuntimeException error) { add(body, text("مرورگری برای باز کردن لینک پیدا نشد.", 14, RED, false)); }
+    }
+
+    // ---------- Player ----------
+
+    /** The video box: 16:9 of the screen width, or the whole screen in fullscreen. */
+    private static final class AspectFrame extends FrameLayout {
+        boolean fill;
+        AspectFrame(android.content.Context context) { super(context); }
+        @Override protected void onMeasure(int width, int height) {
+            if (!fill) {
+                int size = MeasureSpec.getSize(width);
+                height = MeasureSpec.makeMeasureSpec(size * 9 / 16, MeasureSpec.EXACTLY);
+            }
+            super.onMeasure(width, height);
+        }
     }
 
     private void showPlayer(JSONObject course, JSONObject lesson, JSONObject content) {
-        screen(lesson.optString("title"), false, () -> showCourse(course));
-        progressKey = "watched:" + lesson.optLong("id");
-        watched = savedWatched = prefs.getInt(progressKey, 0);
+        screen(null, false, () -> showCourse(course));
+        lessonId = lesson.optLong("id");
+        progressKey = "watched:" + lessonId;
         lastPosition = prefs.getInt(progressKey + ":resume", 0);
-        surface = new SurfaceView(this);
         boolean allowRecording = content.optBoolean("allow_recording");
         if (allowRecording) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        surface.setSecure(!allowRecording);
-        FrameLayout frame = new FrameLayout(this);
+
+        LinearLayout player = column();
+        player.setBackground(rounded(NAVY900, 18, 0));
+        player.setClipToOutline(true);
+        frame = new AspectFrame(this);
         frame.setBackgroundColor(Color.BLACK);
-        frame.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        surface = new SurfaceView(this);
+        surface.setSecure(!allowRecording);
+        frame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         watermark = new VideoWatermark(this);
         watermark.setTextSize(13);
         watermark.setTextColor(Color.WHITE);
-        watermark.setTypeface(Typeface.DEFAULT_BOLD);
+        watermark.setTypeface(bold);
         watermark.setPadding(dp(6), dp(3), dp(6), dp(3));
-        watermark.setBackground(rounded(0x66000000));
         watermark.setVisibility(View.GONE);
         frame.addView(watermark, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+        frame.setOnClickListener(v -> togglePlay());
+        player.addView(frame, new LinearLayout.LayoutParams(-1, -2));
+        loadWatermark(content);
+
+        // The control bar, left to right like the web player.
+        LinearLayout controls = column();
+        controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        controls.setPadding(dp(8), dp(2), dp(8), dp(8));
+        seek = new SeekBar(this);
+        seek.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        seek.setEnabled(false);
+        seek.setProgressTintList(ColorStateList.valueOf(ORANGE));
+        seek.setThumbTintList(ColorStateList.valueOf(ORANGE));
+        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x66ffffff));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) { dragging = true; }
+            @Override public void onProgressChanged(SeekBar bar, int target, boolean user) {
+                if (!user || !prepared) return;
+                updateClock(target);
+                if (!dragging) moveTo(target);
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                dragging = false;
+                moveTo(bar.getProgress());
+            }
+        });
+        controls.addView(seek, new LinearLayout.LayoutParams(-1, dp(32)));
+        LinearLayout buttons = row();
+        play = new IconButton(this, IconButton.PLAY, "پخش", this::togglePlay);
+        enable(play, false);
+        IconButton back = new IconButton(this, IconButton.BACK, "۱۰ ثانیه عقب", () -> skip(-10000));
+        IconButton forward = new IconButton(this, IconButton.FORWARD, "۱۰ ثانیه جلو", () -> skip(10000));
+        speed = text("1×", 13, Color.WHITE, true);
+        speed.setGravity(Gravity.CENTER);
+        speed.setBackground(rounded(0x24ffffff, 9, 0x33ffffff));
+        speed.setContentDescription("سرعت پخش");
+        speed.setOnClickListener(v -> { speedIndex = (speedIndex + 1) % SPEEDS.length; applySpeed(); });
+        fullscreen = new IconButton(this, IconButton.EXPAND, "تمام‌صفحه", this::toggleFullscreen);
+        clock = text("0:00 / 0:00", 12, 0xccffffff, false);
+        clock.setTextDirection(View.TEXT_DIRECTION_LTR);
+        clock.setPadding(dp(6), 0, dp(4), 0);
+        clock.setSingleLine(true);
+        for (View view : new View[]{play, back, forward}) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(42), dp(38));
+            params.rightMargin = dp(6);
+            buttons.addView(view, params);
+        }
+        buttons.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(52), dp(38));
+        speedParams.rightMargin = dp(6);
+        buttons.addView(speed, speedParams);
+        buttons.addView(fullscreen, new LinearLayout.LayoutParams(dp(42), dp(38)));
+        controls.addView(buttons);
+        player.addView(controls);
+        add(body, player, 12);
+
+        LinearLayout about = card();
+        add(about, text(course.optString("title"), 13, ORANGE, true), 2);
+        TextView title = text(lesson.optString("title"), 18, NAVY, true);
+        add(about, title, 4);
+        playbackStatus = text("در حال دریافت ویدئو…", 13, MUTED, false);
+        add(about, playbackStatus, 0);
+        info = about;
+        add(body, about, 0);
+
+        surface.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder holder) { if (PlayerActivity.this.player != null) PlayerActivity.this.player.setDisplay(holder); }
+            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { }
+            @Override public void surfaceDestroyed(SurfaceHolder holder) { if (PlayerActivity.this.player != null) PlayerActivity.this.player.setDisplay(null); }
+        });
+        prepare(content);
+    }
+
+    private void loadWatermark(JSONObject content) {
         JSONObject mark = content.optJSONObject("watermark");
         marks = mark == null ? null : mark.optJSONArray("texts");
         markEvery = mark == null ? 15 : Math.max(5, mark.optInt("interval_seconds", 15));
@@ -470,45 +719,6 @@ public final class PlayerActivity extends Activity {
         }
         watermarkStart = watermarkRandom.nextInt(markPositions.length);
         watermarkReplay = false;
-        body.addView(frame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-
-        playbackStatus = text("در حال دریافت ویدئو…", 14, MUTED, false);
-        add(body, playbackStatus);
-        clock = text("۰:۰۰", 14, MUTED, false);
-        add(body, clock);
-        seek = new SeekBar(this);
-        seek.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        seek.setEnabled(false);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onStartTrackingTouch(SeekBar bar) { dragging = true; }
-            @Override public void onProgressChanged(SeekBar bar, int target, boolean user) {
-                if (!user || !prepared) return;
-                int safe = Math.min(target, watched);
-                if (safe != target) bar.setProgress(safe);
-                updateClock(safe);
-                if (!dragging) moveTo(safe);
-            }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
-                dragging = false;
-                moveTo(bar.getProgress());
-            }
-        });
-        add(body, seek);
-        LinearLayout controls = row();
-        play = button("پخش", true, this::togglePlay);
-        play.setEnabled(false);
-        addRow(controls, play);
-        addRow(controls, button("۱۰ ثانیه عقب", false, () -> moveTo(lastPosition - 10000)));
-        addRow(controls, button("تمام‌صفحه", false, this::toggleFullscreen));
-        add(body, controls);
-        surface.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder holder) {
-                if (player != null) player.setDisplay(holder);
-            }
-            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { }
-            @Override public void surfaceDestroyed(SurfaceHolder holder) { if (player != null) player.setDisplay(null); }
-        });
-        prepare(content);
     }
 
     private void prepare(JSONObject content) {
@@ -531,40 +741,32 @@ public final class PlayerActivity extends Activity {
                 if (media != player) return;
                 prepared = true;
                 duration = Math.max(0, media.getDuration());
-                if (duration > 0) watched = Math.min(watched, duration);
                 seek.setMax(Math.max(1, duration));
                 seek.setEnabled(duration > 0);
-                play.setEnabled(true);
-                if (lastPosition > 0) moveTo(lastPosition);
-                playbackStatus.setText(stream == null ? "پخش مستقیم" : "پخش با کش خصوصی ویدرو");
+                enable(play, true);
+                if (lastPosition > 0 && lastPosition < duration - 3000) moveTo(lastPosition);
+                else lastPosition = 0;
+                playbackStatus.setText(stream == null ? "آمادهٔ پخش" : "آمادهٔ پخش · با ذخیرهٔ امن روی دستگاه");
                 updateClock(lastPosition);
                 timer.removeCallbacks(tick);
                 timer.post(tick);
-            });
-            player.setOnSeekCompleteListener(media -> {
-                if (media != player) return;
-                seeking = false;
-                if (media.getCurrentPosition() > watched + 1000) {
-                    seeking = true;
-                    media.seekTo(watched, MediaPlayer.SEEK_PREVIOUS_SYNC);
-                }
             });
             player.setOnCompletionListener(media -> {
                 if (media != player) return;
                 watermarkReplay = true;
                 if (stream != null) stream.setCacheWriting(false);
-                lastPosition = media.getCurrentPosition();
-                if (duration > 0 && lastPosition >= duration - 2000) watched = Math.max(watched, duration);
+                lastPosition = 0;
                 rememberPosition();
-                play.setText("پخش");
+                play.setGlyph(IconButton.PLAY, "پخش");
+                flushWatchTime();
             });
             player.setOnInfoListener((media, code, extra) -> {
                 if (media == player && code == MediaPlayer.MEDIA_INFO_BUFFERING_START) playbackStatus.setText("در حال دریافت بخش بعدی…");
-                if (media == player && code == MediaPlayer.MEDIA_INFO_BUFFERING_END) playbackStatus.setText("آمادهٔ پخش");
+                if (media == player && code == MediaPlayer.MEDIA_INFO_BUFFERING_END) playbackStatus.setText("در حال پخش");
                 return false;
             });
             player.setOnErrorListener((media, what, extra) -> {
-                if (media == player) playbackFailed("پخش قطع شد. اتصال یا دسترسی رو بررسی و دوباره تلاش کن.");
+                if (media == player) playbackFailed("پخش قطع شد. اینترنت یا دسترسی را بررسی کن و دوباره امتحان کن.");
                 return true;
             });
             player.prepareAsync();
@@ -575,10 +777,15 @@ public final class PlayerActivity extends Activity {
 
     private void moveTo(int target) {
         if (!prepared || player == null) return;
-        lastPosition = Math.max(0, Math.min(target, watched));
-        seeking = true;
+        lastPosition = Math.max(0, Math.min(target, Math.max(0, duration - 500)));
         player.seekTo(lastPosition, MediaPlayer.SEEK_CLOSEST);
         seek.setProgress(lastPosition);
+        updateClock(lastPosition);
+    }
+
+    private void skip(int millis) {
+        if (!prepared || player == null) return;
+        moveTo(player.getCurrentPosition() + millis);
     }
 
     private void togglePlay() {
@@ -586,37 +793,44 @@ public final class PlayerActivity extends Activity {
         if (player.isPlaying()) {
             player.pause();
             if (stream != null) stream.setCacheWriting(false);
-            play.setText("پخش");
+            play.setGlyph(IconButton.PLAY, "پخش");
             rememberPosition();
+            flushWatchTime();
         } else {
             if (watermarkReplay && markPositions.length > 1) {
                 watermarkStart = (watermarkStart + 1 + watermarkRandom.nextInt(markPositions.length - 1)) % markPositions.length;
                 watermarkReplay = false;
             }
-            if (duration > 0 && lastPosition >= duration) moveTo(0);
             if (stream != null) stream.setCacheWriting(true);
             player.start();
-            play.setText("توقف");
+            applySpeed();
+            play.setGlyph(IconButton.PAUSE, "مکث");
+            playbackStatus.setText("در حال پخش");
         }
+    }
+
+    private void applySpeed() {
+        float rate = SPEEDS[speedIndex];
+        speed.setText((rate == (int) rate ? String.valueOf((int) rate) : String.valueOf(rate)) + "×");
+        // Changing the speed of a paused player would start it, so a paused player gets it on the next play.
+        if (player == null || !prepared || !player.isPlaying()) return;
+        try { player.setPlaybackParams(player.getPlaybackParams().setSpeed(rate)); }
+        catch (RuntimeException ignored) { }
     }
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!prepared || player == null) return;
             if (stream != null && stream.expired()) {
-                playbackFailed("مهلت پخش تمام شد. برای اعتبارسنجی دوباره تلاش کن.");
+                playbackFailed("مهلت پخش تمام شد. برای اعتبارسنجی دوباره امتحان کن.");
                 return;
             }
             if (stream != null && stream.renewalDue() && !renewing) renewStream();
             try {
                 int position = player.getCurrentPosition();
-                if (player.isPlaying() && !seeking) {
-                    watched = Math.max(watched, position);
-                    if (watched - savedWatched > 3000) rememberPosition();
-                }
+                countWatchTime(player.isPlaying());
                 if (!dragging) {
-                    lastPosition = position;
-                    seek.setSecondaryProgress(watched);
+                    if (player.isPlaying()) lastPosition = position;
                     seek.setProgress(position);
                     updateClock(position);
                 }
@@ -628,6 +842,36 @@ public final class PlayerActivity extends Activity {
             timer.postDelayed(this, 500);
         }
     };
+
+    private void countWatchTime(boolean playing) {
+        long now = SystemClock.elapsedRealtime();
+        if (!playing) {
+            lastTickAt = 0;
+            return;
+        }
+        if (lastTickAt > 0) watchedSeconds += Math.min(2000, now - lastTickAt) / 1000.0;
+        lastTickAt = now;
+        if (!pingStarted) {
+            pingStarted = true;
+            sendPing(0, true);
+        }
+        if (watchedSeconds >= 60) flushWatchTime();
+    }
+
+    private void flushWatchTime() {
+        lastTickAt = 0;
+        int seconds = (int) watchedSeconds;
+        if (seconds <= 0) return;
+        watchedSeconds -= seconds;
+        sendPing(Math.min(65, seconds), false);
+    }
+
+    private void sendPing(int seconds, boolean start) {
+        final long lesson = lessonId;
+        if (lesson == 0) return;
+        try { pings.execute(() -> api.ping(lesson, seconds, start)); }
+        catch (RuntimeException ignored) { }
+    }
 
     private void renewStream() {
         final HlsCacheStream current = stream;
@@ -657,12 +901,13 @@ public final class PlayerActivity extends Activity {
         JSONObject style = markStyles == null ? null : markStyles.optJSONObject(mark);
         watermark.setAlpha(style == null ? 1f : Math.max(0, Math.min(100, style.optInt("opacity", 100))) / 100f);
         if (style != null) {
-            watermark.setTextColor(Color.parseColor(style.optString("color")));
+            try {
+                watermark.setTextColor(Color.parseColor(style.optString("color", "#ffffff")));
+                watermark.setOutline(dp(style.optInt("stroke", 1)), Color.parseColor(style.optString("stroke_color", "#000000")));
+            } catch (IllegalArgumentException ignored) { }
             watermark.setTextSize(style.optInt("size", 18));
             int weight = style.optInt("weight", 600);
-            watermark.setTypeface(android.os.Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.DEFAULT, weight, false) :
-                Typeface.create(Typeface.DEFAULT, weight >= 600 ? Typeface.BOLD : Typeface.NORMAL));
-            watermark.setOutline(dp(style.optInt("stroke", 1)), Color.parseColor(style.optString("stroke_color")));
+            watermark.setTypeface(weight >= 600 ? bold : regular);
         }
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) watermark.getLayoutParams();
         String positionName = markPositions[(watermarkStart + index) % markPositions.length];
@@ -678,29 +923,46 @@ public final class PlayerActivity extends Activity {
     }
 
     private void updateClock(int position) {
-        clock.setText(time(position) + " / " + time(duration) + "    ·    جابه‌جایی تا " + time(watched));
+        clock.setText(time(position) + " / " + time(duration));
     }
 
     private void rememberPosition() {
         if (progressKey == null) return;
-        prefs.edit().putInt(progressKey, watched).putInt(progressKey + ":resume", Math.min(lastPosition, watched)).apply();
-        savedWatched = watched;
+        prefs.edit().putInt(progressKey + ":resume", lastPosition).apply();
     }
 
     private void playbackFailed(String error) {
         final JSONObject course = currentCourse;
         final JSONObject lesson = currentLesson;
         closePlayback();
+        if (lesson == null) { showCourses(error); return; }
         screen(lesson.optString("title"), true, () -> showCourse(course));
-        add(body, text(error, 15, ACCENT, false));
+        add(body, text(error, 15, RED, false));
         add(body, button("تلاش دوباره", true, () -> openLesson(course, lesson)));
     }
 
     private void toggleFullscreen() {
+        if (frame == null) return;
         full = !full;
         toolbar.setVisibility(full ? View.GONE : View.VISIBLE);
+        if (info != null) info.setVisibility(full ? View.GONE : View.VISIBLE);
+        frame.fill = full;
+        View box = (View) frame.getParent();
+        LinearLayout.LayoutParams boxParams = (LinearLayout.LayoutParams) box.getLayoutParams();
+        boxParams.height = full ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
+        boxParams.bottomMargin = full ? 0 : dp(12);
+        box.setLayoutParams(boxParams);
+        LinearLayout.LayoutParams frameParams = (LinearLayout.LayoutParams) frame.getLayoutParams();
+        frameParams.height = full ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
+        frameParams.weight = full ? 1 : 0;
+        frame.setLayoutParams(frameParams);
+        if (full) box.setBackgroundColor(NAVY900);
+        else box.setBackground(rounded(NAVY900, 18, 0));
+        shell.setBackgroundColor(full ? NAVY900 : BG);
+        fullscreen.setGlyph(full ? IconButton.SHRINK : IconButton.EXPAND, full ? "خروج از تمام‌صفحه" : "تمام‌صفحه");
+        setRequestedOrientation(full ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         getWindow().getDecorView().setSystemUiVisibility(full ? View.SYSTEM_UI_FLAG_FULLSCREEN |
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : lightBars());
         shell.requestApplyInsets();
     }
 
@@ -709,10 +971,20 @@ public final class PlayerActivity extends Activity {
         generation++;
         if (full) toggleFullscreen();
         timer.removeCallbacks(tick);
+        if (prepared && player != null) {
+            try { if (player.isPlaying()) lastPosition = player.getCurrentPosition(); }
+            catch (IllegalStateException ignored) { }
+        }
         rememberPosition();
+        flushWatchTime();
         progressKey = null;
-        prepared = dragging = renewing = seeking = false;
-        duration = watched = lastPosition = savedWatched = 0;
+        lessonId = 0;
+        watchedSeconds = 0;
+        pingStarted = false;
+        prepared = dragging = renewing = false;
+        duration = lastPosition = 0;
+        frame = null;
+        info = null;
         if (player != null) {
             MediaPlayer old = player;
             player = null;
@@ -724,28 +996,228 @@ public final class PlayerActivity extends Activity {
         }
     }
 
+    // ---------- Mandatory update ----------
+
+    private boolean requireUpdate(Exception error) {
+        if (!(error instanceof NativeApi.HttpFailure) || ((NativeApi.HttpFailure) error).status != 426) return false;
+        if (update != null) return true;
+        NativeApi.HttpFailure failure = (NativeApi.HttpFailure) error;
+        update = failure.body == null ? null : failure.body.optJSONObject("update");
+        if (update == null) update = new JSONObject();
+        closePlayback();
+        courses = new JSONArray();
+        currentCourse = currentLesson = null;
+        showUpdate();
+        return true;
+    }
+
+    private void showUpdate() {
+        screen(null, true, null);
+        toolbar.setVisibility(View.GONE);
+        LinearLayout center = column();
+        center.setGravity(Gravity.CENTER);
+        LinearLayout box = card();
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(22), dp(26), dp(22), dp(22));
+        ImageView image = logo(40);
+        box.addView(image);
+        TextView title = text("نسخهٔ تازهٔ ویدرو آماده است", 19, NAVY, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(18), 0, dp(8));
+        add(box, title, 0);
+        TextView about = text("برای ادامهٔ تماشای دوره‌ها، ویدرو را به‌روزرسانی کن. دوره‌ها و فعال‌سازی‌ات سر جایشان می‌مانند.", 14, MUTED, false);
+        about.setGravity(Gravity.CENTER);
+        add(box, about, 16);
+        updateBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        updateBar.setMax(100);
+        updateBar.setProgressTintList(ColorStateList.valueOf(ORANGE));
+        updateBar.setProgressBackgroundTintList(ColorStateList.valueOf(LINE));
+        updateBar.setVisibility(View.GONE);
+        add(box, updateBar, 6);
+        updateStatus = text("", 13, MUTED, false);
+        updateStatus.setGravity(Gravity.CENTER);
+        add(box, updateStatus, 10);
+        updateButton = button("به‌روزرسانی", true, this::startUpdate);
+        add(box, updateButton, 0);
+        center.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        body.addView(center, new LinearLayout.LayoutParams(-1, -1));
+        body.setGravity(Gravity.CENTER);
+    }
+
+    private Uri updateUrl() {
+        String url = update == null ? "" : update.optString("url");
+        String hash = update == null ? "" : update.optString("sha256");
+        if (!url.startsWith("https://") || !hash.matches("[a-f0-9]{64}")) return null;
+        return Uri.parse(url);
+    }
+
+    private void startUpdate() {
+        if (updating) return;
+        Uri url = updateUrl();
+        if (url == null) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD_PAGE))); }
+            catch (RuntimeException error) { updateStatus.setText(DOWNLOAD_PAGE); }
+            return;
+        }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            // Android asks once whether Videro may install its own updates.
+            waitingForInstallPermission = true;
+            updateStatus.setTextColor(MUTED);
+            updateStatus.setText("در صفحهٔ بعد «اجازه از این منبع» را روشن کن و برگرد.");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException error) {
+                waitingForInstallPermission = false;
+                updateStatus.setText("اجازهٔ نصب را از تنظیمات اندروید برای ویدرو روشن کن.");
+            }
+            return;
+        }
+        updating = true;
+        enable(updateButton, false);
+        updateBar.setVisibility(View.VISIBLE);
+        updateBar.setProgress(0);
+        updateStatus.setTextColor(MUTED);
+        updateStatus.setText("در حال دریافت نسخهٔ تازه…");
+        final String expected = update.optString("sha256");
+        io.execute(() -> {
+            File apk = new File(getCacheDir(), "update.apk");
+            try {
+                download(url.toString(), apk, expected);
+                runOnUiThread(() -> updateStatus.setText("در حال نصب…"));
+                install(apk);
+            } catch (Exception error) {
+                apk.delete();
+                runOnUiThread(() -> updateFailed(error instanceof IOException && error.getMessage() != null &&
+                    error.getMessage().matches(".*[آ-ی].*") ? error.getMessage() : "دریافت نسخهٔ تازه ممکن نشد. اینترنت را بررسی کن و دوباره بزن."));
+            }
+        });
+    }
+
+    private void updateFailed(String reason) {
+        updating = false;
+        if (updateButton == null) return;
+        enable(updateButton, true);
+        updateButton.setText("تلاش دوباره");
+        updateBar.setVisibility(View.GONE);
+        updateStatus.setTextColor(RED);
+        updateStatus.setText(reason);
+    }
+
+    private void download(String address, File target, String expected) throws Exception {
+        HttpURLConnection conn = null;
+        URL url = new URL(address);
+        for (int hop = 0; ; hop++) {
+            conn = NativeApi.connect(url);
+            conn.setReadTimeout(30000);
+            int status = conn.getResponseCode();
+            if (status >= 300 && status < 400 && hop < 4) {
+                String next = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (next == null) throw new IOException();
+                url = new URL(url, next);
+                continue;
+            }
+            if (status != 200) { conn.disconnect(); throw new IOException(); }
+            break;
+        }
+        long total = conn.getContentLengthLong();
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(target)) {
+            byte[] buffer = new byte[65536];
+            long received = 0;
+            int shown = -1;
+            for (int length; (length = in.read(buffer)) != -1;) {
+                out.write(buffer, 0, length);
+                sha.update(buffer, 0, length);
+                received += length;
+                if (received > 300L * 1024 * 1024) throw new IOException("فایل دریافتی بزرگ‌تر از حد انتظار است.");
+                int percent = total > 0 ? (int) (received * 100 / total) : -1;
+                if (percent != shown && percent >= 0) {
+                    shown = percent;
+                    runOnUiThread(() -> {
+                        if (updateBar == null) return;
+                        updateBar.setProgress(percent);
+                        updateStatus.setText("در حال دریافت… " + persian(percent) + "٪");
+                    });
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte value : sha.digest()) hex.append(String.format(Locale.ROOT, "%02x", value & 255));
+        if (!hex.toString().equals(expected)) throw new IOException("فایل دریافتی با نسخهٔ رسمی یکی نیست و نصب نشد. دوباره امتحان کن.");
+    }
+
+    private void install(File apk) throws IOException {
+        PackageInstaller installer = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(getPackageName());
+        int id = installer.createSession(params);
+        try (PackageInstaller.Session session = installer.openSession(id)) {
+            try (InputStream in = new FileInputStream(apk); OutputStream out = session.openWrite("videro.apk", 0, apk.length())) {
+                byte[] buffer = new byte[65536];
+                for (int length; (length = in.read(buffer)) != -1;) out.write(buffer, 0, length);
+                session.fsync(out);
+            }
+            Intent callback = new Intent(this, PlayerActivity.class).setAction(INSTALL_STATUS);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            session.commit(PendingIntent.getActivity(this, id, callback, flags).getIntentSender());
+        } finally {
+            apk.delete();
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!INSTALL_STATUS.equals(intent.getAction())) return;
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) {
+                try { startActivity(confirm); return; }
+                catch (RuntimeException ignored) { }
+            }
+        }
+        if (status == PackageInstaller.STATUS_SUCCESS) return; // Android restarts Videro on the new version.
+        updateFailed(status == PackageInstaller.STATUS_FAILURE_ABORTED ? "نصب لغو شد. برای ادامه دوباره بزن."
+            : "نصب نسخهٔ تازه انجام نشد. دوباره بزن.");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (waitingForInstallPermission && update != null) {
+            waitingForInstallPermission = false;
+            if (getPackageManager().canRequestPackageInstalls()) startUpdate();
+            else updateStatus.setText("بدون این اجازه، ویدرو نمی‌تواند خودش را به‌روز کند.");
+        }
+    }
+
+    // ---------- Helpers ----------
+
     private boolean visible(int request) { return generation == request && !isFinishing() && !isDestroyed(); }
 
     private static String time(int millis) {
-        int seconds = millis / 1000;
+        int seconds = Math.max(0, millis) / 1000;
         return seconds >= 3600 ? String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
             : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
     private static String bytes(long length) {
         if (length == 0) return "۰ مگابایت";
-        if (length < 1024 * 1024) return String.format(Locale.ROOT, "%.0f کیلوبایت", length / 1024.0);
-        return String.format(Locale.ROOT, "%.1f مگابایت", length / (1024.0 * 1024));
+        if (length < 1024 * 1024) return persian(Math.round(length / 1024.0)) + " کیلوبایت";
+        return persian(Math.round(length / (1024.0 * 1024))) + " مگابایت";
     }
 
     private static String message(Exception error) {
         if (error instanceof NativeApi.HttpFailure) return error.getMessage();
         if (error instanceof IOException && error.getMessage() != null && error.getMessage().matches(".*[آ-ی].*"))
             return error.getMessage();
-        return "ارتباط یا پخش ناموفق بود. دوباره تلاش کن.";
+        return "ارتباط برقرار نشد. اینترنت را بررسی کن و دوباره امتحان کن.";
     }
 
     @Override public void onBackPressed() {
+        if (update != null) { super.onBackPressed(); return; }
         if (full) toggleFullscreen();
         else if (currentLesson != null) showCourse(currentCourse);
         else if (currentCourse != null) showCourses(null);
@@ -756,8 +1228,10 @@ public final class PlayerActivity extends Activity {
         if (prepared && player != null && player.isPlaying()) {
             player.pause();
             if (stream != null) stream.setCacheWriting(false);
-            play.setText("پخش");
+            play.setGlyph(IconButton.PLAY, "پخش");
+            lastPosition = player.getCurrentPosition();
             rememberPosition();
+            flushWatchTime();
         }
         super.onPause();
     }
@@ -765,6 +1239,7 @@ public final class PlayerActivity extends Activity {
     @Override protected void onDestroy() {
         closePlayback();
         io.shutdownNow();
+        pings.shutdown();
         super.onDestroy();
     }
 }

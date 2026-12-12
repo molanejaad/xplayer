@@ -1,7 +1,9 @@
 param(
     [string] $Sdk = $env:ANDROID_HOME,
     [string] $BuildTools = '35.0.0',
-    [string] $ReleaseKeystore
+    [string] $ReleaseKeystore,
+    # A test build that talks to http://127.0.0.1:8092 (adb reverse tcp:8092 tcp:8092). Never ship it.
+    [switch] $Local
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +31,15 @@ $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force -Path $work, $classes, $dex, $dist | Out-Null
 $buildPlatform = Join-Path $work 'android.jar'
 Copy-Item -LiteralPath $platform -Destination $buildPlatform -Force
-$sources = @(Get-ChildItem (Join-Path $PSScriptRoot 'src/ir/xplayer/android') -Filter '*.java' -File | Select-Object -ExpandProperty FullName)
+$generated = Join-Path $work 'gen/ir/xplayer/android'
+New-Item -ItemType Directory -Force -Path $generated | Out-Null
+$origin = if ($Local) { 'http://127.0.0.1:8092' } else { 'https://app.videro.ir' }
+$isLocal = if ($Local) { 'true' } else { 'false' }
+$target = "package ir.xplayer.android;`n`n/** Written by build.ps1. */`nfinal class Target {`n    static final String ORIGIN = `"$origin`";`n    static final boolean LOCAL = $isLocal;`n}`n"
+[IO.File]::WriteAllText((Join-Path $generated 'Target.java'), $target)
+$sources = @(Get-ChildItem (Join-Path $PSScriptRoot 'src/ir/xplayer/android') -Filter '*.java' -File | Select-Object -ExpandProperty FullName) + (Join-Path $generated 'Target.java')
+Remove-Item -Recurse -Force -LiteralPath $classes -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $classes | Out-Null
 $manifest = Join-Path $PSScriptRoot 'AndroidManifest.xml'
 $classesJar = Join-Path $work 'classes.jar'
 $resources = Join-Path $work 'resources.zip'
@@ -37,15 +47,18 @@ $resourceDirectory = Join-Path $PSScriptRoot 'res'
 $unsigned = Join-Path $work 'unsigned.apk'
 $aligned = Join-Path $work 'aligned.apk'
 $keystore = Join-Path $work 'debug.keystore'
-$apk = Join-Path $dist 'Videro-Android-test.apk'
+$apk = Join-Path $dist ($(if ($Local) { 'Videro-Android-local.apk' } else { 'Videro-Android-test.apk' }))
 $signingAlias = 'xplayer-dev'
 $signingPassword = 'pass:android'
 if ($ReleaseKeystore) {
+    if ($Local) { throw 'A -Local test build cannot be signed for release.' }
     $keystore = (Get-Item -LiteralPath $ReleaseKeystore).FullName
     if (-not $env:VIDERO_ANDROID_KEYSTORE_PASSWORD) {
         throw 'Set VIDERO_ANDROID_KEYSTORE_PASSWORD for this release build.'
     }
-    $apk = Join-Path $dist 'Videro-Android.apk'
+    [xml]$manifestXml = Get-Content -LiteralPath $manifest -Raw
+    $versionCode = $manifestXml.manifest.GetAttribute('versionCode', 'http://schemas.android.com/apk/res/android')
+    $apk = Join-Path $dist "Videro-Android-$versionCode.apk"
     $signingAlias = 'videro-release'
     $signingPassword = 'env:VIDERO_ANDROID_KEYSTORE_PASSWORD'
 }
@@ -65,3 +78,9 @@ Invoke-Tool (Join-Path $tools 'apksigner.bat') @('sign', '--ks', $keystore, '--k
     '--ks-pass', $signingPassword, '--key-pass', $signingPassword, '--out', $apk, $aligned)
 Invoke-Tool (Join-Path $tools 'apksigner.bat') @('verify', '--verbose', $apk)
 Write-Output $apk
+if ($ReleaseKeystore) {
+    $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Output "SHA-256: $hash"
+    Write-Output 'In config.local.php on the server, after uploading the file:'
+    Write-Output "'android' => ['minimum_version' => $versionCode, 'download_url' => 'https://videro.ir/dl/$(Split-Path -Leaf $apk)', 'sha256' => '$hash'],"
+}

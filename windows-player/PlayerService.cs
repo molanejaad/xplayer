@@ -10,16 +10,25 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyTitle("ویدرو")]
+[assembly: System.Reflection.AssemblyProduct("Videro")]
+[assembly: System.Reflection.AssemblyCompany("Videro")]
 
 namespace Videro.Windows
 {
     internal sealed class PlayerService
     {
-        public const int Version = 1;
+        // Raise this with every release, together with app_releases.windows.minimum_version on the server.
+        public const int Version = 2;
         public static readonly string Agent = "VideroWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+#if VIDERO_LOCAL
+        // Test build only (build.ps1 -Local): talks to the PHP dev server on this computer.
+        public static readonly Uri Origin = new Uri(Environment.GetEnvironmentVariable("VIDERO_ORIGIN") ?? "http://127.0.0.1:8092/");
+#else
         public static readonly Uri Origin = new Uri("https://app.videro.ir/");
+#endif
         private readonly HttpClient http = new HttpClient(new HttpClientHandler
         {
             AllowAutoRedirect = false,
@@ -82,6 +91,13 @@ namespace Videro.Windows
         public Task<Dictionary<string, object>> Activate(string key, CancellationToken cancellation)
         {
             return Api("activate", Json().Serialize(new { key }), cancellation);
+        }
+
+        /// <summary>Watch time for the publisher dashboard; failures are ignored, as on the web player.</summary>
+        public async Task Ping(long lesson, int seconds, bool start)
+        {
+            try { await Api("ping", Json().Serialize(new { id = lesson, seconds, start = start ? 1 : 0 }), CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception) { }
         }
 
         public async Task<Dictionary<string, object>> Lesson(long id, CancellationToken cancellation, bool permitOffline = false)
@@ -154,7 +170,7 @@ namespace Videro.Windows
                     {
                         var message = Text(json, "error");
                         throw new ApiError((int) response.StatusCode, message.Length > 0 ? message :
-                            "پاسخ سرور ناموفق بود (HTTP " + (int) response.StatusCode + ").");
+                            "پاسخ سرور ناموفق بود (HTTP " + (int) response.StatusCode + ").", json);
                     }
                     return json;
                 }
@@ -215,6 +231,7 @@ namespace Videro.Windows
     internal sealed class ApiError : IOException
     {
         public readonly int Status;
-        public ApiError(int status, string message) : base(message) { Status = status; }
+        public readonly Dictionary<string, object> Body;
+        public ApiError(int status, string message, Dictionary<string, object> body = null) : base(message) { Status = status; Body = body; }
     }
 }

@@ -10,7 +10,8 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 
 final class NativeApi {
-    static final String ORIGIN = "https://app.videro.ir";
+    // build.ps1 writes Target: app.videro.ir, or this computer's dev server for a -Local test build.
+    static final String ORIGIN = Target.ORIGIN;
     static final String AGENT = "VideroAndroid";
     private final String device;
     private final String agent;
@@ -44,6 +45,12 @@ final class NativeApi {
         }
     }
 
+    /** Watch time for the publisher dashboard; failures are ignored, as on the web player. */
+    void ping(long lesson, int seconds, boolean start) {
+        try { request("ping", new JSONObject().put("id", lesson).put("seconds", seconds).put("start", start ? 1 : 0)); }
+        catch (Exception ignored) { }
+    }
+
     void activate(String key) throws Exception {
         request("activate", new JSONObject().put("key", key));
     }
@@ -64,13 +71,14 @@ final class NativeApi {
             int status = conn.getResponseCode();
             if (status < 200 || status >= 300) {
                 String message = "پاسخ سرور ناموفق بود (HTTP " + status + ").";
+                JSONObject body = null;
                 try {
                     if (conn.getErrorStream() != null) {
-                        message = new JSONObject(new String(read(conn.getErrorStream(), 32768),
-                                StandardCharsets.UTF_8)).optString("error", message);
+                        body = new JSONObject(new String(read(conn.getErrorStream(), 32768), StandardCharsets.UTF_8));
+                        message = body.optString("error", message);
                     }
                 } catch (Exception ignored) { }
-                throw new HttpFailure(status, message);
+                throw new HttpFailure(status, message, body);
             }
             return new JSONObject(new String(read(conn.getInputStream(), 8 * 1024 * 1024), StandardCharsets.UTF_8));
         } finally {
@@ -79,7 +87,8 @@ final class NativeApi {
     }
 
     static HttpURLConnection connect(URL url) throws IOException {
-        if (!"https".equals(url.getProtocol())) throw new IOException("ارتباط امن لازم است.");
+        boolean localTest = Target.LOCAL && "http".equals(url.getProtocol()) && "127.0.0.1".equals(url.getHost());
+        if (!"https".equals(url.getProtocol()) && !localTest) throw new IOException("ارتباط امن لازم است.");
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setConnectTimeout(12000);
         conn.setReadTimeout(18000);
@@ -113,9 +122,12 @@ final class NativeApi {
 
     static final class HttpFailure extends IOException {
         final int status;
-        HttpFailure(int status, String message) {
+        final JSONObject body;
+        HttpFailure(int status, String message) { this(status, message, null); }
+        HttpFailure(int status, String message, JSONObject body) {
             super(message);
             this.status = status;
+            this.body = body;
         }
     }
 }
