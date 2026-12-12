@@ -432,6 +432,10 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .lesson-list { padding: 6px 12px 10px; }
 .reorder-start { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: 10px; border: 0; background: var(--orange); color: #fff; font-weight: 600; font-size: .85rem; cursor: pointer; white-space: nowrap; }
 .reorder-start:hover { background: var(--orange-600); }
+.chapter-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.lesson-add-button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: 10px; border: 0; background: var(--navy); color: #fff; font-weight: 600; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+.lesson-add-button:hover { background: var(--navy-700); }
+.reorder-mode .lesson-add-button, .chapter-block.reordering .lesson-add-button { visibility: hidden; }
 .reorder-start.quiet { background: #fff; color: var(--navy); border: 1px solid var(--line-strong); min-height: 42px; }
 .reorder-start.quiet:hover { background: var(--navy-50); }
 .chapter-block.reordering > .chapter-head .icon-button { visibility: hidden; }
@@ -460,8 +464,6 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .lesson-name small { color: var(--muted); font-weight: 400; }
 .lesson-row .badge:empty { display: none; }
 .lesson-add { padding: 6px 0 0; }
-.lesson-add .plain { color: var(--navy-700); font-weight: 600; }
-.lesson-add .plain:hover { background: var(--navy-50); }
 
 /* Modals */
 .modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0; border-radius: 22px; background: #fff; color: var(--text); box-shadow: 0 40px 100px -20px #07104066; }
@@ -986,7 +988,8 @@ video { display: block; width: 100%; background: #000; }
     .license-card { padding: 14px; }
     .row-actions .license-action:not(.icon-button) { padding-inline: 10px; }
     .modal > form, .modal > .delete-form { padding: 18px; }
-    .chapter-head { padding: 14px; }
+    .chapter-head { padding: 14px; flex-wrap: wrap; }
+    .chapter-tools { order: 5; flex-basis: 100%; margin-inline-start: 0; }
     .lesson-list { padding-inline: 6px; }
     .cta-band { margin-bottom: 40px; }
 }

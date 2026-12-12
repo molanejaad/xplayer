@@ -999,7 +999,10 @@ if ($page === 'courses') {
             <header class="chapter-head">
                 <span class="chapter-num"><?= $isMini ? icon('gift', 18) : fa($chapterNumber) ?></span>
                 <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? 'مینی‌دورهٔ رایگان · ' . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
-                <?php if (count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
+                <div class="chapter-tools">
+                    <?php if (!$miniFull): ?><button type="button" class="lesson-add-button" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 16) ?>افزودن قسمت</button><?php endif; ?>
+                    <?php if (count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
+                </div>
                 <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>" aria-label="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>"><?= icon($isMini ? 'settings' : 'edit', 18) ?></button>
             </header>
             <?php if ($isMini): $miniLink = miniCourseUrl($config, $chapter['free_token']); ?>
@@ -1064,10 +1067,7 @@ if ($page === 'courses') {
                         </dialog>
                     </li>
                 <?php endforeach; ?>
-                <li class="lesson-add">
-                    <?php if ($miniFull): ?><small class="muted">مینی‌دوره به سقف ۳ قسمت رسیده است. برای قسمت تازه، اول یکی را حذف کنید.</small>
-                    <?php else: ?><button type="button" class="plain" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 18) ?>افزودن قسمت</button><?php endif; ?>
-                </li>
+                <?php if ($miniFull): ?><li class="lesson-add"><small class="muted">مینی‌دوره به سقف ۳ قسمت رسیده است. برای قسمت تازه، اول یکی را حذف کنید.</small></li><?php endif; ?>
             </ul>
             <dialog class="modal" id="chapter-<?= $chapterId ?>-dialog">
                 <?php if ($isMini): $hasButton = $chapter['free_button_url'] !== null; ?>
