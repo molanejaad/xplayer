@@ -27,7 +27,7 @@ try {
     $local = __DIR__ . '/config.local.php';
     $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only, as in index.php
     $config = require is_file($dev) ? $dev : (is_file($local) ? $local : __DIR__ . '/config.example.php');
-    if (nativeUpdateRequired($config, $nativePlatform)) {
+    if (nativeUpdateRequired($config, $nativePlatform) || nativeBuildRejected($config, $nativePlatform)) {
         // Every release is mandatory: the app shows an update screen and installs the file below.
         androidResponse(['error' => APP_UPDATE_MESSAGE, 'update' => appUpdateInfo($config, $nativePlatform)], 426);
     }

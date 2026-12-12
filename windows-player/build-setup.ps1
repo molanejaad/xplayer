@@ -36,4 +36,6 @@ Write-Output "Version:   $version"
 Write-Output "SHA-256:   $hash"
 Write-Output ''
 Write-Output 'In config.local.php on the server, after uploading the file:'
-Write-Output "'windows' => ['minimum_version' => $version, 'download_url' => 'https://videro.ir/dl/Videro-Setup-$version.exe', 'sha256' => '$hash'],"
+# The program reports its own SHA-256; the server accepts only this one (build_sha256).
+$program = (Get-FileHash -LiteralPath (Join-Path $dist 'Videro.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-Output "'windows' => ['minimum_version' => $version, 'download_url' => 'https://videro.ir/dl/Videro-Setup-$version.exe', 'sha256' => '$hash', 'build_sha256' => '$program'],"

@@ -10,8 +10,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-[assembly: System.Reflection.AssemblyVersion("5.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.0.0.0")]
 [assembly: System.Reflection.AssemblyTitle("ویدرو")]
 [assembly: System.Reflection.AssemblyProduct("Videro")]
 [assembly: System.Reflection.AssemblyCompany("Videro")]
@@ -21,7 +21,21 @@ namespace Videro.Windows
     internal sealed class PlayerService
     {
         // Raise this with every release, together with app_releases.windows.minimum_version on the server.
-        public const int Version = 5;
+        public const int Version = 6;
+        // SHA-256 of this program file. The server accepts only the released build's, so a changed copy is sent to update.
+        private static readonly string Build = OwnHash();
+
+        private static string OwnHash()
+        {
+            try
+            {
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                using (var file = File.OpenRead(typeof(PlayerService).Assembly.Location))
+                    return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant();
+            }
+            catch (Exception) { return ""; }
+        }
+
         public static readonly string Agent = "VideroWindows/" + Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
 #if VIDERO_LOCAL
         // Test build only (build.ps1 -Local): talks to the PHP dev server on this computer.
@@ -153,6 +167,7 @@ namespace Videro.Windows
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(30));
                 request.Headers.TryAddWithoutValidation("X-Videro-Device", device);
+                request.Headers.TryAddWithoutValidation("X-Videro-Build", Build);
                 request.Headers.TryAddWithoutValidation("User-Agent", Agent);
                 using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
                 {
@@ -182,6 +197,7 @@ namespace Videro.Windows
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(18));
                 request.Headers.TryAddWithoutValidation("X-Videro-Device", device);
+                request.Headers.TryAddWithoutValidation("X-Videro-Build", Build);
                 request.Headers.TryAddWithoutValidation("User-Agent", Agent);
                 if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
                 using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))

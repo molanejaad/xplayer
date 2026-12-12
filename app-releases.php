@@ -14,6 +14,8 @@ function appRelease(array $config, string $platform): array
         'download_url' => is_string($url) && filter_var($url, FILTER_VALIDATE_URL) &&
             parse_url($url, PHP_URL_SCHEME) === 'https' ? $url : null,
         'sha256' => is_string($hash) && preg_match('/\A[a-f0-9]{64}\z/', strtolower($hash)) ? strtolower($hash) : null,
+        'build' => is_string($release['build_sha256'] ?? null) && preg_match('/\A[a-f0-9]{64}\z/', strtolower($release['build_sha256'])) ?
+            strtolower($release['build_sha256']) : null,
     ];
 }
 
@@ -34,6 +36,16 @@ function nativeUpdateRequired(array $config, string $platform): bool
     };
     return $pattern !== null && preg_match($pattern, $agent, $matches) === 1 &&
         (int) $matches[1] < appRelease($config, $platform)['minimum_version'];
+}
+
+/**
+ * Whether the app calling isn't the released build: Android sends its signing certificate's SHA-256, Windows its
+ * program file's. A changed or re-signed copy is told to update, which puts the released one back.
+ */
+function nativeBuildRejected(array $config, string $platform): bool
+{
+    $expected = appRelease($config, $platform)['build'];
+    return $expected !== null && !hash_equals($expected, strtolower((string) ($_SERVER['HTTP_X_VIDERO_BUILD'] ?? '')));
 }
 
 const APP_UPDATE_MESSAGE = 'برای ادامه، ویدرو را به‌روزرسانی کن.';

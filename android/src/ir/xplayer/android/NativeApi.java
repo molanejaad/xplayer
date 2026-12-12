@@ -15,10 +15,12 @@ final class NativeApi {
     static final String AGENT = "VideroAndroid";
     private final String device;
     private final String agent;
+    private final String build;
     private final VideoCache cache;
 
-    NativeApi(String device, int versionCode, VideoCache cache) {
+    NativeApi(String device, int versionCode, String build, VideoCache cache) {
         this.device = device;
+        this.build = build;
         this.cache = cache;
         this.agent = AGENT + "/" + versionCode;
     }
@@ -64,6 +66,7 @@ final class NativeApi {
         HttpURLConnection conn = connect(new URL(ORIGIN + "/android-api.php?action=exam_image&id=" + id + "&q=" + question));
         try {
             conn.setRequestProperty("X-Videro-Device", device);
+            conn.setRequestProperty("X-Videro-Build", build);
             conn.setRequestProperty("User-Agent", agent);
             int status = conn.getResponseCode();
             if (status < 200 || status >= 300) throw new HttpFailure(status, "تصویر سؤال دریافت نشد.");
@@ -85,6 +88,7 @@ final class NativeApi {
         HttpURLConnection conn = connect(new URL(ORIGIN + "/android-api.php?action=" + action));
         try {
             conn.setRequestProperty("X-Videro-Device", device);
+            conn.setRequestProperty("X-Videro-Build", build);
             conn.setRequestProperty("User-Agent", agent);
             conn.setRequestProperty("Accept", "application/json");
             if (payload != null) {

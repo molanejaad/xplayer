@@ -744,8 +744,9 @@ video { display: block; width: 100%; background: #000; }
 .player-controls { transition: opacity .25s; }
 .video-frame.controls-hidden .player-controls { opacity: 0; pointer-events: none; }
 .video-frame.controls-hidden { cursor: none; }
+.video-frame.watermark-locked video { visibility: hidden; }
 .player-error { direction: rtl; margin-top: 4px; font-size: .82rem; color: #ffc9b0; }
-.video-watermark { position: absolute; z-index: 1; pointer-events: none; user-select: none; max-width: 75%; overflow-wrap: anywhere; color: #fff; line-height: 1.4; text-shadow: 0 1px 2px #0007; }
+.video-watermark { position: absolute; z-index: 5; pointer-events: none; user-select: none; max-width: 75%; overflow-wrap: anywhere; color: #fff; line-height: 1.4; text-shadow: 0 1px 2px #0007; }
 .video-watermark[data-position^="top-"] { top: min(var(--watermark-margin, 8%), 25%); }
 .video-watermark[data-position^="middle-"] { top: 50%; translate: var(--watermark-x, 0) -50%; }
 .video-watermark[data-position^="bottom-"] { bottom: max(52px, min(var(--watermark-margin, 17%), 30%)); }

@@ -360,13 +360,15 @@ curl.exe -sS -H "Authorization: Bearer $env:XPLAYER_API_KEY" -H "Content-Type: a
 
 ```php
 'app_releases' => [
-    'android' => ['minimum_version' => 1, 'download_url' => null],
-    'windows' => ['minimum_version' => 1, 'download_url' => null],
+    'android' => ['minimum_version' => 6, 'download_url' => 'https://…/Videro-Android-6.apk', 'sha256' => '…', 'build_sha256' => '…'],
+    'windows' => ['minimum_version' => 6, 'download_url' => 'https://…/Videro-Setup-6.exe', 'sha256' => '…', 'build_sha256' => '…'],
     'optimizer' => ['download_url' => null],
 ],
 ```
 
-با ثبت لینک HTTPS فایل، دکمهٔ دانلود همان پلتفرم فعال می‌شود. عدد نسخهٔ فعلی هر دو اپ ۱ است. برای اولین انتشار، `minimum_version` هر دو را در تنظیمات سرور روی ۱ نگه دارید. ساخت فایل خروجی شمارهٔ نسخه را عوض نمی‌کند.
+با ثبت لینک HTTPS فایل، دکمهٔ دانلود همان پلتفرم فعال می‌شود. هر انتشار اجباری است: `minimum_version` را هم‌پای نسخهٔ اپ بالا ببرید. `android/build.ps1 -ReleaseKeystore …` و `windows-player/build-setup.ps1` خط کامل همین تنظیم را با هر دو هش چاپ می‌کنند.
+
+`build_sha256` جلوی نسخهٔ دستکاری‌شده را می‌گیرد: اپ ویندوز هش فایل برنامهٔ خودش و اپ اندروید هش گواهی امضایش را می‌فرستد و سرور به هر اپی که با این مقدار نخواند پاسخ ۴۲۶ می‌دهد تا نسخهٔ اصلی دوباره نصب شود. بدون این کلید بررسی انجام نمی‌شود.
 
 آدرس `optimizer.download_url` لینک دانلود کنار انتخاب فایل در فرم «افزودن جلسه» را فعال می‌کند. اگر فایل را روی دامنهٔ جداگانه می‌گذارید، پاسخ دانلود را با هدر `Content-Disposition: attachment` سرو کنید. [راهنمای ساخت بهینه‌کننده](windows-encoder/README.md)
 

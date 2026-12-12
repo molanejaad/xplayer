@@ -149,9 +149,30 @@ public final class PlayerActivity extends Activity {
         int version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; }
         catch (android.content.pm.PackageManager.NameNotFoundException error) { throw new IllegalStateException(error); }
-        api = new NativeApi(device(), version, cache);
+        api = new NativeApi(device(), version, signer(), cache);
         new File(getCacheDir(), "update.apk").delete();
         loadCatalog();
+    }
+
+    /** SHA-256 of the certificate this app was signed with: a rebuilt (changed) app can't carry Videro's. */
+    private String signer() {
+        try {
+            android.content.pm.Signature[] signatures;
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.content.pm.SigningInfo info = getPackageManager().getPackageInfo(getPackageName(),
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo;
+                signatures = info.hasMultipleSigners() ? info.getApkContentsSigners() : info.getSigningCertificateHistory();
+            } else {
+                signatures = getPackageManager().getPackageInfo(getPackageName(),
+                    android.content.pm.PackageManager.GET_SIGNATURES).signatures;
+            }
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(signatures[signatures.length - 1].toByteArray());
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest) hex.append(String.format(java.util.Locale.ROOT, "%02x", b));
+            return hex.toString();
+        } catch (Exception error) {
+            return "";
+        }
     }
 
     private static int lightBars() {

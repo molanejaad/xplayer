@@ -80,7 +80,11 @@ Invoke-Tool (Join-Path $tools 'apksigner.bat') @('verify', '--verbose', $apk)
 Write-Output $apk
 if ($ReleaseKeystore) {
     $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+    # The app reports its signing certificate; the server accepts only this one (build_sha256).
+    $certs = & (Join-Path $tools 'apksigner.bat') verify --print-certs $apk 2>$null | Out-String
+    if ($certs -notmatch 'Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})') { throw 'Signing certificate digest was not found.' }
+    $signer = $Matches[1]
     Write-Output "SHA-256: $hash"
     Write-Output 'In config.local.php on the server, after uploading the file:'
-    Write-Output "'android' => ['minimum_version' => $versionCode, 'download_url' => 'https://videro.ir/dl/$(Split-Path -Leaf $apk)', 'sha256' => '$hash'],"
+    Write-Output "'android' => ['minimum_version' => $versionCode, 'download_url' => 'https://videro.ir/dl/$(Split-Path -Leaf $apk)', 'sha256' => '$hash', 'build_sha256' => '$signer'],"
 }
