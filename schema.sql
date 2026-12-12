@@ -89,7 +89,7 @@ CREATE TABLE licenses (
     web_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (web_device_limit BETWEEN 0 AND 9),
     android_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (android_device_limit BETWEEN 0 AND 9),
     windows_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1 CHECK (windows_device_limit BETWEEN 0 AND 9),
-    total_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    total_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 3 CHECK (total_device_limit BETWEEN 1 AND 9),
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id)
@@ -182,9 +182,12 @@ CREATE TABLE IF NOT EXISTS publisher_license_defaults (
     web_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
     android_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
     windows_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 1,
-    total_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    total_device_limit TINYINT UNSIGNED NOT NULL DEFAULT 3,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     watermark_interval SMALLINT UNSIGNED NOT NULL DEFAULT 15,
+    offline_days TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    allow_recording BOOLEAN NOT NULL DEFAULT FALSE,
+    watermark_options TEXT DEFAULT NULL,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 

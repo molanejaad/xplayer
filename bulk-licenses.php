@@ -1,14 +1,57 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/license-options.php';
+
 const LICENSE_BATCH_LIMIT = 100;
 
 function batchDefaults(int $publisher): array
 {
-    $current = row('SELECT web_device_limit,android_device_limit,windows_device_limit,total_device_limit,enabled,watermark_interval
-        FROM publisher_license_defaults WHERE publisher_id=?', [$publisher]);
-    return $current ?? ['web_device_limit' => 1, 'android_device_limit' => 1, 'windows_device_limit' => 1, 'total_device_limit' => 0,
-        'enabled' => 1, 'watermark_interval' => 15];
+    $current = row('SELECT web_device_limit,android_device_limit,windows_device_limit,total_device_limit,enabled,watermark_interval,
+        offline_days,allow_recording,watermark_options FROM publisher_license_defaults WHERE publisher_id=?', [$publisher]);
+    $current ??= ['web_device_limit' => 1, 'android_device_limit' => 1, 'windows_device_limit' => 1, 'total_device_limit' => 3,
+        'enabled' => 1, 'watermark_interval' => 15, 'offline_days' => 0, 'allow_recording' => 0, 'watermark_options' => null];
+    // The watermark look every new license starts with: positions, edge margin and one text style.
+    $saved = json_decode($current['watermark_options'] ?? 'null', true);
+    $current['appearance'] = [
+        'positions' => $saved['positions'] ?? array_keys(MARK_POSITIONS),
+        'margin' => $saved['margin'] ?? 12,
+        'style' => ($saved['style'] ?? []) + markDefaults(),
+    ];
+    unset($current['watermark_options']);
+    return $current;
+}
+
+/** The licenses page's default settings: devices, watermark look, offline days and screen recording. */
+function saveLicenseDefaults(int $publisher): void
+{
+    $web = batchInt($_POST['web_device_limit'] ?? null, 0, 9);
+    $android = batchInt($_POST['android_device_limit'] ?? null, 0, 9);
+    $windows = batchInt($_POST['windows_device_limit'] ?? null, 0, 9);
+    $total = batchInt($_POST['total_device_limit'] ?? null, 1, 9);
+    $interval = batchInt($_POST['watermark_interval'] ?? null, 5, 120);
+    $offline = batchInt($_POST['offline_days'] ?? null, 0, 30);
+    $style = $_POST['mark_style'] ?? null;
+    if (!is_array($style)) throw new DomainException('ظاهر واترمارک معتبر نیست.');
+    $appearance = markLayout() + ['style' => markStyle($style)];
+    query('INSERT INTO publisher_license_defaults (publisher_id,device_limit,web_device_limit,android_device_limit,windows_device_limit,
+        total_device_limit,enabled,watermark_interval,offline_days,allow_recording,watermark_options) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        ON DUPLICATE KEY UPDATE device_limit=VALUES(device_limit),web_device_limit=VALUES(web_device_limit),
+        android_device_limit=VALUES(android_device_limit),windows_device_limit=VALUES(windows_device_limit),
+        total_device_limit=VALUES(total_device_limit),enabled=VALUES(enabled),watermark_interval=VALUES(watermark_interval),
+        offline_days=VALUES(offline_days),allow_recording=VALUES(allow_recording),watermark_options=VALUES(watermark_options)',
+        [$publisher, max(1, $web), $web, $android, $windows, $total, (int) isset($_POST['enabled']), $interval, $offline,
+            (int) isset($_POST['allow_recording']), json_encode($appearance, JSON_THROW_ON_ERROR)]);
+}
+
+/** A new license, from the panel, a batch or the shop API, starts with the default offline days, recording and watermark look. */
+function applyLicenseDefaults(int $id, array $defaults): void
+{
+    $look = $defaults['appearance'];
+    query('INSERT INTO license_options (license_id,offline_days,allow_recording,watermark_options) VALUES (?,?,?,?)',
+        [$id, (int) $defaults['offline_days'], (int) $defaults['allow_recording'], json_encode([
+            'positions' => $look['positions'], 'margin' => $look['margin'], 'styles' => array_fill(0, 5, $look['style']),
+        ], JSON_THROW_ON_ERROR)]);
 }
 
 function batchInt(mixed $value, int $min, int $max): int
@@ -25,7 +68,7 @@ function saveBatchDefaults(int $publisher): void
     $web = batchInt($_POST['web_device_limit'] ?? null, 0, 9);
     $android = batchInt($_POST['android_device_limit'] ?? null, 0, 9);
     $windows = batchInt($_POST['windows_device_limit'] ?? null, 0, 9);
-    $total = batchInt($_POST['total_device_limit'] ?? '0', 0, 9);
+    $total = batchInt($_POST['total_device_limit'] ?? null, 1, 9);
     // The licenses page saves only the device settings; the watermark interval stays as it was.
     $interval = isset($_POST['watermark_interval']) ? batchInt($_POST['watermark_interval'], 5, 120)
         : (int) batchDefaults($publisher)['watermark_interval'];
@@ -142,7 +185,7 @@ function issueLicenseBatch(int $publisher, array $preview, array $limits): array
         $results = [];
         foreach ($preview['entries'] as $entry) {
             $entry['input']['device_limits'] = array_intersect_key($limits, PLATFORM_LABELS);
-            $entry['input']['total_device_limit'] = $limits['total'] ?? 0;
+            $entry['input']['total_device_limit'] = $limits['total'];
             $issued = writeLicense($publisher, 0, $entry['input']);
             if ($entry['watermark'] || $entry['voice'] !== null) {
                 query('INSERT INTO license_watermarks (license_id,texts,voice,interval_seconds) VALUES (?,?,?,?)',

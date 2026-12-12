@@ -18,6 +18,39 @@ function markDefaults(): array
         'opacity' => 100];
 }
 
+/** One watermark text's look from the form: weight, size, outline, opacity and colors. */
+function markStyle(array $mark): array
+{
+    $style = [
+        'weight' => batchInt($mark['weight'] ?? null, 100, 900),
+        'size' => batchInt($mark['size'] ?? null, 10, 72),
+        'stroke' => batchInt($mark['stroke'] ?? null, 0, 6),
+        'opacity' => batchInt(array_key_exists('opacity', $mark) ? $mark['opacity'] : 100, 0, 100),
+    ];
+    foreach (['color', 'stroke_color'] as $name) {
+        $color = $mark[$name] ?? '';
+        if (!is_string($color) || !preg_match('/\A#[a-f0-9]{6}\z/i', $color)) {
+            throw new DomainException('رنگ واترمارک معتبر نیست.');
+        }
+        $style[$name] = $color;
+    }
+    return $style;
+}
+
+/** Where watermarks may show and how far from the edge, from the form. */
+function markLayout(): array
+{
+    $positions = $_POST['mark_positions'] ?? [];
+    if (!is_array($positions) || !$positions || count($positions) > count(MARK_POSITIONS) ||
+        array_filter($positions, static fn($position) => !is_string($position) || !isset(MARK_POSITIONS[$position]))) {
+        throw new DomainException('برای واترمارک دست‌کم یک مکان انتخاب کنید.');
+    }
+    return [
+        'positions' => array_values(array_intersect(array_keys(MARK_POSITIONS), $positions)),
+        'margin' => batchInt($_POST['mark_margin'] ?? '12', 0, 96),
+    ];
+}
+
 function readLicenseOptions(string $previousTags = ''): array
 {
     $allowedTags = array_merge(array_keys(LICENSE_TAG_COLORS), batchSplit($previousTags));
@@ -45,21 +78,8 @@ function readLicenseOptions(string $previousTags = ''): array
             throw new DomainException('متن واترمارک حداکثر ۱۸۰ حرف است.');
         }
         if (trim($text) === '') continue;
-        $style = [
-            'weight' => batchInt($mark['weight'] ?? null, 100, 900),
-            'size' => batchInt($mark['size'] ?? null, 10, 72),
-            'stroke' => batchInt($mark['stroke'] ?? null, 0, 6),
-            'opacity' => batchInt(array_key_exists('opacity', $mark) ? $mark['opacity'] : 100, 0, 100),
-        ];
-        foreach (['color', 'stroke_color'] as $name) {
-            $color = $mark[$name] ?? '';
-            if (!is_string($color) || !preg_match('/\A#[a-f0-9]{6}\z/i', $color)) {
-                throw new DomainException('رنگ واترمارک معتبر نیست.');
-            }
-            $style[$name] = $color;
-        }
         $texts[] = trim($text);
-        $styles[] = $style;
+        $styles[] = markStyle($mark);
     }
     return [
         'tag' => $tagList,

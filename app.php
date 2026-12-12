@@ -608,8 +608,7 @@ function activate(string $key): void
                 [$id, $browser])->rowCount() > 0) {
             return;
         }
-        $total = (int) ($license['total_device_limit'] ?? 0);
-        if ($total > 0 && totalActivationCount($id) >= $total) {
+        if (totalActivationCount($id) >= max(1, (int) $license['total_device_limit'])) {
             throw new DomainException('این کلید به سقف کل دستگاه‌هایش رسیده و روی دستگاه دیگری فعال است.');
         }
         query('INSERT INTO activations (license_id,browser_hash,platform) VALUES (?,?,?)', [$id, $browser, $platform]);

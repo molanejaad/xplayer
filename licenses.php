@@ -107,8 +107,8 @@ function normalizeLicense(array $input, bool $fullOnly = false): array
     }
     if (array_key_exists('total_device_limit', $input)) {
         $total = $input['total_device_limit'];
-        if (!is_int($total) || $total < 0 || $total > 9) {
-            throw new DomainException('سقف کل دستگاه‌ها باید بین ۰ تا ۹ باشد.');
+        if (!is_int($total) || $total < 1 || $total > 9) {
+            throw new DomainException('سقف کل دستگاه‌ها باید بین ۱ تا ۹ باشد.');
         }
         $normalized['total_device_limit'] = $total;
     }
@@ -141,7 +141,7 @@ function licenseForm(): array
     return normalizeLicense([
         'label' => field('label'),
         'device_limits' => $limits,
-        'total_device_limit' => filter_var($_POST['total_device_limit'] ?? 0, FILTER_VALIDATE_INT),
+        'total_device_limit' => filter_var($_POST['total_device_limit'] ?? null, FILTER_VALIDATE_INT),
         'enabled' => isset($_POST['enabled']), 'courses' => $courses,
     ]);
 }
@@ -218,7 +218,7 @@ function writeLicense(int $publisher, int $id, array $input): array
         $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits($license);
         verifyPlatformLimits($id, $limits);
         $total = $input['total_device_limit'] ?? (int) $license['total_device_limit'];
-        if ($total > 0 && $total < totalActivationCount($id)) {
+        if ($total < totalActivationCount($id)) {
             throw new DomainException('سقف کل دستگاه‌ها از تعداد دستگاه‌هایی که همین حالا فعال شده‌اند کمتر است.');
         }
         query('UPDATE licenses SET label=?,device_limit=?,web_device_limit=?,android_device_limit=?,windows_device_limit=?,total_device_limit=?,enabled=? WHERE id=?',
@@ -239,6 +239,7 @@ function writeLicense(int $publisher, int $id, array $input): array
             VALUES (?,?,?,?,?,?,?,?,?,?,?,1)', [$input['label'], '', max(1, $limits['web']),
                 $limits['web'], $limits['android'], $limits['windows'], $total, (int) $input['enabled'], $publisher, hash('sha256', $key), $reference]);
         $id = (int) $db->lastInsertId();
+        applyLicenseDefaults($id, $defaults);
     }
     foreach ($input['courses'] as $grant) {
         query('INSERT INTO license_courses (license_id,course_id,full_access,locked_visibility) VALUES (?,?,?,?)',

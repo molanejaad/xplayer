@@ -113,7 +113,7 @@ try {
             'label' => $license['label'],
             'device_limit' => (int) $license['device_limit'],
             'device_limits' => platformLimits($license),
-            'total_device_limit' => (int) ($license['total_device_limit'] ?? 0),
+            'total_device_limit' => (int) $license['total_device_limit'],
             'enabled' => (bool) $license['enabled'],
             'courses' => $courses,
         ]);

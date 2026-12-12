@@ -8,7 +8,7 @@ require __DIR__ . '/access.php';
 require __DIR__ . '/licenses.php';
 require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/license-workbook.php';
-require __DIR__ . '/license-options.php';
+require_once __DIR__ . '/license-options.php';
 require __DIR__ . '/app-releases.php';
 
 $local = __DIR__ . '/config.local.php';
@@ -497,8 +497,8 @@ try {
             go('licenses');
         }
         if ($page === 'licenses' && $action === 'license_defaults') {
-            saveBatchDefaults($publisher);
-            $_SESSION['licenses_notice'] = 'تنظیمات پیش‌فرض ذخیره شد. از این به بعد هر لایسنس تازه با همین تعداد دستگاه ساخته می‌شود.';
+            saveLicenseDefaults($publisher);
+            $_SESSION['licenses_notice'] = 'تنظیمات پیش‌فرض ذخیره شد. از این به بعد هر لایسنس تازه با همین تنظیمات ساخته می‌شود.';
             go('licenses');
         }
         if ($page === 'license-bulk') {
@@ -537,7 +537,7 @@ try {
                     'web' => batchInt($_POST['web_device_limit'] ?? null, 0, 9),
                     'android' => batchInt($_POST['android_device_limit'] ?? null, 0, 9),
                     'windows' => batchInt($_POST['windows_device_limit'] ?? null, 0, 9),
-                    'total' => batchInt($_POST['total_device_limit'] ?? '0', 0, 9),
+                    'total' => batchInt($_POST['total_device_limit'] ?? null, 1, 9),
                 ];
                 $_SESSION['batch_results'] = ['publisher' => $publisher, 'entries' => issueLicenseBatch($publisher, $preview, $limits)];
                 unset($_SESSION['batch_preview']);
@@ -702,6 +702,13 @@ try {
         $licenseMarkTexts = json_decode($licenseMark['texts'] ?? '[]', true) ?: [];
         $licenseOptions = $license ? row('SELECT * FROM license_options WHERE license_id=?', [$id]) : null;
         $markAppearance = json_decode($licenseOptions['watermark_options'] ?? 'null', true) ?? [];
+        // A new license's form starts from the default settings; a new watermark text takes the default look.
+        $markStyleDefault = $licenseDefaults['appearance']['style'];
+        if (!$license) {
+            $licenseMark = ['interval_seconds' => $licenseDefaults['watermark_interval']];
+            $licenseOptions = ['offline_days' => $licenseDefaults['offline_days'], 'allow_recording' => $licenseDefaults['allow_recording']];
+            $markAppearance = ['positions' => $licenseDefaults['appearance']['positions'], 'margin' => $licenseDefaults['appearance']['margin']];
+        }
         $courseGrants = $id ? licensePolicy($id) : [];
     }
     if ($page === 'license-bulk') {

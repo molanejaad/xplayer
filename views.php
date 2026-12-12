@@ -70,7 +70,7 @@ function deviceLimits(array $values): void
 {
     $cards = [
         'web' => ['وب', 'globe', 1], 'android' => ['اندروید', 'phone', 1], 'windows' => ['ویندوز', 'monitor', 1],
-        'total' => ['همه', 'layers', 0],
+        'total' => ['همه', 'layers', 3],
     ];
     echo '<div class="limits">';
     foreach ($cards as $platform => [$label, $iconName, $fallback]) {
@@ -78,9 +78,9 @@ function deviceLimits(array $values): void
         echo '<div class="limit', $platform === 'total' ? ' limit-total' : '', '">',
             '<span class="limit-label">', icon($iconName, 20), $label, '</span>',
             '<span class="stepper"><button type="button" class="icon-button" data-step="-1" aria-label="کمتر">−</button>',
-            '<input type="number" name="', $platform, '_device_limit" min="0" max="9" value="', $value, '" required aria-label="سقف ', $label, '">',
+            '<input type="number" name="', $platform, '_device_limit" min="', $platform === 'total' ? 1 : 0, '" max="9" value="', $value, '" required aria-label="سقف ', $label, '">',
             '<button type="button" class="icon-button" data-step="1" aria-label="بیشتر">+</button></span>',
-            $platform === 'total' ? '<small>۰ یعنی بدون سقف کل</small>' : '', '</div>';
+            '</div>';
     }
     echo '</div>';
 }
@@ -232,12 +232,37 @@ function descriptionInput(string $value = ''): void
 
 function watermarkEditor(string $index, string $text = '', array $style = []): void
 {
-    $style += markDefaults();
     $name = 'marks[' . $index . ']';
     ?>
     <fieldset class="mark-row" data-mark-row>
         <legend>متن واترمارک</legend>
         <label>متن<input name="<?= e($name) ?>[text]" maxlength="180" value="<?= e($text) ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"></label>
+        <?php markStyleFields($name, $style); ?>
+        <button type="button" class="plain small danger-text" data-mark-remove><?= icon('trash', 16) ?>حذف این متن</button>
+    </fieldset>
+    <?php
+}
+
+/** Where watermarks may show: a 3×3 grid of checkboxes. */
+function markPositions(array $selected): void
+{
+    ?>
+    <div class="field">
+        <span class="field-label">جای نمایش روی ویدئو</span>
+        <div class="position-grid">
+            <?php foreach (MARK_POSITIONS as $position => $label): ?>
+                <label title="<?= e($label) ?>"><input type="checkbox" name="mark_positions[]" value="<?= e($position) ?>"
+                    <?= checked(in_array($position, $selected, true)) ?>><span><?= e($label) ?></span></label>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php
+}
+
+function markStyleFields(string $name, array $style): void
+{
+    $style += markDefaults();
+    ?>
         <div class="mark-grid">
             <label>وزن قلم<input name="<?= e($name) ?>[weight]" type="number" min="100" max="900" step="100" value="<?= (int) $style['weight'] ?>"></label>
             <label>اندازه<input name="<?= e($name) ?>[size]" type="number" min="10" max="72" value="<?= (int) $style['size'] ?>"></label>
@@ -246,8 +271,6 @@ function watermarkEditor(string $index, string $text = '', array $style = []): v
             <label>رنگ متن<input name="<?= e($name) ?>[color]" type="color" value="<?= e($style['color']) ?>"></label>
             <label>رنگ دورخط<input name="<?= e($name) ?>[stroke_color]" type="color" value="<?= e($style['stroke_color']) ?>"></label>
         </div>
-        <button type="button" class="plain small danger-text" data-mark-remove><?= icon('trash', 16) ?>حذف این متن</button>
-    </fieldset>
     <?php
 }
 
@@ -1201,10 +1224,28 @@ if ($page === 'courses') {
         <form method="post" class="stack">
             <div class="modal-head"><h2>تنظیمات پیش‌فرض لایسنس‌ها</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
             <?php form('license_defaults'); ?>
-            <p class="muted">هر لایسنس تازه، چه از این پنل، چه از صدور دسته‌ای و چه از API فروشگاه، با همین تعداد دستگاه ساخته می‌شود. در فرم هر لایسنس باز هم می‌توانید عددش را عوض کنید. لایسنس‌هایی که قبلاً ساخته‌اید تغییری نمی‌کنند.</p>
-            <?php deviceLimits($licenseDefaults); ?>
-            <p class="muted">«همه» سقف کل دستگاه‌ها در همهٔ بسترهاست و بر عدد هر بستر مقدم است. ۰ یعنی سقف کلی ندارد و فقط عدد هر بستر حساب می‌شود.</p>
-            <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $licenseDefaults['enabled']) ?>> لایسنس‌های دسته‌ای از همان اول فعال باشند</label>
+            <p class="muted">هر لایسنس تازه، چه از این پنل، چه از صدور دسته‌ای و چه از API فروشگاه، با همین تنظیمات ساخته می‌شود. در فرم هر لایسنس باز هم می‌توانید عوضشان کنید. لایسنس‌هایی که قبلاً ساخته‌اید تغییری نمی‌کنند.</p>
+            <fieldset class="defaults-group">
+                <legend>تعداد دستگاه</legend>
+                <?php deviceLimits($licenseDefaults); ?>
+                <p class="muted">«همه» سقف کل دستگاه‌ها در همهٔ بسترهاست و بر عدد هر بستر مقدم است.</p>
+            </fieldset>
+            <fieldset class="defaults-group">
+                <legend>واترمارک</legend>
+                <p class="muted">متن واترمارک مال هر خریدار است و در فرم همان لایسنس نوشته می‌شود؛ این‌جا فقط ظاهرش را تعیین می‌کنید.</p>
+                <?php markPositions($licenseDefaults['appearance']['positions']); ?>
+                <div class="mark-grid">
+                    <label>جابه‌جایی (ثانیه)<input name="watermark_interval" type="number" min="5" max="120" required value="<?= (int) $licenseDefaults['watermark_interval'] ?>"></label>
+                    <label>فاصله از لبه (پیکسل)<input name="mark_margin" type="number" min="0" max="96" required value="<?= (int) $licenseDefaults['appearance']['margin'] ?>"></label>
+                </div>
+                <?php markStyleFields('mark_style', $licenseDefaults['appearance']['style']); ?>
+            </fieldset>
+            <fieldset class="defaults-group">
+                <legend>تنظیمات بیشتر</legend>
+                <label class="switch"><input type="checkbox" name="allow_recording"<?= checked((bool) $licenseDefaults['allow_recording']) ?>><span class="switch-ui"></span><span>اجازهٔ ضبط صفحه در اپ‌ها</span></label>
+                <label>پخش آفلاین در اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required value="<?= (int) $licenseDefaults['offline_days'] ?>"><small>۰ یعنی پخش همیشه به اینترنت نیاز دارد.</small></label>
+                <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $licenseDefaults['enabled']) ?>> لایسنس‌های دسته‌ای از همان اول فعال باشند</label>
+            </fieldset>
             <div class="modal-actions"><button class="accent">ذخیرهٔ پیش‌فرض‌ها</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
     </dialog>
@@ -1258,9 +1299,8 @@ if ($page === 'courses') {
                             $used = (int) $item[$platform . '_used']; $limit = (int) $item[$platform . '_device_limit']; ?>
                             <span class="device<?= $limit === 0 ? ' off' : ($used >= $limit ? ' full' : '') ?>" title="<?= e(PLATFORM_LABELS[$platform]) ?>"><?= icon($iconName, 15) ?><bdi><?= fa($used) ?>/<?= fa($limit) ?></bdi></span>
                         <?php endforeach; ?>
-                        <?php if ($total = (int) $item['total_device_limit']): $used = (int) $item['web_used'] + (int) $item['android_used'] + (int) $item['windows_used']; ?>
+                        <?php $total = (int) $item['total_device_limit']; $used = (int) $item['web_used'] + (int) $item['android_used'] + (int) $item['windows_used']; ?>
                             <span class="device total<?= $used >= $total ? ' full' : '' ?>" title="سقف کل دستگاه‌ها">همه <bdi><?= fa($used) ?>/<?= fa($total) ?></bdi></span>
-                        <?php endif; ?>
                     </div>
                     <div class="row-actions">
                         <form method="post" data-license-copy<?= !$item['copy_ready'] ? ' data-legacy' : '' ?>>
@@ -1393,23 +1433,15 @@ if ($page === 'courses') {
                 <section class="card form-section">
                     <details class="stack" data-mark-editor<?= $licenseMarkTexts ? ' open' : '' ?>>
                         <summary><span class="step"><?= icon('drop', 15) ?></span>واترمارک <small class="muted">· اختیاری</small></summary>
-                        <div class="field">
-                            <span class="field-label">جای نمایش روی ویدئو</span>
-                            <div class="position-grid">
-                                <?php foreach (MARK_POSITIONS as $position => $label): ?>
-                                    <label title="<?= e($label) ?>"><input type="checkbox" name="mark_positions[]" value="<?= e($position) ?>"
-                                        <?= checked(in_array($position, $markAppearance['positions'] ?? array_keys(MARK_POSITIONS), true)) ?>><span><?= e($label) ?></span></label>
-                                <?php endforeach; ?>
-                            </div>
-                        </div>
+                        <?php markPositions($markAppearance['positions'] ?? array_keys(MARK_POSITIONS)); ?>
                         <div class="mark-grid">
                             <label>هر چند ثانیه جابه‌جا شود<input name="watermark_interval" type="number" min="5" max="120" required value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
                             <label>فاصله از لبه (پیکسل)<input name="mark_margin" type="number" min="0" max="96" required value="<?= (int) ($markAppearance['margin'] ?? 12) ?>"></label>
                         </div>
                         <div class="stack" data-mark-rows>
-                            <?php foreach ($licenseMarkTexts ?: [''] as $index => $text) watermarkEditor((string) $index, $text, $markAppearance['styles'][$index] ?? []); ?>
+                            <?php foreach ($licenseMarkTexts ?: [''] as $index => $text) watermarkEditor((string) $index, $text, $markAppearance['styles'][$index] ?? $markStyleDefault); ?>
                         </div>
-                        <template data-mark-template><?php watermarkEditor('__INDEX__'); ?></template>
+                        <template data-mark-template><?php watermarkEditor('__INDEX__', '', $markStyleDefault); ?></template>
                         <button type="button" class="secondary small" data-mark-add><?= icon('plus', 16) ?>متن دیگر</button>
                     </details>
                 </section>

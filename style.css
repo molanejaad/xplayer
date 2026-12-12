@@ -530,7 +530,7 @@ details.more > .stack { margin-top: 12px; }
 .search-field .icon { position: absolute; top: 50%; right: 13px; translate: 0 -50%; color: var(--faint); pointer-events: none; }
 .search-field input { padding-right: 40px; }
 .table-card { border-radius: var(--r-lg); background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-sm); overflow: hidden; }
-.table-head, .license-card { display: grid; grid-template-columns: minmax(0, 1.8fr) 110px minmax(200px, 1.1fr) auto; align-items: center; gap: 16px; padding: 14px 20px; }
+.table-head, .license-card { display: grid; grid-template-columns: minmax(0, 1.8fr) 110px minmax(220px, 1.2fr) 200px; align-items: center; gap: 16px; padding: 14px 20px; }
 .table-head { padding-block: 11px; background: #fafbfe; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .8rem; font-weight: 600; }
 .license-card { border-top: 1px solid #f0f2f7; transition: background .15s; }
 .table-head + .license-card { border-top: 0; }
@@ -544,7 +544,7 @@ details.more > .stack { margin-top: 12px; }
 .device .icon { color: var(--muted); }
 .device.full { background: var(--amber-50); color: var(--amber); }
 .device.off { opacity: .45; }
-.row-actions { display: flex; align-items: center; gap: 4px; }
+.row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .copy-feedback { grid-column: 1 / -1; color: var(--green); font-size: .85rem; font-weight: 600; }
 .copy-feedback:empty { display: none; }
 .copy-feedback input { margin-block: 6px; }
@@ -626,6 +626,9 @@ a.license-tag { background: color-mix(in srgb, var(--tag-color, var(--navy)) 9%,
 .limit-label { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--navy); }
 .limit small { margin-top: -4px; color: var(--muted); font-size: .78rem; }
 .limit-total { border-color: #f5c9a8; background: #fff8f2; }
+.defaults-group { display: grid; gap: 12px; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 16px; }
+.defaults-group legend { padding-inline: 6px; font-weight: 700; color: var(--navy); }
+.defaults-group .muted { margin: 0; }
 .stepper { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px; border-radius: 11px; background: #fff; border: 1px solid var(--line-strong); }
 .stepper input { min-height: 34px; padding: 0; border: 0; text-align: center; font-weight: 800; font-size: 1.1rem; color: var(--navy); box-shadow: none; -moz-appearance: textfield; }
 .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; }
