@@ -934,136 +934,222 @@ for (const editor of document.querySelectorAll('[data-mark-editor]')) {
     sync();
 }
 
+// The browser's own canvas and video functions, kept before anything else on the page can replace them.
+const nativePaint = (() => {
+    const context = CanvasRenderingContext2D.prototype;
+    const setter = name => Object.getOwnPropertyDescriptor(context, name).set;
+    const call = name => context[name];
+    return {
+        draw: call('drawImage'), fill: call('fillText'), stroke: call('strokeText'), measure: call('measureText'),
+        save: call('save'), restore: call('restore'), frame: requestAnimationFrame.bind(window),
+        set: Object.fromEntries(['font', 'fillStyle', 'strokeStyle', 'globalAlpha', 'lineWidth', 'lineJoin', 'textAlign',
+            'textBaseline', 'direction', 'shadowColor', 'shadowBlur', 'shadowOffsetY'].map(name => [name, setter(name)])),
+    };
+})();
+// Nothing on the page may hand the raw picture to a recorder or a floating window.
+for (const [owner, name] of [[HTMLMediaElement.prototype, 'captureStream'], [HTMLMediaElement.prototype, 'mozCaptureStream'],
+    [HTMLVideoElement.prototype, 'requestPictureInPicture']]) {
+    try { delete owner[name]; } catch { /* not in this browser */ }
+}
+
 /**
- * Keeps the watermark on screen while a lesson plays. The watermark is what tells a publisher who leaked a
- * recording, so anything that removes, hides, shrinks, recolours or moves it (from the developer tools or an
- * injected style) stops the video until the page is loaded again. Something laid over it from outside the player,
- * such as a browser extension's button, only pauses the video until it's gone. A determined developer can still
- * get around page scripts; this makes it far more than a couple of clicks.
+ * Plays a lesson through a canvas with the watermark drawn into the picture itself, as the Windows and Android
+ * players do: there is no watermark element on the page to delete, hide or restyle. The <video> underneath only
+ * decodes and stays invisible. Anything that hides the canvas, brings the bare video forward or opens it in a
+ * picture-in-picture window stops the lesson until the page is loaded again; something laid over the picture from
+ * outside the player (a browser extension's button, say) only pauses it until it's gone. A determined developer can
+ * still get around page scripts; this makes it far more than a couple of clicks.
  */
-function guardWatermark({ frame, video, watermark, expected, refresh, stop }) {
+function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
+    const positions = appearance?.positions?.length ? appearance.positions : ['top-right', 'top-center', 'top-left',
+        'middle-right', 'middle-center', 'middle-left', 'bottom-right', 'bottom-center', 'bottom-left'];
+    const margin = Math.max(0, Number(appearance?.margin ?? 12));
+    let start = Math.floor(Math.random() * positions.length);
+    let replay = false;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'video-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.hidden = true;
+    video.after(canvas);
+    frame.classList.add('painted');
+    const context = canvas.getContext('2d', { alpha: false });
+    const set = (name, value) => nativePaint.set[name].call(context, value);
+    let markBox = null;
+    let shown = false;
+
+    const wrap = (text, width) => {
+        const rows = [];
+        let row = '';
+        for (const word of text.split(/\s+/)) {
+            const next = row ? row + ' ' + word : word;
+            if (row && nativePaint.measure.call(context, next).width > width) { rows.push(row); row = word; } else row = next;
+        }
+        return row ? [...rows, row] : rows;
+    };
+    const paint = () => {
+        const width = video.videoWidth;
+        const height = video.videoHeight;
+        if (!width || !height || video.readyState < 2) return;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        nativePaint.draw.call(context, video, 0, 0, width, height);
+        if (!shown) { shown = true; canvas.hidden = false; }
+        markBox = null;
+        const box = canvas.getBoundingClientRect();
+        const scale = Math.min(box.width / width, box.height / height); // page pixels per video pixel
+        if (!scale || !texts.length) return;
+        const step = Math.floor(video.currentTime / interval);
+        const index = step % texts.length;
+        const style = appearance?.styles?.[index] ?? {};
+        const opacity = Math.max(0, Math.min(100, Number(style.opacity ?? 55))) / 100;
+        if (!opacity) return;
+        // Same look as the Android and Windows players: plain see-through text sized to the video's height.
+        const size = Math.min(72, Math.max(10, Number(style.size ?? 16)));
+        const font = Math.min(size * 1.5, Math.max(11, size * height * scale / 600)) / scale;
+        const color = /^#[0-9a-f]{6}$/i.test(style.color ?? '') ? style.color : '#ffffff';
+        const stroke = Math.max(0, Number(style.stroke ?? 0));
+        const text = texts[index];
+        const position = positions[(start + step) % positions.length];
+        nativePaint.save.call(context);
+        set('font', (Number(style.weight) || 500) + ' ' + font + 'px Vazirmatn, Tahoma, sans-serif');
+        set('direction', /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr');
+        const rows = wrap(text, width * 0.75);
+        const line = font * 1.4;
+        const edge = Math.min(margin / scale, width / 4, height / 4);
+        const bottom = Math.min(Math.max(60, margin) / scale, height / 3);
+        const left = position.endsWith('-left');
+        const right = position.endsWith('-right');
+        const x = left ? edge : right ? width - edge : width / 2;
+        const total = rows.length * line;
+        const y = position.startsWith('top-') ? edge : position.startsWith('middle-') ? (height - total) / 2 : height - bottom - total;
+        set('textAlign', left ? 'left' : right ? 'right' : 'center');
+        set('textBaseline', 'middle');
+        set('globalAlpha', opacity);
+        set('shadowColor', 'rgba(0, 0, 0, .45)');
+        set('shadowBlur', 2 / scale);
+        set('shadowOffsetY', 1 / scale);
+        let widest = 0;
+        rows.forEach((row, i) => {
+            const middle = y + i * line + line / 2;
+            widest = Math.max(widest, nativePaint.measure.call(context, row).width);
+            if (stroke > 0 && /^#[0-9a-f]{6}$/i.test(style.stroke_color ?? '')) {
+                set('lineWidth', stroke * 2 / scale);
+                set('lineJoin', 'round');
+                set('strokeStyle', style.stroke_color);
+                nativePaint.stroke.call(context, row, x, middle);
+            }
+            set('fillStyle', color);
+            nativePaint.fill.call(context, row, x, middle);
+        });
+        nativePaint.restore.call(context);
+        // Where the watermark sits on the page, for the guard below.
+        const originX = box.left + (box.width - width * scale) / 2;
+        const originY = box.top + (box.height - height * scale) / 2;
+        const from = left ? x : right ? x - widest : x - widest / 2;
+        markBox = { left: originX + from * scale, right: originX + (from + widest) * scale, top: originY + y * scale, bottom: originY + (y + total) * scale };
+    };
+    let lastTime = -1;
+    const loop = () => {
+        if (!video.paused && video.currentTime !== lastTime) { lastTime = video.currentTime; paint(); }
+        nativePaint.frame(loop);
+    };
+    nativePaint.frame(loop);
+    for (const event of ['loadeddata', 'seeked', 'pause', 'playing']) video.addEventListener(event, paint);
+    new ResizeObserver(() => paint()).observe(canvas);
+    document.fonts?.ready.then(paint);
+    video.addEventListener('ended', () => { replay = true; });
+    video.addEventListener('playing', () => {
+        if (replay && positions.length > 1) start = (start + 1 + Math.floor(Math.random() * (positions.length - 1))) % positions.length;
+        replay = false;
+    });
+
+    // The guard.
     let locked = false;
     let covered = false;
-    let lastCheck = performance.now();
-    let lastTime = video.currentTime;
-    let steady = 0;
     const ancestors = [];
     for (let node = frame.parentElement; node; node = node.parentElement) ancestors.push(node);
     const children = [...frame.children];
-    const layers = [video, ...children.filter(child => child !== watermark && child !== video), frame, ...ancestors];
-    // Only what could hide part of the picture; layout values change with the screen size and fullscreen.
-    const look = (element, pseudo) => {
-        const css = getComputedStyle(element, pseudo);
-        // A ::before / ::after can only lie over the video when it is taken out of the flow.
-        if (pseudo && (css.content === 'none' || css.content === 'normal' || !/^(absolute|fixed)$/.test(css.position))) return 'none';
-        return pseudo ? css.content + '|' + css.display + '|' + css.position + '|' + css.backgroundColor + '|' + css.backgroundImage
-            : css.clipPath + '|' + css.maskImage + '|' + css.visibility + '|' + css.mixBlendMode + '|' +
-                css.contentVisibility + (element === video ? '|' + css.transform + '|' + css.opacity : '');
-    };
+    const parts = children.filter(child => child !== canvas && child !== video);
+    const z = element => { const value = parseInt(getComputedStyle(element).zIndex, 10); return Number.isFinite(value) ? value : 0; };
+    const near = (a, b) => Math.abs(a.left - b.left) < 2 && Math.abs(a.top - b.top) < 2 && Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2;
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const inside = (rect, area) => rect.left >= area.left - 1 && rect.right <= area.right + 1 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1;
+    // A ::before / ::after can only lie over the video when it is taken out of the flow.
+    const pseudo = element => ['::before', '::after'].map(name => {
+        const css = getComputedStyle(element, name);
+        return css.content === 'none' || css.content === 'normal' || !/^(absolute|fixed)$/.test(css.position) ? 'none'
+            : css.content + '|' + css.position + '|' + css.backgroundColor + '|' + css.backgroundImage;
+    }).join('#');
+    const cut = element => { const css = getComputedStyle(element); return css.clipPath + '|' + css.maskImage; };
     const baseline = new Map();
     const remember = () => {
-        for (const element of document.querySelectorAll('*')) {
-            if (!baseline.has(element)) baseline.set(element, look(element, '::before') + '#' + look(element, '::after'));
-        }
-        layers.forEach((element, index) => baseline.set('layer:' + index, look(element)));
+        for (const element of document.querySelectorAll('*')) if (!baseline.has(element)) baseline.set(element, pseudo(element));
+        for (const element of [frame, ...ancestors]) baseline.set('cut:' + ancestors.indexOf(element), cut(element));
     };
     if (document.readyState === 'complete') remember(); else addEventListener('load', remember, { once: true });
 
-    const z = element => { const value = parseInt(getComputedStyle(element).zIndex, 10); return Number.isFinite(value) ? value : 0; };
-    const inside = (rect, area) => rect.left >= area.left - 1 && rect.right <= area.right + 1 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1;
-    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ') + ')';
-    const markLines = () => {
-        const range = document.createRange();
-        range.selectNodeContents(watermark);
-        return [...range.getClientRects()].filter(rect => rect.width > 0);
-    };
-    // Whether a visible element lies over the watermark's text.
-    const over = (element, lines) => {
-        const rect = element.getBoundingClientRect();
-        if (!rect.width || !rect.height || !lines.some(line => overlaps(line, rect))) return false;
-        const css = getComputedStyle(element);
-        return css.visibility === 'visible' && css.opacity !== '0' && css.display !== 'contents';
-    };
-
-    // The watermark itself: any change here is tampering.
+    // Tampering: the painted picture hidden, moved or cut, or the bare video shown.
     const tampered = () => {
-        const mark = expected();
-        if (!watermark.isConnected || watermark.parentElement !== frame) return 'removed';
-        if (watermark.hidden || watermark.textContent !== mark.text || watermark.style.cssText !== mark.css ||
-            watermark.className !== 'video-watermark' || watermark.dataset.position !== mark.position ||
-            watermark.childNodes.length !== 1 || watermark.firstChild.nodeType !== Node.TEXT_NODE) return 'changed';
+        if (document.pictureInPictureElement) return 'pip';
+        if (!canvas.isConnected || canvas.parentElement !== frame) return 'removed';
+        if (canvas.hidden || canvas.getAttribute('style') || canvas.className !== 'video-canvas') return 'changed';
         if (children.some(child => child.parentElement !== frame)) return 'frame';
-        const css = getComputedStyle(watermark);
-        if (css.display === 'none' || css.visibility !== 'visible' || Math.abs(parseFloat(css.opacity) - mark.opacity) > 0.02 ||
-            css.color !== rgb(mark.color) || (css.webkitTextFillColor && css.webkitTextFillColor !== css.color) ||
-            parseFloat(css.fontSize) < mark.fontSize - 0.6 || css.transform !== 'none' || (css.scale && css.scale !== 'none') ||
-            (css.rotate && css.rotate !== 'none') || css.clipPath !== 'none' || (css.maskImage && css.maskImage !== 'none') ||
-            css.filter !== 'none' || css.mixBlendMode !== 'normal' || css.textIndent !== '0px' || css.overflow !== 'visible' ||
-            css.contentVisibility === 'hidden' || css.position !== 'absolute') return 'style';
-        const box = video.getBoundingClientRect();
-        const lines = markLines();
-        if (!lines.length || lines.some(rect => !inside(rect, box) || rect.height < mark.fontSize * 0.8)) return 'moved';
-        const own = z(watermark);
-        if (children.some(child => child !== watermark && z(child) >= own)) return 'layer';
+        const css = getComputedStyle(canvas);
+        if (css.display === 'none' || css.visibility !== 'visible' || css.opacity !== '1' || css.filter !== 'none' ||
+            css.transform !== 'none' || (css.scale && css.scale !== 'none') || (css.rotate && css.rotate !== 'none') ||
+            css.clipPath !== 'none' || (css.maskImage && css.maskImage !== 'none') || css.mixBlendMode !== 'normal' ||
+            css.position !== 'absolute' || css.contentVisibility === 'hidden') return 'style';
+        if (!near(canvas.getBoundingClientRect(), frame.getBoundingClientRect())) return 'moved';
+        const shown = getComputedStyle(video);
+        if (shown.opacity !== '0' && shown.visibility === 'visible' && shown.display !== 'none') return 'video';
+        const own = z(canvas);
+        if (z(video) >= own) return 'layer';
         if (baseline.size) {
             const full = document.fullscreenElement === frame;
-            for (const [index, element] of layers.entries()) {
-                if (full && (element === frame || ancestors.includes(element))) continue;
-                if (baseline.get('layer:' + index) !== look(element)) return 'mask';
+            for (const element of [frame, ...ancestors]) {
+                if (full && element !== frame) continue;
+                if (baseline.get('cut:' + ancestors.indexOf(element)) !== cut(element)) return 'mask';
             }
         }
         return '';
     };
-
-    // Something else laid over the watermark: a new element in the player, an element from elsewhere on the page
-    // or a ::before / ::after taken out of the flow (those boxes can't be measured, so a new one anywhere counts).
+    // Something laid over the watermark: a new element in the player, one from elsewhere on the page, or a new
+    // out-of-flow ::before / ::after (those boxes can't be measured).
+    const visible = element => {
+        const css = getComputedStyle(element);
+        return css.visibility === 'visible' && css.opacity !== '0' && css.display !== 'contents';
+    };
     const coveredBy = () => {
-        const lines = markLines();
-        for (const child of frame.children) {
-            if (!children.includes(child) && over(child, lines)) return 'cover-player';
-        }
+        if (!markBox) return '';
+        const hits = element => { const rect = element.getBoundingClientRect(); return rect.width && rect.height && overlaps(rect, markBox) && visible(element); };
+        for (const child of frame.children) if (!children.includes(child) && hits(child)) return 'cover-player';
         if (!baseline.size || document.fullscreenElement === frame) return '';
         for (const element of document.querySelectorAll('*')) {
-            const pseudo = look(element, '::before') + '#' + look(element, '::after');
             const known = baseline.get(element);
-            if (known === undefined ? pseudo !== 'none#none' : known !== pseudo) return 'cover-layer';
-            if (frame.contains(element) || ancestors.includes(element) || !over(element, lines)) continue;
+            const now = pseudo(element);
+            if (known === undefined ? now !== 'none#none' : known !== now) return 'cover-layer';
+            if (frame.contains(element) || ancestors.includes(element) || !hits(element)) continue;
             // The sticky page header may slide over the top of the video while the page scrolls.
             const header = element.closest('.player-top, .mobile-bar');
             if (header) {
                 const bar = header.getBoundingClientRect();
-                if (getComputedStyle(header).position === 'sticky' && bar.top <= 1 && bar.height <= 140 &&
-                    inside(element.getBoundingClientRect(), bar)) continue;
+                if (getComputedStyle(header).position === 'sticky' && bar.top <= 1 && bar.height <= 140 && inside(element.getBoundingClientRect(), bar)) continue;
             }
             return 'cover-page';
         }
         return '';
     };
-
     const lock = reason => {
         locked = true;
         video.pause();
         frame.classList.add('watermark-locked');
-        stop('واترمارک این ویدئو دستکاری شده است. برای ادامهٔ تماشا صفحه را دوباره باز کنید. (کد: ' + reason + ')');
+        stop('پخش این ویدئو دستکاری شده است. برای ادامهٔ تماشا صفحه را دوباره باز کنید. (کد: ' + reason + ')');
         console.warn('Videro watermark:', reason);
     };
     let tick = 0;
-    const check = (update = true) => {
-        const now = performance.now();
-        const gap = now - lastCheck;
-        const played = video.currentTime - lastTime;
-        lastCheck = now;
-        lastTime = video.currentTime;
+    const check = () => {
         if (locked) { if (!video.paused) video.pause(); return; }
-        if (video.paused || video.ended || !expected()) { steady = 0; return; }
-        if (update) refresh();
-        // Page scripts frozen (a debugger) while the video kept playing: the video moved on by about as long as the
-        // scripts were stopped. Only after a few seconds of normal checks, so a tab coming back or a seek isn't one.
-        steady = gap < 1000 && !video.seeking ? steady + 1 : 0;
-        if (gap > 3000 && steady === 0 && played > 2.5 && Math.abs(played - gap / 1000 * video.playbackRate) < 1.5 &&
-            document.visibilityState === 'visible' && lastSteady >= 12) return lock('pause');
-        lastSteady = steady;
+        if (video.paused || video.ended || !shown) return;
         const reason = tampered();
         if (reason) return lock(reason);
         if (++tick % 4 !== 0 && !covered) return;
@@ -1078,19 +1164,14 @@ function guardWatermark({ frame, video, watermark, expected, refresh, stop }) {
             stop('');
         }
     };
-    let lastSteady = 0;
     setInterval(check, 250);
-    video.addEventListener('timeupdate', () => check(false));
+    video.addEventListener('timeupdate', check);
+    video.addEventListener('enterpictureinpicture', () => lock('pip'));
     video.addEventListener('play', () => {
-        lastCheck = performance.now();
-        lastTime = video.currentTime;
         if (locked) video.pause();
         else if (covered && coveredBy()) video.pause();
     });
-    for (const event of ['seeking', 'seeked', 'waiting']) video.addEventListener(event, () => { lastTime = video.currentTime; lastSteady = 0; });
-    document.addEventListener('visibilitychange', () => { lastCheck = performance.now(); lastTime = video.currentTime; lastSteady = 0; });
-    // No rewrite from here: the player's own updates would wake this observer again.
-    new MutationObserver(() => { if (!locked) check(false); }).observe(frame, { subtree: true, childList: true, attributes: true, characterData: true });
+    new MutationObserver(() => { if (!locked) check(); }).observe(frame, { subtree: true, childList: true, attributes: true });
 }
 
 for (const frame of document.querySelectorAll('[data-player]')) {
@@ -1104,16 +1185,12 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     const time = frame.querySelector('[data-player-time]');
     const error = frame.querySelector('[data-player-error]');
     const skips = frame.querySelectorAll('[data-player-skip]');
+    // The watermark's settings arrive in the page once; the element goes and the text is drawn into the picture.
     const watermark = frame.querySelector('[data-video-watermark]');
     const texts = watermark ? JSON.parse(watermark.dataset.texts) : [];
     const appearance = watermark ? JSON.parse(watermark.dataset.appearance) : null;
-    const positions = appearance?.positions?.length ? appearance.positions : ['top-right', 'top-center', 'top-left', 'middle-right', 'middle-center',
-        'middle-left', 'bottom-right', 'bottom-center', 'bottom-left'];
-    const markMargin = (appearance?.margin ?? 12) + 'px';
-    let expectedMark = null;
-    const interval = watermark ? Number(watermark.dataset.interval) : 15;
-    let startPosition = Math.floor(Math.random() * positions.length);
-    let replay = false;
+    const interval = Math.max(5, watermark ? Number(watermark.dataset.interval) || 15 : 15);
+    watermark?.remove();
     const setError = message => {
         error.textContent = message;
         error.hidden = !message;
@@ -1130,26 +1207,6 @@ for (const frame of document.querySelectorAll('[data-player]')) {
         for (const skip of skips) skip.disabled = !valid;
         seek.value = valid ? Math.round(video.currentTime / video.duration * 1000) : 0;
         time.textContent = format(video.currentTime) + ' / ' + format(video.duration);
-        if (texts.length && !watermark.hidden) {
-            const step = Math.floor(video.currentTime / interval);
-            const markIndex = step % texts.length;
-            const style = appearance?.styles?.[markIndex];
-            // Same look as the Android and Windows players: plain see-through text sized to the video's height.
-            const size = Math.min(72, Math.max(10, Number(style?.size ?? 16)));
-            const opacity = Math.max(0, Math.min(100, Number(style?.opacity ?? 55))) / 100;
-            const fontSize = Math.round(Math.min(size * 1.5, Math.max(11, size * video.clientHeight / 600)) * 10) / 10;
-            const color = /^#[0-9a-f]{6}$/i.test(style?.color ?? '') ? style.color : '#ffffff';
-            const stroke = Number(style?.stroke ?? 0);
-            const text = texts[markIndex];
-            const position = positions[(startPosition + step) % positions.length];
-            if (watermark.textContent !== text) watermark.textContent = text;
-            // The whole inline style is rewritten each time, so nothing added from outside survives it.
-            watermark.style.cssText = '--watermark-margin:' + markMargin + ';opacity:' + opacity + ';font-weight:' +
-                (Number(style?.weight) || 500) + ';font-size:' + fontSize + 'px;color:' + color +
-                (stroke > 0 ? ';-webkit-text-stroke:' + stroke + 'px ' + style.stroke_color : '');
-            watermark.dataset.position = position;
-            expectedMark = { text, position, opacity, fontSize, color, css: watermark.style.cssText };
-        }
     };
     const updatePlay = () => {
         play.textContent = video.paused ? '\u25B6\uFE0E' : '❚❚';
@@ -1173,7 +1230,6 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     };
     const reset = () => {
         play.disabled = center.disabled = mute.disabled = rate.disabled = fullscreen.disabled = true;
-        if (watermark) watermark.hidden = true;
         updatePlay();
         updateTime();
     };
@@ -1215,17 +1271,10 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     video.addEventListener('emptied', reset);
     video.addEventListener('error', () => { reset(); setError('بارگیری ویدئو انجام نشد.'); });
     video.addEventListener('playing', () => {
-        if (replay && positions.length > 1) {
-            startPosition = (startPosition + 1 + Math.floor(Math.random() * (positions.length - 1))) % positions.length;
-            replay = false;
-        }
-        replay = false;
-        if (texts.length) watermark.hidden = false;
         updateTime();
         updatePlay();
     });
-    video.addEventListener('ended', () => { replay = true; });
-    if (texts.length) guardWatermark({ frame, video, watermark, expected: () => expectedMark, refresh: updateTime, stop: setError });
+    if (texts.length) paintedVideo({ frame, video, texts, appearance, interval, stop: setError });
     for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, updatePlay);
     for (const event of ['timeupdate', 'durationchange', 'seeked']) video.addEventListener(event, updateTime);
     seek.addEventListener('input', () => { video.currentTime = video.duration * Number(seek.value) / 1000; });

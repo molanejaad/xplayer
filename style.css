@@ -744,16 +744,11 @@ video { display: block; width: 100%; background: #000; }
 .player-controls { transition: opacity .25s; }
 .video-frame.controls-hidden .player-controls { opacity: 0; pointer-events: none; }
 .video-frame.controls-hidden { cursor: none; }
-.video-frame.watermark-locked video { visibility: hidden; }
+/* The lesson plays through a canvas with the watermark drawn into the picture; the video only decodes. */
+.video-canvas { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.video-frame.painted video { opacity: 0; }
+.video-frame.watermark-locked .video-canvas { visibility: hidden; }
 .player-error { direction: rtl; margin-top: 4px; font-size: .82rem; color: #ffc9b0; }
-.video-watermark { position: absolute; z-index: 5; pointer-events: none; user-select: none; max-width: 75%; overflow-wrap: anywhere; color: #fff; line-height: 1.4; text-shadow: 0 1px 2px #0007; }
-.video-watermark[data-position^="top-"] { top: min(var(--watermark-margin, 8%), 25%); }
-.video-watermark[data-position^="middle-"] { top: 50%; translate: var(--watermark-x, 0) -50%; }
-.video-watermark[data-position^="bottom-"] { bottom: max(52px, min(var(--watermark-margin, 17%), 30%)); }
-.video-watermark[data-position$="-left"] { left: min(var(--watermark-margin, 5%), 25%); }
-.video-watermark[data-position$="-right"] { right: min(var(--watermark-margin, 5%), 25%); }
-.video-watermark[data-position$="-center"] { left: 50%; --watermark-x: -50%; translate: -50% var(--watermark-y, 0); }
-.video-watermark[data-position="middle-center"] { --watermark-y: -50%; }
 
 /* Status pages */
 .status-card { max-width: 520px; margin: 80px auto; display: grid; justify-items: center; gap: 10px; text-align: center; padding: 48px 28px; }
