@@ -936,14 +936,17 @@ for (const editor of document.querySelectorAll('[data-mark-editor]')) {
 
 /**
  * Keeps the watermark on screen while a lesson plays. The watermark is what tells a publisher who leaked a
- * recording, so anything that removes, hides, shrinks, recolours, moves or covers it (from the developer tools,
- * an injected style or another element) stops the video until the page is loaded again. A determined developer
- * can still get around page scripts; this makes it far more than a couple of clicks.
+ * recording, so anything that removes, hides, shrinks, recolours or moves it (from the developer tools or an
+ * injected style) stops the video until the page is loaded again. Something laid over it from outside the player,
+ * such as a browser extension's button, only pauses the video until it's gone. A determined developer can still
+ * get around page scripts; this makes it far more than a couple of clicks.
  */
 function guardWatermark({ frame, video, watermark, expected, refresh, stop }) {
     let locked = false;
+    let covered = false;
     let lastCheck = performance.now();
     let lastTime = video.currentTime;
+    let steady = 0;
     const ancestors = [];
     for (let node = frame.parentElement; node; node = node.parentElement) ancestors.push(node);
     const children = [...frame.children];
@@ -954,7 +957,7 @@ function guardWatermark({ frame, video, watermark, expected, refresh, stop }) {
         // A ::before / ::after can only lie over the video when it is taken out of the flow.
         if (pseudo && (css.content === 'none' || css.content === 'normal' || !/^(absolute|fixed)$/.test(css.position))) return 'none';
         return pseudo ? css.content + '|' + css.display + '|' + css.position + '|' + css.backgroundColor + '|' + css.backgroundImage
-            : css.clipPath + '|' + css.maskImage + '|' + css.filter + '|' + css.visibility + '|' + css.mixBlendMode + '|' +
+            : css.clipPath + '|' + css.maskImage + '|' + css.visibility + '|' + css.mixBlendMode + '|' +
                 css.contentVisibility + (element === video ? '|' + css.transform + '|' + css.opacity : '');
     };
     const baseline = new Map();
@@ -964,102 +967,128 @@ function guardWatermark({ frame, video, watermark, expected, refresh, stop }) {
         }
         layers.forEach((element, index) => baseline.set('layer:' + index, look(element)));
     };
-    const sheets = () => [...document.styleSheets].map(sheet => sheet.href || 'inline:' + (sheet.ownerNode?.textContent?.length ?? 0)).join(',');
-    let sheetList = '';
-    const startup = () => { remember(); sheetList = sheets(); };
-    if (document.readyState === 'complete') startup(); else addEventListener('load', startup, { once: true });
+    if (document.readyState === 'complete') remember(); else addEventListener('load', remember, { once: true });
 
     const z = element => { const value = parseInt(getComputedStyle(element).zIndex, 10); return Number.isFinite(value) ? value : 0; };
     const inside = (rect, area) => rect.left >= area.left - 1 && rect.right <= area.right + 1 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1;
     const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ') + ')';
+    const markLines = () => {
+        const range = document.createRange();
+        range.selectNodeContents(watermark);
+        return [...range.getClientRects()].filter(rect => rect.width > 0);
+    };
+    // Whether a visible element lies over the watermark's text.
+    const over = (element, lines) => {
+        const rect = element.getBoundingClientRect();
+        if (!rect.width || !rect.height || !lines.some(line => overlaps(line, rect))) return false;
+        const css = getComputedStyle(element);
+        return css.visibility === 'visible' && css.opacity !== '0' && css.display !== 'contents';
+    };
 
-    // Cheap checks: the watermark itself and the layers around it.
-    const quick = () => {
+    // The watermark itself: any change here is tampering.
+    const tampered = () => {
         const mark = expected();
-        if (!mark) return '';
         if (!watermark.isConnected || watermark.parentElement !== frame) return 'removed';
         if (watermark.hidden || watermark.textContent !== mark.text || watermark.style.cssText !== mark.css ||
             watermark.className !== 'video-watermark' || watermark.dataset.position !== mark.position ||
             watermark.childNodes.length !== 1 || watermark.firstChild.nodeType !== Node.TEXT_NODE) return 'changed';
-        if (children.some(child => child.parentElement !== frame) || frame.children.length !== children.length) return 'frame';
+        if (children.some(child => child.parentElement !== frame)) return 'frame';
         const css = getComputedStyle(watermark);
         if (css.display === 'none' || css.visibility !== 'visible' || Math.abs(parseFloat(css.opacity) - mark.opacity) > 0.02 ||
             css.color !== rgb(mark.color) || (css.webkitTextFillColor && css.webkitTextFillColor !== css.color) ||
-            Math.abs(parseFloat(css.fontSize) - mark.fontSize) > 0.6 || css.transform !== 'none' || (css.scale && css.scale !== 'none') ||
+            parseFloat(css.fontSize) < mark.fontSize - 0.6 || css.transform !== 'none' || (css.scale && css.scale !== 'none') ||
             (css.rotate && css.rotate !== 'none') || css.clipPath !== 'none' || (css.maskImage && css.maskImage !== 'none') ||
             css.filter !== 'none' || css.mixBlendMode !== 'normal' || css.textIndent !== '0px' || css.overflow !== 'visible' ||
-            css.contentVisibility === 'hidden' || css.position !== 'absolute' || css.backdropFilter && css.backdropFilter !== 'none') return 'style';
+            css.contentVisibility === 'hidden' || css.position !== 'absolute') return 'style';
         const box = video.getBoundingClientRect();
-        const range = document.createRange();
-        range.selectNodeContents(watermark);
-        const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+        const lines = markLines();
         if (!lines.length || lines.some(rect => !inside(rect, box) || rect.height < mark.fontSize * 0.8)) return 'moved';
         const own = z(watermark);
-        if (children.some(child => child !== watermark && z(child) >= own)) return 'covered';
+        if (children.some(child => child !== watermark && z(child) >= own)) return 'layer';
+        if (baseline.size) {
+            const full = document.fullscreenElement === frame;
+            for (const [index, element] of layers.entries()) {
+                if (full && (element === frame || ancestors.includes(element))) continue;
+                if (baseline.get('layer:' + index) !== look(element)) return 'mask';
+            }
+        }
         return '';
     };
 
-    // Thorough checks, once a second: injected styles, pseudo-element overlays and elements from elsewhere on top.
-    const thorough = () => {
-        if (!baseline.size || !expected()) return '';
-        if (sheets() !== sheetList) return 'sheet';
-        const full = document.fullscreenElement === frame;
-        for (const [index, element] of layers.entries()) {
-            if (full && (element === frame || ancestors.includes(element))) continue;
-            if (baseline.get('layer:' + index) !== look(element)) return 'layers';
+    // Something else laid over the watermark: a new element in the player, an element from elsewhere on the page
+    // or a ::before / ::after taken out of the flow (those boxes can't be measured, so a new one anywhere counts).
+    const coveredBy = () => {
+        const lines = markLines();
+        for (const child of frame.children) {
+            if (!children.includes(child) && over(child, lines)) return 'cover-player';
         }
-        const range = document.createRange();
-        range.selectNodeContents(watermark);
-        const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+        if (!baseline.size || document.fullscreenElement === frame) return '';
         for (const element of document.querySelectorAll('*')) {
-            // ::before / ::after boxes can't be measured, so any new one anywhere on the page counts as an overlay.
             const pseudo = look(element, '::before') + '#' + look(element, '::after');
             const known = baseline.get(element);
-            if (known === undefined ? pseudo !== 'none#none' : known !== pseudo) return 'overlay';
-            if (frame.contains(element) || ancestors.includes(element)) continue;
-            if (full) continue;
-            const rect = element.getBoundingClientRect();
-            if (!rect.width || !rect.height || !lines.some(line => overlaps(line, rect))) continue;
-            const css = getComputedStyle(element);
-            if (css.visibility !== 'visible' || css.opacity === '0' || css.display === 'contents') continue;
+            if (known === undefined ? pseudo !== 'none#none' : known !== pseudo) return 'cover-layer';
+            if (frame.contains(element) || ancestors.includes(element) || !over(element, lines)) continue;
             // The sticky page header may slide over the top of the video while the page scrolls.
             const header = element.closest('.player-top, .mobile-bar');
             if (header) {
                 const bar = header.getBoundingClientRect();
-                if (getComputedStyle(header).position === 'sticky' && bar.top <= 1 && bar.height <= 140 && inside(rect, bar)) continue;
+                if (getComputedStyle(header).position === 'sticky' && bar.top <= 1 && bar.height <= 140 &&
+                    inside(element.getBoundingClientRect(), bar)) continue;
             }
-            return 'covered';
+            return 'cover-page';
         }
         return '';
     };
 
-    const lock = () => {
+    const lock = reason => {
         locked = true;
         video.pause();
         frame.classList.add('watermark-locked');
-        stop(message);
+        stop('واترمارک این ویدئو دستکاری شده است. برای ادامهٔ تماشا صفحه را دوباره باز کنید. (کد: ' + reason + ')');
+        console.warn('Videro watermark:', reason);
     };
     let tick = 0;
-    const message = 'واترمارک این ویدئو دستکاری شده است. برای ادامهٔ تماشا صفحه را دوباره باز کنید.';
     const check = (update = true) => {
         const now = performance.now();
         const gap = now - lastCheck;
         const played = video.currentTime - lastTime;
         lastCheck = now;
         lastTime = video.currentTime;
-        if (locked) { if (!video.paused) video.pause(); stop(message); return; }
-        if (video.paused || video.ended || !expected()) return;
+        if (locked) { if (!video.paused) video.pause(); return; }
+        if (video.paused || video.ended || !expected()) { steady = 0; return; }
         if (update) refresh();
-        // Page scripts frozen (a debugger) while the video kept playing in a visible tab. (After a computer's sleep
-        // the clock jumps too, but the video didn't move meanwhile.)
-        if (gap > 3000 && played > 2.5 && document.visibilityState === 'visible') return lock();
-        if (quick() || (++tick % 4 === 0 && thorough())) lock();
+        // Page scripts frozen (a debugger) while the video kept playing: the video moved on by about as long as the
+        // scripts were stopped. Only after a few seconds of normal checks, so a tab coming back or a seek isn't one.
+        steady = gap < 1000 && !video.seeking ? steady + 1 : 0;
+        if (gap > 3000 && steady === 0 && played > 2.5 && Math.abs(played - gap / 1000 * video.playbackRate) < 1.5 &&
+            document.visibilityState === 'visible' && lastSteady >= 12) return lock('pause');
+        lastSteady = steady;
+        const reason = tampered();
+        if (reason) return lock(reason);
+        if (++tick % 4 !== 0 && !covered) return;
+        const cover = coveredBy();
+        if (cover && !covered) {
+            covered = true;
+            video.pause();
+            stop('چیزی روی واترمارک ویدئو قرار گرفته است؛ اگر افزونه‌ای (مثل دانلودر) روی ویدئو دکمه می‌گذارد، آن را ببندید یا غیرفعال کنید. (کد: ' + cover + ')');
+            console.warn('Videro watermark:', cover);
+        } else if (!cover && covered) {
+            covered = false;
+            stop('');
+        }
     };
+    let lastSteady = 0;
     setInterval(check, 250);
     video.addEventListener('timeupdate', () => check(false));
-    video.addEventListener('play', () => { lastCheck = performance.now(); if (locked) video.pause(); });
-    document.addEventListener('visibilitychange', () => { lastCheck = performance.now(); });
+    video.addEventListener('play', () => {
+        lastCheck = performance.now();
+        lastTime = video.currentTime;
+        if (locked) video.pause();
+        else if (covered && coveredBy()) video.pause();
+    });
+    for (const event of ['seeking', 'seeked', 'waiting']) video.addEventListener(event, () => { lastTime = video.currentTime; lastSteady = 0; });
+    document.addEventListener('visibilitychange', () => { lastCheck = performance.now(); lastTime = video.currentTime; lastSteady = 0; });
     // No rewrite from here: the player's own updates would wake this observer again.
     new MutationObserver(() => { if (!locked) check(false); }).observe(frame, { subtree: true, childList: true, attributes: true, characterData: true });
 }
