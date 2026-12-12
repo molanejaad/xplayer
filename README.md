@@ -360,8 +360,8 @@ curl.exe -sS -H "Authorization: Bearer $env:XPLAYER_API_KEY" -H "Content-Type: a
 
 ```php
 'app_releases' => [
-    'android' => ['minimum_version' => 6, 'download_url' => 'https://…/Videro-Android-6.apk', 'sha256' => '…', 'build_sha256' => '…'],
-    'windows' => ['minimum_version' => 6, 'download_url' => 'https://…/Videro-Setup-6.exe', 'sha256' => '…', 'build_sha256' => '…'],
+    'android' => ['minimum_version' => 7, 'download_url' => 'https://…/Videro-Android-7.apk', 'sha256' => '…', 'build_sha256' => '…'],
+    'windows' => ['minimum_version' => 7, 'download_url' => 'https://…/Videro-Setup-7.exe', 'sha256' => '…', 'build_sha256' => '…'],
     'optimizer' => ['download_url' => null],
 ],
 ```

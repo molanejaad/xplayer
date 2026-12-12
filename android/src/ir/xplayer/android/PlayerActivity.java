@@ -889,13 +889,32 @@ public final class PlayerActivity extends Activity {
     /** The video box: 16:9 of the screen width, or the whole screen in fullscreen. */
     private static final class AspectFrame extends FrameLayout {
         boolean fill;
+        /** The video's own width ÷ height; the picture keeps it inside the box (black bars rather than stretching). */
+        float videoAspect = 16f / 9f;
+        View picture;
         AspectFrame(android.content.Context context) { super(context); }
+        void setVideoAspect(float aspect) {
+            if (aspect <= 0 || Math.abs(aspect - videoAspect) < 0.001f) return;
+            videoAspect = aspect;
+            requestLayout();
+        }
         @Override protected void onMeasure(int width, int height) {
             if (!fill) {
                 int size = MeasureSpec.getSize(width);
                 height = MeasureSpec.makeMeasureSpec(size * 9 / 16, MeasureSpec.EXACTLY);
             }
             super.onMeasure(width, height);
+            if (picture == null) return;
+            int boxWidth = getMeasuredWidth();
+            int boxHeight = getMeasuredHeight();
+            int pictureWidth = boxWidth;
+            int pictureHeight = Math.round(boxWidth / videoAspect);
+            if (pictureHeight > boxHeight) {
+                pictureHeight = boxHeight;
+                pictureWidth = Math.round(boxHeight * videoAspect);
+            }
+            picture.measure(MeasureSpec.makeMeasureSpec(pictureWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(pictureHeight, MeasureSpec.EXACTLY));
         }
     }
 
@@ -914,7 +933,8 @@ public final class PlayerActivity extends Activity {
         frame.setBackgroundColor(Color.BLACK);
         surface = new SurfaceView(this);
         surface.setSecure(!allowRecording);
-        frame.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        frame.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        frame.picture = surface;
         watermark = new VideoWatermark(this);
         watermark.setTextColor(Color.WHITE);
         watermark.setShadowLayer(dp(2), 0, dp(1), 0x73000000);
@@ -1029,6 +1049,9 @@ public final class PlayerActivity extends Activity {
                 else throw new IOException("لینک مستقیم باید از HTTPS استفاده کند.");
             }
             player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+            player.setOnVideoSizeChangedListener((media, videoWidth, videoHeight) -> {
+                if (media == player && videoWidth > 0 && videoHeight > 0) frame.setVideoAspect(videoWidth / (float) videoHeight);
+            });
             player.setOnPreparedListener(media -> {
                 if (media != player) return;
                 prepared = true;
@@ -1184,6 +1207,9 @@ public final class PlayerActivity extends Activity {
         });
     }
 
+    // The watermark changes colour as it moves, starting from the publisher's colour (the same in every player).
+    private static final String[] MARK_COLORS = { "#ffffff", "#ffe14d", "#5cf2ff", "#ff8fb1", "#9dff8a" };
+
     private void rotateWatermark(int position) {
         if (marks == null || marks.length() == 0) return;
         int index = Math.max(0, position / (markEvery * 1000));
@@ -1192,16 +1218,22 @@ public final class PlayerActivity extends Activity {
         watermark.setText(marks.optString(mark));
         JSONObject style = markStyles == null ? new JSONObject() : markStyles.optJSONObject(mark);
         if (style == null) style = new JSONObject();
-        // Same look as the web and Windows players: plain see-through text sized to the video's height.
-        watermark.setAlpha(Math.max(0, Math.min(100, style.optInt("opacity", 55))) / 100f);
-        try {
-            watermark.setTextColor(Color.parseColor(style.optString("color", "#ffffff")));
-            watermark.setOutline(dp(style.optInt("stroke", 0)), Color.parseColor(style.optString("stroke_color", "#000000")));
-        } catch (IllegalArgumentException ignored) { }
-        float size = Math.min(72, Math.max(10, style.optInt("size", 16)));
+        // Same look as the web and Windows players: outlined text sized to the video's height, never faint, and a
+        // new colour each time it moves so it stands out on any picture.
+        watermark.setAlpha(Math.max(50, Math.min(100, style.optInt("opacity", 80))) / 100f);
+        String own = style.optString("color", "#ffffff").toLowerCase(java.util.Locale.ROOT);
+        if (!own.matches("#[0-9a-f]{6}")) own = "#ffffff";
+        java.util.List<String> colors = new java.util.ArrayList<>();
+        colors.add(own);
+        for (String color : MARK_COLORS) if (!color.equals(own)) colors.add(color);
+        watermark.setTextColor(Color.parseColor(colors.get(index % colors.size())));
+        String outline = style.optString("stroke_color", "#000000");
+        watermark.setOutline(dp(Math.min(6, Math.max(1, style.optInt("stroke", 1)))),
+            Color.parseColor(outline.matches("#[0-9a-fA-F]{6}") ? outline : "#000000"));
+        float size = Math.min(72, Math.max(12, style.optInt("size", 18)));
         float height = frame.getHeight() / getResources().getDisplayMetrics().density;
-        watermark.setTextSize(TypedValue.COMPLEX_UNIT_DIP, Math.min(size * 1.5f, Math.max(11, size * height / 600)));
-        watermark.setTypeface(style.optInt("weight", 500) >= 600 ? bold : regular);
+        watermark.setTextSize(TypedValue.COMPLEX_UNIT_DIP, Math.min(size * 1.5f, Math.max(14, size * height / 600)));
+        watermark.setTypeface(style.optInt("weight", 600) >= 600 ? bold : regular);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) watermark.getLayoutParams();
         String positionName = markPositions[(watermarkStart + index) % markPositions.length];
         int vertical = positionName.startsWith("top-") ? Gravity.TOP : positionName.startsWith("bottom-") ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL;

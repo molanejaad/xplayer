@@ -781,7 +781,7 @@ namespace Videro.Windows
         {
             int mark = index % marks.Count;
             string data = VideoWatermark.Build(marks[mark], mark < markStyles.Count ? markStyles[mark] : null,
-                markPositions[(watermarkStart + index) % markPositions.Count], markMargin,
+                markPositions[(watermarkStart + index) % markPositions.Count], index, markMargin,
                 playerSurface.ClientSize.Width, playerSurface.ClientSize.Height);
             if (data == shownMark) return;
             shownMark = data;

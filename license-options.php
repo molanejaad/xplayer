@@ -14,9 +14,10 @@ const LICENSE_TAG_COLORS = [
 
 function markDefaults(): array
 {
-    // Plain white see-through text: enough to tell who leaked a copy, without getting in the way of the lesson.
-    return ['weight' => 500, 'size' => 16, 'stroke' => 0, 'stroke_color' => '#000000', 'color' => '#ffffff',
-        'opacity' => 55];
+    // White text with a black outline (the players also change its colour as it moves): easy to read on any picture,
+    // small enough not to get in the way of the lesson.
+    return ['weight' => 600, 'size' => 18, 'stroke' => 1, 'stroke_color' => '#000000', 'color' => '#ffffff',
+        'opacity' => 80];
 }
 
 /** One watermark text's look from the form: weight, size, outline, opacity and colors. */
@@ -24,9 +25,9 @@ function markStyle(array $mark): array
 {
     $style = [
         'weight' => batchInt($mark['weight'] ?? null, 100, 900),
-        'size' => batchInt($mark['size'] ?? null, 10, 72),
-        'stroke' => batchInt($mark['stroke'] ?? null, 0, 6),
-        'opacity' => batchInt(array_key_exists('opacity', $mark) ? $mark['opacity'] : 100, 0, 100),
+        'size' => batchInt($mark['size'] ?? null, 12, 72),
+        'stroke' => batchInt($mark['stroke'] ?? null, 1, 6),
+        'opacity' => batchInt(array_key_exists('opacity', $mark) ? $mark['opacity'] : 100, 50, 100),
     ];
     foreach (['color', 'stroke_color'] as $name) {
         $color = $mark[$name] ?? '';

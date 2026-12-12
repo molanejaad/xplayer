@@ -262,12 +262,16 @@ function markPositions(array $selected): void
 function markStyleFields(string $name, array $style): void
 {
     $style += markDefaults();
+    // Older saved looks may be fainter than the players now allow; show what they'll actually get.
+    $style['size'] = max(12, (int) $style['size']);
+    $style['stroke'] = max(1, (int) $style['stroke']);
+    $style['opacity'] = max(50, (int) $style['opacity']);
     ?>
         <div class="mark-grid">
             <label>وزن قلم<input name="<?= e($name) ?>[weight]" type="number" min="100" max="900" step="100" value="<?= (int) $style['weight'] ?>"></label>
-            <label>اندازه<input name="<?= e($name) ?>[size]" type="number" min="10" max="72" value="<?= (int) $style['size'] ?>"></label>
-            <label>دورخط<input name="<?= e($name) ?>[stroke]" type="number" min="0" max="6" value="<?= (int) $style['stroke'] ?>"></label>
-            <label>شفافیت ٪<input name="<?= e($name) ?>[opacity]" type="number" min="0" max="100" value="<?= (int) $style['opacity'] ?>" required></label>
+            <label>اندازه<input name="<?= e($name) ?>[size]" type="number" min="12" max="72" value="<?= (int) $style['size'] ?>"></label>
+            <label>دورخط<input name="<?= e($name) ?>[stroke]" type="number" min="1" max="6" value="<?= (int) $style['stroke'] ?>"></label>
+            <label>شفافیت ٪<input name="<?= e($name) ?>[opacity]" type="number" min="50" max="100" value="<?= (int) $style['opacity'] ?>" required></label>
             <label>رنگ متن<input name="<?= e($name) ?>[color]" type="color" value="<?= e($style['color']) ?>"></label>
             <label>رنگ دورخط<input name="<?= e($name) ?>[stroke_color]" type="color" value="<?= e($style['stroke_color']) ?>"></label>
         </div>

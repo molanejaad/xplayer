@@ -33,8 +33,8 @@ return [
         'optimizer' => ['download_url' => 'https://videro.ir/dl/Videro-Optimizer-Setup.exe'],
         // Every release is mandatory: raise minimum_version with the app's version, upload the file to /dl/ and paste its SHA-256
         // (android/build.ps1 and windows-player/build-setup.ps1 print these lines).
-        'android' => ['minimum_version' => 6, 'download_url' => 'https://videro.ir/dl/Videro-Android-6.apk', 'sha256' => '522aba121be5dc22f4c0d7b2b1ebe41be6a815d6e684f6dee66788ccc451cd23', 'build_sha256' => 'c9d6413e29761b8d06f2ad1fc6a1bb9077aa0e2b30b6b98315c789a10853e379'],
-        'windows' => ['minimum_version' => 6, 'download_url' => 'https://videro.ir/dl/Videro-Setup-6.exe', 'sha256' => 'fcc125b2f8f36404fa5330854c0ce3d995898e9dde51ca269ffce528b6a75af6', 'build_sha256' => 'd0bbc01b6f524eb8f834ab3b05e4d76f8d64e988ee73cc3351e75234f0132846'],
+        'android' => ['minimum_version' => 7, 'download_url' => 'https://videro.ir/dl/Videro-Android-7.apk', 'sha256' => '87bc17a1eaae53af8ec05a5be10cdb38bd4d93d9c238732ed3d97285f2467f83', 'build_sha256' => 'c9d6413e29761b8d06f2ad1fc6a1bb9077aa0e2b30b6b98315c789a10853e379'],
+        'windows' => ['minimum_version' => 7, 'download_url' => 'https://videro.ir/dl/Videro-Setup-7.exe', 'sha256' => '77186449af7d1abefbac0c5a4953b54ff8feadcfe1328a1174e33a72456fa1e3', 'build_sha256' => '25d2fbf9a08f85f77d0ee9f1f9678a412b02dcc3a9c2e7c234e5d8ee86f6c44e'],
     ],
 
 ];

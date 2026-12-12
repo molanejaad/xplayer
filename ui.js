@@ -960,6 +960,9 @@ for (const [owner, name] of [[HTMLMediaElement.prototype, 'captureStream'], [HTM
  * outside the player (a browser extension's button, say) only pauses it until it's gone. A determined developer can
  * still get around page scripts; this makes it far more than a couple of clicks.
  */
+// The watermark changes colour as it moves, starting from the publisher's colour (the same in every player).
+const MARK_COLORS = ['#ffffff', '#ffe14d', '#5cf2ff', '#ff8fb1', '#9dff8a'];
+
 function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
     const positions = appearance?.positions?.length ? appearance.positions : ['top-right', 'top-center', 'top-left',
         'middle-right', 'middle-center', 'middle-left', 'bottom-right', 'bottom-center', 'bottom-left'];
@@ -1001,17 +1004,19 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         const step = Math.floor(video.currentTime / interval);
         const index = step % texts.length;
         const style = appearance?.styles?.[index] ?? {};
-        const opacity = Math.max(0, Math.min(100, Number(style.opacity ?? 55))) / 100;
-        if (!opacity) return;
-        // Same look as the Android and Windows players: plain see-through text sized to the video's height.
-        const size = Math.min(72, Math.max(10, Number(style.size ?? 16)));
-        const font = Math.min(size * 1.5, Math.max(11, size * height * scale / 600)) / scale;
-        const color = /^#[0-9a-f]{6}$/i.test(style.color ?? '') ? style.color : '#ffffff';
-        const stroke = Math.max(0, Number(style.stroke ?? 0));
+        // Same look as the Android and Windows players: outlined text sized to the video's height, never faint,
+        // changing colour each time it moves so it stands out on any picture.
+        const opacity = Math.max(50, Math.min(100, Number(style.opacity ?? 80))) / 100;
+        const size = Math.min(72, Math.max(12, Number(style.size ?? 18)));
+        const font = Math.min(size * 1.5, Math.max(14, size * height * scale / 600)) / scale;
+        const own = /^#[0-9a-f]{6}$/i.test(style.color ?? '') ? style.color.toLowerCase() : '#ffffff';
+        const colors = [own, ...MARK_COLORS.filter(color => color !== own)];
+        const color = colors[step % colors.length];
+        const stroke = Math.min(6, Math.max(1, Number(style.stroke ?? 1)));
         const text = texts[index];
         const position = positions[(start + step) % positions.length];
         nativePaint.save.call(context);
-        set('font', (Number(style.weight) || 500) + ' ' + font + 'px Vazirmatn, Tahoma, sans-serif');
+        set('font', (Number(style.weight) || 600) + ' ' + font + 'px Vazirmatn, Tahoma, sans-serif');
         set('direction', /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr');
         const rows = wrap(text, width * 0.75);
         const line = font * 1.4;
@@ -1032,12 +1037,10 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         rows.forEach((row, i) => {
             const middle = y + i * line + line / 2;
             widest = Math.max(widest, nativePaint.measure.call(context, row).width);
-            if (stroke > 0 && /^#[0-9a-f]{6}$/i.test(style.stroke_color ?? '')) {
-                set('lineWidth', stroke * 2 / scale);
-                set('lineJoin', 'round');
-                set('strokeStyle', style.stroke_color);
-                nativePaint.stroke.call(context, row, x, middle);
-            }
+            set('lineWidth', stroke * 2 / scale);
+            set('lineJoin', 'round');
+            set('strokeStyle', /^#[0-9a-f]{6}$/i.test(style.stroke_color ?? '') ? style.stroke_color : '#000000');
+            nativePaint.stroke.call(context, row, x, middle);
             set('fillStyle', color);
             nativePaint.fill.call(context, row, x, middle);
         });
