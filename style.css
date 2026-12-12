@@ -1063,3 +1063,20 @@ video { display: block; width: 100%; background: #000; }
 .exam-choice input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--navy); margin: 0; }
 .exam-choice:has(input:checked) { border-color: var(--navy); background: var(--navy-50); }
 .exam-submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
+
+/* Deleting a course: a closed section under the course settings, confirmed by typing the title. */
+.course-delete { margin: -6px 24px 22px; }
+.course-delete > summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; font-size: .85rem; font-weight: 600; cursor: pointer; list-style: none; }
+.course-delete > summary::-webkit-details-marker { display: none; }
+.course-delete > form { margin-top: 10px; padding: 16px; border-radius: var(--r); border: 1px solid #f4c7cc; background: #fff; }
+.danger-notice { margin: 0; background: var(--red-50); border-color: #f4c7cc; color: var(--red); }
+.danger-notice p { margin: 4px 0 0; color: #8a2a33; font-size: .9rem; }
+
+/* Adding a course to existing licenses */
+.course-grant .grant-choice { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: #fafbfe; }
+.course-grant .grant-choice legend { float: right; width: 100%; margin-bottom: 4px; }
+.grant-sub { display: grid; gap: 6px; max-height: 180px; overflow-y: auto; margin-inline-start: 28px; padding: 10px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--line); }
+.grant-sub[hidden] { display: none; }
+.grant-hint { margin: -4px 28px 4px 0; font-size: .82rem; line-height: 1.7; }
+.grant-preview { margin: 0; padding: 12px 16px; border-radius: var(--r); background: var(--navy-50); color: var(--navy); font-weight: 600; }
+.grant-preview.error { background: var(--red-50); color: var(--red); }

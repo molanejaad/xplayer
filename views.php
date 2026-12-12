@@ -962,10 +962,12 @@ if ($page === 'courses') {
         </div>
         <div class="actions">
             <?php if (count($course['chapters']) > 1): ?><button type="button" class="reorder-start quiet" data-reorder-start="curriculum"><?= icon('move', 18) ?>جابه‌جایی فصل‌ها</button><?php endif; ?>
+            <button type="button" class="secondary" data-dialog-open="course-grant"><?= icon('key', 18) ?>افزودن به لایسنس‌های قبلی</button>
             <button type="button" class="secondary" data-dialog-open="course-settings"><?= icon('settings', 18) ?>تنظیمات دوره</button>
             <button type="button" class="accent" data-dialog-open="new-chapter"><?= icon('plus', 18) ?>فصل جدید</button>
         </div>
     </div>
+    <?php if ($courseGrantNotice !== ''): ?><p class="notice success" role="status"><?= e($courseGrantNotice) ?></p><?php endif; ?>
     <?php if ($uploadResult): ?>
         <section class="notice success upload-result" id="upload-result" role="status">
             <b><?= icon('check', 18) ?> ویدئو آپلود شد و قسمت ساخته شد.</b>
@@ -1153,13 +1155,55 @@ if ($page === 'courses') {
             <div class="modal-actions"><button class="accent">ساخت فصل</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
     </dialog>
+    <dialog class="modal" id="course-grant-dialog">
+        <form method="post" class="stack course-grant" data-course-grant>
+            <div class="modal-head"><h2>افزودن به لایسنس‌های قبلی</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+            <?php form('course_grant', ['id' => $courseId]); $otherCourses = array_diff_key(array_column($courses, 'title', 'id'), [$courseId => true]); ?>
+            <p class="muted">این دوره به لایسنس‌هایی که از قبل ساخته‌اید اضافه می‌شود. لایسنس‌هایی که این دوره را دارند دست نمی‌خورند.</p>
+            <fieldset class="grant-choice">
+                <legend>کدام لایسنس‌ها؟</legend>
+                <label class="check"><input type="radio" name="scope" value="all" checked> همهٔ لایسنس‌ها</label>
+                <?php if ($otherCourses): ?>
+                    <label class="check"><input type="radio" name="scope" value="courses"> دارندگان این دوره‌ها</label>
+                    <div class="grant-sub" data-grant-for="courses" hidden>
+                        <?php foreach ($otherCourses as $otherId => $otherTitle): ?><label class="check"><input type="checkbox" name="courses[]" value="<?= (int) $otherId ?>"> <?= e($otherTitle) ?></label><?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+                <label class="check"><input type="radio" name="scope" value="tag"> لایسنس‌های دارای یک برچسب</label>
+                <div class="grant-sub" data-grant-for="tag" hidden><input name="tag" maxlength="60" placeholder="مثلاً خریداران ۱۴۰۴" aria-label="برچسب"></div>
+                <label class="check"><input type="checkbox" name="active_only" checked> فقط لایسنس‌های فعال</label>
+            </fieldset>
+            <fieldset class="grant-choice">
+                <legend>دسترسی</legend>
+                <label class="check"><input type="radio" name="access" value="locked" checked> بدون دسترسی؛ فقط نمایش با قفل</label>
+                <small class="muted grant-hint">دانشجو فصل‌ها و قسمت‌ها را با قفل می‌بیند و با زدن روی هرکدام، «پیام قسمت‌های قفل‌شده» از تنظیمات دوره را می‌خواند<?= trim((string) $course['contact']) === '' ? '؛ این پیام هنوز نوشته نشده است' : '' ?>.</small>
+                <label class="check"><input type="radio" name="access" value="full"> دسترسی کامل به همهٔ قسمت‌ها</label>
+            </fieldset>
+            <p class="grant-preview" role="status" data-grant-preview>در حال شمارش لایسنس‌ها…</p>
+            <div class="modal-actions"><button class="accent" data-grant-submit disabled>افزودن دوره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
+        </form>
+    </dialog>
     <dialog class="modal" id="course-settings-dialog">
         <form method="post" enctype="multipart/form-data" class="stack">
             <div class="modal-head"><h2>تنظیمات دوره</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
             <?php form('course', ['id' => $courseId]); titleInput($course['title']); coverInput(coverUrl($config, $courseId)); descriptionInput($course['description']); courseTextFields($course); ?>
             <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
-        <?php deleteForm('course', $courseId, 'حذف کل دوره', 'دوره همراه همهٔ فصل‌ها، قسمت‌ها و دسترسی‌های مربوط حذف شود؟'); ?>
+        <?php $affected = (int) ($courseLicenses[$courseId] ?? 0); ?>
+        <details class="course-delete">
+            <summary class="danger-text"><?= icon('trash', 16) ?>حذف کل دوره</summary>
+            <form method="post" class="stack">
+                <?php form('delete_content', ['type' => 'course', 'id' => $courseId]); ?>
+                <div class="notice danger-notice">
+                    <strong>این کار برگشت‌پذیر نیست.</strong>
+                    <p>همهٔ فصل‌ها، قسمت‌ها و فایل‌های ویدئویی این دوره برای همیشه از سرور پاک می‌شوند.</p>
+                    <?php if ($affected): ?><p><strong><?= fa($affected) ?> لایسنس</strong> به این دوره دسترسی دارند. لایسنس‌ها باقی می‌مانند، ولی دانشجوها دیگر این دوره را در پلیر نمی‌بینند.</p><?php endif; ?>
+                </div>
+                <label>برای تأیید، نام دوره را دقیقاً بنویسید: <b><?= e($course['title']) ?></b>
+                    <input name="confirm_title" required autocomplete="off" spellcheck="false"></label>
+                <button class="danger"><?= icon('trash', 16) ?>حذف همیشگی دوره</button>
+            </form>
+        </details>
     </dialog>
 
 <?php elseif ($page === 'publisher-api'): ?>

@@ -237,10 +237,35 @@ try {
             }
             exit;
         }
+        if ($action === 'course_grant_preview') {
+            header('Content-Type: application/json; charset=utf-8');
+            try {
+                $targets = courseGrantTargets($publisher, $target, $_POST);
+                echo json_encode(['add' => count($targets['add']), 'already' => $targets['already']], JSON_THROW_ON_ERROR);
+            } catch (DomainException $exception) {
+                http_response_code(422);
+                echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
+            }
+            exit;
+        }
+        if ($action === 'course_grant') {
+            $added = grantCourseToLicenses($publisher, $target, $_POST);
+            $_SESSION['course_grant_notice'] = $added
+                ? 'این دوره به ' . fa($added) . ' لایسنس اضافه شد.' . (($_POST['access'] ?? '') === 'full' ? '' : ' دانشجوها قسمت‌ها را با قفل و پیام شما می‌بینند.')
+                : 'لایسنس تازه‌ای پیدا نشد؛ همهٔ لایسنس‌های این گروه از قبل این دوره را داشتند.';
+            backToCourse($target);
+        }
         if ($action === 'delete_content') {
             $type = field('type', 10);
             if (!in_array($type, ['course', 'chapter', 'lesson'], true)) {
                 throw new DomainException('نوع محتوا معتبر نیست.');
+            }
+            if ($type === 'course') {
+                // Deleting a course also cuts every license's access to it: ask for its exact title first.
+                $title = (string) query('SELECT title FROM courses WHERE id=? AND publisher_id=?', [$target, $publisher])->fetchColumn();
+                if ($title === '' || trim((string) ($_POST['confirm_title'] ?? '')) !== trim($title)) {
+                    throw new DomainException('برای حذف دوره، نام آن را دقیقاً همان‌طور که نوشته شده وارد کنید.');
+                }
             }
             deleteContent($type, $target, $publisher, $config);
             if ($type === 'course') {
@@ -683,6 +708,8 @@ try {
         $courseLicenses = query('SELECT lc.course_id, COUNT(*) FROM license_courses lc JOIN licenses n ON n.id=lc.license_id WHERE n.publisher_id=? GROUP BY lc.course_id', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
         $uploadResult = $_SESSION['upload_result'] ?? null;
         unset($_SESSION['upload_result']);
+        $courseGrantNotice = (string) ($_SESSION['course_grant_notice'] ?? '');
+        unset($_SESSION['course_grant_notice']);
         $openChapter = max(0, (int) ($_GET['chapter'] ?? 0));
         $openLesson = max(0, (int) ($_GET['lesson'] ?? 0));
     }

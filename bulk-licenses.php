@@ -216,3 +216,71 @@ function lessonWatermark(int $lesson): ?array
     }
     return $watermark;
 }
+
+/**
+ * Licenses that a course would be added to from its page: all of the publisher's licenses, the ones holding
+ * any of some other courses, or the ones carrying a tag; optionally only those a viewer can use right now.
+ * Returns the license ids still without the course and how many already have it (those are left as they are).
+ */
+function courseGrantTargets(int $publisher, int $course, array $input): array
+{
+    owned('course', $course, $publisher);
+    $scope = $input['scope'] ?? 'all';
+    if (!in_array($scope, ['all', 'courses', 'tag'], true)) {
+        throw new DomainException('گروه لایسنس‌ها معتبر نیست.');
+    }
+    $filters = ['n.publisher_id=?'];
+    $params = [$course, $publisher];
+    if (isset($input['active_only'])) {
+        $filters[] = 'n.enabled=1 AND ' . VIEWER_LICENSE_CURRENT;
+    }
+    if ($scope === 'courses') {
+        $chosen = is_array($input['courses'] ?? null) ? array_map('intval', $input['courses']) : [];
+        $chosen = array_values(array_intersect($chosen, array_keys(batchCourses($publisher))));
+        $chosen = array_values(array_diff($chosen, [$course]));
+        if (!$chosen) {
+            throw new DomainException('حداقل یک دوره انتخاب کنید که دارندگانش این دوره را بگیرند.');
+        }
+        $filters[] = 'EXISTS (SELECT 1 FROM license_courses f WHERE f.license_id=n.id AND f.course_id IN (' .
+            implode(',', array_fill(0, count($chosen), '?')) . '))';
+        array_push($params, ...$chosen);
+    }
+    $tag = '';
+    if ($scope === 'tag') {
+        $tag = is_string($input['tag'] ?? null) ? mb_strtolower(trim($input['tag'])) : '';
+        if ($tag === '' || mb_strlen($tag) > 60) {
+            throw new DomainException('برچسب لایسنس‌ها را بنویسید.');
+        }
+    }
+    $rows = query('SELECT n.id, o.tag, EXISTS (SELECT 1 FROM license_courses x WHERE x.license_id=n.id AND x.course_id=?) AS has_course
+        FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id WHERE ' . implode(' AND ', $filters), $params)->fetchAll();
+    $add = [];
+    $already = 0;
+    foreach ($rows as $row) {
+        if ($tag !== '' && !in_array($tag, array_map('mb_strtolower', batchSplit((string) $row['tag'])), true)) continue;
+        if ($row['has_course']) $already++;
+        else $add[] = (int) $row['id'];
+    }
+    return ['add' => $add, 'already' => $already];
+}
+
+/** Adds a course to many existing licenses at once: locked (seen with the publisher's message) or fully open. */
+function grantCourseToLicenses(int $publisher, int $course, array $input): int
+{
+    $access = $input['access'] ?? 'locked';
+    if (!in_array($access, ['locked', 'full'], true)) {
+        throw new DomainException('نوع دسترسی معتبر نیست.');
+    }
+    return transaction(function () use ($publisher, $course, $input, $access) {
+        row('SELECT id FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher]);
+        $ids = courseGrantTargets($publisher, $course, $input)['add'];
+        $added = 0;
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $values = [];
+            foreach ($chunk as $id) array_push($values, $id, $course, (int) ($access === 'full'));
+            $added += query('INSERT IGNORE INTO license_courses (license_id,course_id,full_access,locked_visibility) VALUES ' .
+                implode(',', array_fill(0, count($chunk), "(?,?,?,'show')")), $values)->rowCount();
+        }
+        return $added;
+    });
+}

@@ -583,6 +583,50 @@ for (const list of document.querySelectorAll('[data-playlist-scroll]')) {
     }
 }
 
+// Adding a course to existing licenses: show how many licenses the chosen group holds before it's sent.
+for (const form of document.querySelectorAll('[data-course-grant]')) {
+    const preview = form.querySelector('[data-grant-preview]');
+    const submit = form.querySelector('[data-grant-submit]');
+    let count = 0;
+    let timer = 0;
+    let request = 0;
+    const refresh = async () => {
+        const scope = form.querySelector('[name="scope"]:checked').value;
+        for (const part of form.querySelectorAll('[data-grant-for]')) part.hidden = part.dataset.grantFor !== scope;
+        const ticket = ++request;
+        submit.disabled = true;
+        preview.classList.remove('error');
+        preview.textContent = 'در حال شمارش لایسنس‌ها…';
+        const data = new FormData(form);
+        data.set('action', 'course_grant_preview');
+        try {
+            const response = await fetch(window.location.href, { method: 'POST', body: data });
+            const result = await response.json();
+            if (ticket !== request) return;
+            if (!response.ok) throw new Error(result.error || '');
+            count = result.add;
+            preview.textContent = (count ? 'این دوره به ' + count.toLocaleString('fa-IR') + ' لایسنس اضافه می‌شود.'
+                : 'لایسنسی برای افزودن پیدا نشد.') + (result.already ? ' ' + result.already.toLocaleString('fa-IR') +
+                ' لایسنس از قبل این دوره را دارند و دست نمی‌خورند.' : '');
+            submit.disabled = count === 0;
+        } catch (error) {
+            if (ticket !== request) return;
+            preview.classList.add('error');
+            preview.textContent = error.message || 'شمارش لایسنس‌ها ممکن نشد. دوباره تلاش کنید.';
+        }
+    };
+    const later = () => { clearTimeout(timer); timer = setTimeout(refresh, 300); };
+    form.addEventListener('change', later);
+    form.addEventListener('input', later);
+    const dialog = form.closest('dialog');
+    for (const opener of document.querySelectorAll('[data-dialog-open="' + dialog.id.replace(/-dialog$/, '') + '"]')) opener.addEventListener('click', refresh);
+    form.addEventListener('submit', event => {
+        const full = form.querySelector('[name="access"]:checked').value === 'full';
+        if (!window.confirm('این دوره ' + (full ? 'با دسترسی کامل ' : 'به‌صورت قفل ') + 'به ' + count.toLocaleString('fa-IR') + ' لایسنس اضافه شود؟')) event.preventDefault();
+        else submit.disabled = true;
+    });
+}
+
 const syncCatalog = document.querySelector('[data-sync-catalog]');
 if (syncCatalog) {
     syncCatalog.addEventListener('click', async () => {
