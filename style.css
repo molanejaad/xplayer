@@ -424,9 +424,6 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .free-outline li { padding: 3px 0; }
 .mini-cta { display: flex; justify-content: center; margin-top: 16px; padding: 14px 20px; font-size: 1rem; }
 .free-grid .playlist .watch-item { margin-top: 6px; }
-.free-grid .now-playing { margin-top: 16px; padding: 18px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
-.free-grid .now-playing .eyebrow { margin: 0 0 4px; }
-.free-grid .now-playing h1 { margin: 0; }
 .chapter-title { display: grid; flex: 1; min-width: 0; line-height: 1.5; }
 .chapter-title small { color: var(--muted); }
 .lesson-list { padding: 6px 12px 10px; }
@@ -682,9 +679,12 @@ select[multiple] { min-height: 120px; padding: 6px; background-image: none; }
 .player-page { max-width: 1400px; padding-block: 24px 40px; }
 .watch-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 22px; align-items: start; }
 .player { min-width: 0; scroll-margin-top: 80px; }
-.now-playing { padding: 18px 4px 0; }
-.now-playing h1 { font-size: clamp(1.2rem, 2.2vw, 1.55rem); }
-.now-playing p:not(.eyebrow) { margin-top: 6px; }
+/* The lesson's title and description sit in a card under the video. */
+.now-playing { margin-top: 16px; padding: 18px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.now-playing .eyebrow { margin: 0 0 4px; }
+.now-playing h1 { margin: 0; font-size: clamp(1.2rem, 2.2vw, 1.55rem); }
+.now-playing .lesson-about { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--text); line-height: 1.9; white-space: pre-line; overflow-wrap: anywhere; }
+.now-playing [data-hls-message]:empty { display: none; }
 .reading-card h1 { margin-bottom: 6px; }
 .lesson-reading { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--text); font-size: 1.02rem; }
 .lesson-reading > :first-child { margin-block-start: 0; }
@@ -695,7 +695,12 @@ select[multiple] { min-height: 120px; padding: 6px; background-image: none; }
 .publisher-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 16px; padding: 14px 18px; border-radius: var(--r); background: #fff; border: 1px solid var(--line); overflow-wrap: anywhere; }
 .publisher-contact strong { color: var(--navy); }
 
-.playlist { position: sticky; top: 84px; max-height: calc(100vh - 104px); overflow: auto; padding: 16px; border-radius: var(--r-lg); background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+/* The course list scrolls inside the card, however many lessons there are; the heading and the key box stay put. */
+.playlist { position: sticky; top: 84px; display: flex; flex-direction: column; max-height: calc(100vh - 104px); padding: 16px; border-radius: var(--r-lg); background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.playlist > * { flex-shrink: 0; }
+.playlist-scroll { flex: 0 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding-inline: 6px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.playlist-scroll:not(:has(*)) { display: none; }
+.playlist .activation { margin-top: 8px; }
 .playlist-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; padding-inline: 4px; }
 .playlist-head .muted { font-size: .82rem; }
 .playlist-empty { padding: 8px 4px 12px; font-size: .9rem; }
@@ -954,6 +959,7 @@ video { display: block; width: 100%; background: #000; }
     .auth-art img { height: 70px; }
     .watch-grid { grid-template-columns: minmax(0, 1fr); }
     .playlist { position: static; max-height: none; }
+    .playlist-scroll { max-height: min(60vh, 520px); }
     .filters { grid-template-columns: 1fr 1fr; }
     .filters .search-field { grid-column: 1 / -1; }
 }

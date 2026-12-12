@@ -432,6 +432,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
     <aside class="playlist" aria-label="فهرست دوره‌ها" data-watch-catalog data-can-watch="<?= !$id || $playing ? '1' : '0' ?>">
         <div class="playlist-head"><h2>دوره‌های من</h2><span class="muted"><?= fa(count($watchCourses)) ?> دوره</span></div>
         <?php if (!$watchCourses): ?><p class="playlist-empty">پس از فعال‌سازی کلید، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
+        <div class="playlist-scroll" data-playlist-scroll>
         <?php foreach ($watchCourses as $course): ?>
             <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
                 <summary><?= e($course['title']) ?></summary>
@@ -460,6 +461,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
                 <?php endforeach; ?>
             </details>
         <?php endforeach; ?>
+        </div>
         <details class="activation"<?= !$watchCourses || $error ? ' open' : '' ?>>
             <summary><?= $watchCourses ? 'افزودن کلید دیگر' : 'فعال‌سازی کلید' ?></summary>
             <form method="post" action="?page=watch" class="stack">
@@ -1493,7 +1495,7 @@ if ($page === 'courses') {
                     <div class="now-playing">
                         <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
                         <h1><?= e($playing['title']) ?></h1>
-                        <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                        <?php if ($playing['description']): ?><p class="lesson-about"><?= e($playing['description']) ?></p><?php endif; ?>
                         <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
                     </div>
                 <?php endif; ?>
@@ -1546,7 +1548,7 @@ if ($page === 'courses') {
                 <div class="now-playing">
                     <p class="eyebrow"><?= e($mini['title']) ?></p>
                     <h1><?= e($playing['title']) ?></h1>
-                    <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                    <?php if ($playing['description']): ?><p class="lesson-about"><?= e($playing['description']) ?></p><?php endif; ?>
                     <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -1556,6 +1558,7 @@ if ($page === 'courses') {
         </section>
         <aside class="playlist" aria-label="قسمت‌های مینی‌دوره">
             <div class="playlist-head"><h2><?= e($mini['title']) ?></h2></div>
+            <div class="playlist-scroll" data-playlist-scroll>
             <?php $number = 0; foreach ($miniLessons as $lesson): $lessonId = (int) $lesson['id']; $number++; ?>
                 <a class="watch-item" href="?page=free&amp;c=<?= e($freeToken) ?>&amp;id=<?= $lessonId ?>#lesson"<?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
                     <span class="watch-num"><?= $id === $lessonId ? icon('play', 12) : fa($number) ?></span>
@@ -1563,6 +1566,7 @@ if ($page === 'courses') {
                     <small><?= $lesson['kind'] === 'link' ? 'لینک ↗' : ($lesson['kind'] === 'text' ? 'متن' : 'ویدئو') ?></small>
                 </a>
             <?php endforeach; ?>
+            </div>
         </aside>
     </div>
     <?php if ($freeOutline = miniOutline($mini['free_outline'])): ?>

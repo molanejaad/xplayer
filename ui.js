@@ -574,6 +574,15 @@ const hlsStateLabels = {
     ready: 'آمادهٔ پخش'
 };
 
+// A long course list scrolls inside its card: start it at the lesson being watched.
+for (const list of document.querySelectorAll('[data-playlist-scroll]')) {
+    const current = list.querySelector('[aria-current]');
+    if (current && list.scrollHeight > list.clientHeight) {
+        const top = current.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+        list.scrollTop = Math.max(0, top - list.clientHeight / 3);
+    }
+}
+
 const syncCatalog = document.querySelector('[data-sync-catalog]');
 if (syncCatalog) {
     syncCatalog.addEventListener('click', async () => {
@@ -608,9 +617,10 @@ if (syncCatalog) {
             }
             fresh.querySelector('.activation').open = current.querySelector('.activation').open;
             fresh.querySelector('input[name="key"]').value = current.querySelector('input[name="key"]').value;
-            const scroll = current.scrollTop;
+            const scroll = current.querySelector('[data-playlist-scroll]')?.scrollTop ?? 0;
             current.replaceWith(fresh);
-            fresh.scrollTop = scroll;
+            const list = fresh.querySelector('[data-playlist-scroll]');
+            if (list) list.scrollTop = scroll;
             status.textContent = 'فهرست به‌روز شد.';
         } catch {
             status.textContent = 'همگام‌سازی انجام نشد. دوباره تلاش کنید.';
