@@ -518,6 +518,8 @@ if ($page === 'courses') {
     <meta name="theme-color" content="<?= $page === 'home' ? '#0c1a5a' : '#ffffff' ?>">
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | ویدرو</title>
     <link rel="icon" type="image/png" href="assets/videro-favicon.png">
+    <link rel="apple-touch-icon" href="assets/videro-touch-icon.png">
+    <meta name="apple-mobile-web-app-title" content="ویدرو">
     <?php if ($page === 'free'): ?><meta name="robots" content="noindex, nofollow"><?php endif; ?>
     <?php if ($page === 'free' && !empty($mini)):
         // Link preview in Telegram and other messengers: the mini course name, a line about it, and the course cover.
