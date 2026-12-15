@@ -189,6 +189,60 @@ for (const zone of document.querySelectorAll('.dropzone')) {
     for (const type of ['dragleave', 'drop']) zone.addEventListener(type, () => zone.classList.remove('dragging'));
 }
 
+// A form that posts the normal way goes once: more clicks while the server answers would save it again
+// (two licenses for one buyer, say). Runs after every other submit handler, and skips forms they sent themselves.
+window.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (event.defaultPrevented || !(form instanceof HTMLFormElement) || form.method !== 'post') return;
+    if (form.dataset.sending) {
+        event.preventDefault();
+        return;
+    }
+    form.dataset.sending = '1';
+    const button = event.submitter ?? form.querySelector('button:not([type=button]), [type=submit]');
+    // Disabled after this event, so the pressed button's own name and value still go with the form.
+    setTimeout(() => {
+        button?.setAttribute('aria-busy', 'true');
+        for (const each of form.querySelectorAll('button:not([type=button]), [type=submit]')) each.disabled = true;
+    });
+});
+// A field the browser won't accept (empty, or a number out of range) inside a closed section: the browser can't
+// show its message there, so pressing the button seemed to do nothing. Open the section and point at the field.
+{
+    let told = false;
+    document.addEventListener('invalid', (event) => {
+        const field = event.target;
+        let opened = false;
+        for (let section = field.closest('details:not([open])'); section; section = section.parentElement?.closest('details:not([open])')) {
+            section.open = true;
+            opened = true;
+        }
+        if (told) return;
+        told = true;
+        setTimeout(() => { told = false; }, 500);
+        if (!field.getClientRects().length) {
+            // In a part of the form that isn't shown at all: say which field it is.
+            const label = (field.closest('label')?.textContent || field.getAttribute('aria-label') || field.name).trim().split('\n')[0];
+            alert('فرم ذخیره نشد: «' + label + '» ' + field.validationMessage);
+        } else if (opened) {
+            requestAnimationFrame(() => {
+                field.reportValidity();
+                field.scrollIntoView({ block: 'center' });
+            });
+        }
+    }, true);
+}
+
+// Back to this page from the next one (the browser may restore it as it was): ready to send again.
+window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    for (const form of document.querySelectorAll('form[data-sending]')) {
+        delete form.dataset.sending;
+        for (const each of form.querySelectorAll('[aria-busy="true"]')) each.removeAttribute('aria-busy');
+        for (const each of form.querySelectorAll('button:not([type=button]), [type=submit]')) each.disabled = false;
+    }
+});
+
 // Modal dialogs: [data-dialog-open="x"] opens #x-dialog.
 document.addEventListener('click', (event) => {
     const opener = event.target.closest('[data-dialog-open]');
@@ -492,19 +546,29 @@ for (const form of document.querySelectorAll('.lesson-form')) {
                     : 'سرور در ثبت ویدئو خطا داد (کد ' + xhr.status + '). دوباره امتحان کنید.');
                 return;
             }
-            request = null;
-            // Show the server's answer exactly as a normal form post would.
-            const target = xhr.responseURL || location.href;
-            history.replaceState(null, '', /[?&]lesson=/.test(target) ? target + '#upload-result' : target);
-            document.open();
-            document.write(xhr.responseText);
-            document.close();
-            document.getElementById('upload-result')?.scrollIntoView({ block: 'center' });
+            // Saved: open the page the server names, as a normal form post would. (Writing the answer into this
+            // page instead ran this script a second time, which failed and left every button dead until a reload.)
+            let next = '';
+            try { next = JSON.parse(xhr.responseText).next || ''; } catch { /* an HTML page: the form's error */ }
+            if (next) {
+                request = null;
+                const target = new URL(next, location.href);
+                if (target.pathname + target.search === location.pathname + location.search) {
+                    location.hash = target.hash;
+                    location.reload();
+                } else {
+                    location.assign(target);
+                }
+                return;
+            }
+            const page = new DOMParser().parseFromString(xhr.responseText, 'text/html');
+            reset(page.querySelector('.notice.error')?.textContent.trim() || 'ثبت ویدئو کامل نشد. صفحه را دوباره باز کنید و ببینید قسمت ساخته شده است یا نه.');
         });
         xhr.addEventListener('error', () => {
             if (request === xhr) reset('اتصال در حین آپلود قطع شد. اینترنت را بررسی کنید و دوباره «افزودن قسمت» را بزنید.');
         });
         xhr.open('POST', location.href.split('#')[0]);
+        xhr.setRequestHeader('X-Videro-Upload', '1');
         xhr.send(new FormData(form));
     });
 
@@ -965,14 +1029,16 @@ if (bulkManual) {
     });
 }
 
+const MARK_PAGE_WORDS = ['وزن قلم', 'رنگ دورخط', 'حذف این متن', 'جای نمایش روی ویدئو', 'تنظیمات واترمارک'];
 for (const editor of document.querySelectorAll('[data-mark-editor]')) {
     const rows = editor.querySelector('[data-mark-rows]');
     const add = editor.querySelector('[data-mark-add]');
     const template = editor.querySelector('[data-mark-template]');
-    let next = rows.children.length;
-    const sync = () => { add.disabled = rows.children.length >= 5; };
+    // The first text sits above the settings; the rows here are the extra texts, so five in all means four here.
+    let next = rows.children.length + 1;
+    const sync = () => { add.disabled = rows.children.length >= 4; };
     add.addEventListener('click', () => {
-        if (rows.children.length >= 5) return;
+        if (rows.children.length >= 4) return;
         const row = template.content.firstElementChild.cloneNode(true);
         const index = String(next++);
         for (const input of row.querySelectorAll('[name]')) input.name = input.name.replace('__INDEX__', index);
@@ -986,6 +1052,13 @@ for (const editor of document.querySelectorAll('[data-mark-editor]')) {
             sync();
         }
     });
+    // Text copied from this page (its labels) pasted into a watermark: stop it before it reaches the videos.
+    editor.addEventListener('input', event => {
+        if (!event.target.matches('[data-mark-text]')) return;
+        event.target.setCustomValidity(MARK_PAGE_WORDS.some(word => event.target.value.includes(word))
+            ? 'متن صفحه (مثل «وزن قلم» یا «حذف این متن») در واترمارک چسبانده شده؛ فقط متن خود واترمارک بماند.' : '');
+    });
+    for (const text of editor.querySelectorAll('[data-mark-text]')) text.dispatchEvent(new Event('input', {bubbles: true}));
     sync();
 }
 

@@ -235,8 +235,8 @@ function watermarkEditor(string $index, string $text = '', array $style = []): v
     $name = 'marks[' . $index . ']';
     ?>
     <fieldset class="mark-row" data-mark-row>
-        <legend>متن واترمارک</legend>
-        <label>متن<input name="<?= e($name) ?>[text]" maxlength="180" value="<?= e($text) ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"></label>
+        <legend>متن دیگر</legend>
+        <label>متن<input name="<?= e($name) ?>[text]" maxlength="180" autocomplete="off" value="<?= e($text) ?>" data-mark-text placeholder="مثلاً نام دوره یا آدرس سایت شما"></label>
         <?php markStyleFields($name, $style); ?>
         <button type="button" class="plain small danger-text" data-mark-remove><?= icon('trash', 16) ?>حذف این متن</button>
     </fieldset>
@@ -1480,26 +1480,34 @@ if ($page === 'courses') {
                     <?php endforeach; ?>
                 </section>
 
-                <section class="card form-section">
-                    <h2><span class="step">۳</span>تعداد دستگاه</h2>
-                    <p class="muted">خریدار روی چند دستگاه در هر بستر می‌تواند ببیند. ۰ یعنی آن بستر بسته است. «همه» سقف کل دستگاه‌ها در همهٔ بسترهاست و بر بقیه مقدم است؛ مثلاً اگر هر بستر ۱ و همه ۱ باشد، خریدار فقط روی یک دستگاه (هر کدام که اول فعال شود) می‌بیند.</p>
-                    <?php deviceLimits($license ?? $licenseDefaults); ?>
+                <section class="card form-section" data-mark-editor>
+                    <h2><span class="step">۳</span>واترمارک</h2>
+                    <label>متن واترمارک<input name="marks[0][text]" maxlength="180" autocomplete="off" value="<?= e($licenseMarkTexts[0] ?? '') ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"><small>روی ویدئو، هر چند ثانیه یک‌جا، نشان داده می‌شود. خالی بماند یعنی بدون واترمارک.</small></label>
+                    <details class="mark-settings">
+                        <summary><?= icon('settings', 16) ?>تنظیمات واترمارک<?php if (count($licenseMarkTexts) > 1): ?> <small>(<?= fa(count($licenseMarkTexts) - 1) ?> متن دیگر)</small><?php endif; ?></summary>
+                        <div class="stack mark-settings-body">
+                            <?php markPositions($markAppearance['positions'] ?? array_keys(MARK_POSITIONS)); ?>
+                            <div class="mark-grid">
+                                <label>هر چند ثانیه جابه‌جا شود<input name="watermark_interval" type="number" min="5" max="120" required value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
+                                <label>فاصله از لبه (پیکسل)<input name="mark_margin" type="number" min="0" max="96" required value="<?= (int) ($markAppearance['margin'] ?? 12) ?>"></label>
+                            </div>
+                            <fieldset class="mark-row">
+                                <legend>ظاهر متن</legend>
+                                <?php markStyleFields('marks[0]', $markAppearance['styles'][0] ?? $markStyleDefault); ?>
+                            </fieldset>
+                            <div class="stack" data-mark-rows>
+                                <?php foreach (array_slice($licenseMarkTexts, 1, null, true) as $index => $text) watermarkEditor((string) $index, $text, $markAppearance['styles'][$index] ?? $markStyleDefault); ?>
+                            </div>
+                            <template data-mark-template><?php watermarkEditor('__INDEX__', '', $markStyleDefault); ?></template>
+                            <button type="button" class="secondary small" data-mark-add><?= icon('plus', 16) ?>متن دیگر</button>
+                        </div>
+                    </details>
                 </section>
 
                 <section class="card form-section">
-                    <details class="stack" data-mark-editor<?= $licenseMarkTexts ? ' open' : '' ?>>
-                        <summary><span class="step"><?= icon('drop', 15) ?></span>واترمارک <small class="muted">· اختیاری</small></summary>
-                        <?php markPositions($markAppearance['positions'] ?? array_keys(MARK_POSITIONS)); ?>
-                        <div class="mark-grid">
-                            <label>هر چند ثانیه جابه‌جا شود<input name="watermark_interval" type="number" min="5" max="120" required value="<?= (int) ($licenseMark['interval_seconds'] ?? 15) ?>"></label>
-                            <label>فاصله از لبه (پیکسل)<input name="mark_margin" type="number" min="0" max="96" required value="<?= (int) ($markAppearance['margin'] ?? 12) ?>"></label>
-                        </div>
-                        <div class="stack" data-mark-rows>
-                            <?php foreach ($licenseMarkTexts ?: [''] as $index => $text) watermarkEditor((string) $index, $text, $markAppearance['styles'][$index] ?? $markStyleDefault); ?>
-                        </div>
-                        <template data-mark-template><?php watermarkEditor('__INDEX__', '', $markStyleDefault); ?></template>
-                        <button type="button" class="secondary small" data-mark-add><?= icon('plus', 16) ?>متن دیگر</button>
-                    </details>
+                    <h2><span class="step">۴</span>تعداد دستگاه</h2>
+                    <p class="muted">خریدار روی چند دستگاه در هر بستر می‌تواند ببیند. ۰ یعنی آن بستر بسته است. «همه» سقف کل دستگاه‌ها در همهٔ بسترهاست و بر بقیه مقدم است؛ مثلاً اگر هر بستر ۱ و همه ۱ باشد، خریدار فقط روی یک دستگاه (هر کدام که اول فعال شود) می‌بیند.</p>
+                    <?php deviceLimits($license ?? $licenseDefaults); ?>
                 </section>
 
                 <section class="card form-section">

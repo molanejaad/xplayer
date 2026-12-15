@@ -120,6 +120,24 @@ try {
         }
         $action = $_POST['action'] ?? '';
         $target = (int) ($_POST['id'] ?? 0);
+        // A form that creates something is saved once: the same form sent again (a double click while the server
+        // was busy, a resend) opens the page it came from instead of making a second license, lesson or course.
+        // PHP holds the session while a request runs, so a second click waits here until the first has finished.
+        $once = is_string($_POST['once'] ?? null) && preg_match('/^[0-9a-f]{24}$/', $_POST['once']) ? $_POST['once'] : '';
+        $creates = ($target === 0 && in_array($action, ['license', 'lesson', 'chapter', 'course', 'mini_create'], true)) ||
+            in_array($action, ['batch_confirm', 'course_grant'], true);
+        if ($creates && $once !== '') {
+            $sent = $_SESSION['sent_forms'] ?? [];
+            if (in_array($once, $sent, true)) {
+                if ($action === 'license') go('licenses');
+                $back = parse_url((string) ($_SERVER['HTTP_REFERER'] ?? ''));
+                $backHost = ($back['host'] ?? '') . (isset($back['port']) ? ':' . $back['port'] : '');
+                header('Location: ' . ($backHost === ($_SERVER['HTTP_HOST'] ?? '') && isset($back['query']) ? '?' . $back['query'] : '?page=dashboard'), true, 303);
+                exit;
+            }
+            $_SESSION['sent_forms'] = array_slice([...$sent, $once], -100);
+            $sentForm = $once;
+        }
         if ($action === 'activate') {
             activate(field('key', 128));
             go('watch');
@@ -493,7 +511,14 @@ try {
                         'processing' => hlsAsset($source) !== null,
                     ];
                     $returnCourse = (int) ($_POST['return_course'] ?? 0);
-                    header("Location: ?page=courses&course=$returnCourse&chapter=$chapter&lesson=$lessonId#upload-result", true, 303);
+                    $next = "?page=courses&course=$returnCourse&chapter=$chapter&lesson=$lessonId#upload-result";
+                    if (($_SERVER['HTTP_X_VIDERO_UPLOAD'] ?? '') === '1') {
+                        // The upload page script opens the next page itself (see ui.js), so the result notice is kept for it.
+                        header('Content-Type: application/json; charset=utf-8');
+                        echo json_encode(['next' => $next], JSON_THROW_ON_ERROR);
+                        exit;
+                    }
+                    header("Location: $next", true, 303);
                     exit;
                 }
             }
@@ -632,8 +657,11 @@ try {
     }
 } catch (DomainException $exception) {
     $error = $exception->getMessage();
+    // The form was not saved: the same form may be sent again once it's corrected.
+    if (isset($sentForm)) $_SESSION['sent_forms'] = array_values(array_diff($_SESSION['sent_forms'] ?? [], [$sentForm]));
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
+    if (isset($sentForm)) $_SESSION['sent_forms'] = array_values(array_diff($_SESSION['sent_forms'] ?? [], [$sentForm]));
     http_response_code(503);
     $page = 'setup';
 }

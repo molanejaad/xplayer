@@ -643,6 +643,12 @@ a.license-tag { background: color-mix(in srgb, var(--tag-color, var(--navy)) 9%,
 .mark-row { display: grid; gap: 12px; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: #fafbfe; }
 .mark-row legend { float: right; width: 100%; margin-bottom: 0; font-size: .9rem; }
 .mark-row .plain { justify-self: start; }
+.form-section .mark-settings > summary { display: inline-flex; width: fit-content; gap: 8px; padding: 9px 16px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-size: .9rem; font-weight: 600; cursor: pointer; list-style: none; }
+.form-section .mark-settings > summary::-webkit-details-marker { display: none; }
+.form-section .mark-settings > summary::after { width: 7px; height: 7px; margin-inline-start: 4px; align-self: center; }
+.form-section .mark-settings > summary:hover { border-color: var(--navy); }
+.form-section .mark-settings > summary small { color: var(--muted); font-weight: 500; }
+.form-section .mark-settings[open] > summary { margin-bottom: 14px; }
 
 /* API */
 .narrow-card { max-width: 640px; }
@@ -1082,3 +1088,8 @@ video { display: block; width: 100%; background: #000; }
 .grant-hint { margin: -4px 28px 4px 0; font-size: .82rem; line-height: 1.7; }
 .grant-preview { margin: 0; padding: 12px 16px; border-radius: var(--r); background: var(--navy-50); color: var(--navy); font-weight: 600; }
 .grant-preview.error { background: var(--red-50); color: var(--red); }
+
+/* A form on its way to the server: the pressed button shows it is working (and can't be pressed twice). */
+form button[aria-busy="true"] { cursor: progress; opacity: .85; }
+form button[aria-busy="true"]::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-inline-start: 8px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; vertical-align: -2px; animation: busy-spin .7s linear infinite; }
+@keyframes busy-spin { to { transform: rotate(360deg); } }

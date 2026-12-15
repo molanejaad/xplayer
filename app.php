@@ -285,6 +285,8 @@ function backToCourse(int $course): never
 function form(string $action, array $values = []): void
 {
     echo '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">';
+    // Each rendered form gets its own id, so the server can tell a second send of the same form (see index.php).
+    echo '<input type="hidden" name="once" value="' . bin2hex(random_bytes(12)) . '">';
     foreach (['action' => $action] + $values as $name => $value) {
         echo '<input type="hidden" name="' . e($name) . '" value="' . e($value) . '">';
     }

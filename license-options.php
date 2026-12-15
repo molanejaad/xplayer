@@ -80,6 +80,11 @@ function readLicenseOptions(string $previousTags = ''): array
             throw new DomainException('متن واترمارک حداکثر ۱۸۰ حرف است.');
         }
         if (trim($text) === '') continue;
+        foreach (['وزن قلم', 'رنگ دورخط', 'حذف این متن', 'جای نمایش روی ویدئو', 'تنظیمات واترمارک'] as $word) {
+            if (str_contains($text, $word)) {
+                throw new DomainException('متن صفحه (مثل «وزن قلم» یا «حذف این متن») در واترمارک چسبانده شده؛ فقط متن خود واترمارک بماند.');
+            }
+        }
         $texts[] = trim($text);
         $styles[] = markStyle($mark);
     }
