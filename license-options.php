@@ -80,12 +80,19 @@ function readLicenseOptions(string $previousTags = ''): array
             throw new DomainException('متن واترمارک حداکثر ۱۸۰ حرف است.');
         }
         if (trim($text) === '') continue;
-        // Phrases of the license form itself, pasted beside a watermark by accident; the page catches more as you type.
+        // Phrases of the license form itself that got pasted beside a watermark: cut them off and keep the buyer's text
+        // (the page does the same as you type; this is for anything that slips past it).
+        $cut = null;
         foreach (['وزن قلم', 'رنگ دورخط', 'حذف این متن', 'جای نمایش روی ویدئو', 'تنظیمات واترمارک', 'هر بستر',
             'می‌تواند ببیند', 'تعداد دستگاه', 'خالی بماند', 'بدون واترمارک', 'هر چند ثانیه', 'نشان داده می‌شود',
             'دسترسی به دوره', 'نام یا عنوان لایسنس', 'خلاصهٔ دسترسی', 'لایسنس فعال است', 'ذخیرهٔ تغییرات'] as $word) {
-            if (str_contains($text, $word)) {
-                throw new DomainException('بخشی از متن همین صفحه کنار واترمارک چسبیده («' . $word . '»)؛ آن را پاک کنید تا فقط متن خود واترمارک بماند.');
+            $at = strpos($text, $word);
+            if ($at !== false && ($cut === null || $at < $cut)) $cut = $at;
+        }
+        if ($cut !== null) {
+            $text = preg_replace('/[\s،,.؛;:\-–—]+$/u', '', substr($text, 0, $cut)) ?? '';
+            if (preg_match_all('/\S/u', $text) < 3) {
+                throw new DomainException('متن واترمارک را دوباره بنویسید؛ فقط نام یا شمارهٔ خریدار.');
             }
         }
         if (preg_match_all('/\S/u', $text) < 3) {

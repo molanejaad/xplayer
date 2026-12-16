@@ -1069,40 +1069,30 @@ function markPageStart(value) {
     }
     return start;
 }
+/** Page text that ended up beside a watermark is dropped on the spot: the buyer's own text stays, nothing to clean by hand. */
+function cleanMarkText(field) {
+    const value = field.value;
+    const start = markPageStart(value);
+    if (start < 0) return;
+    let kept = value.slice(0, start).replace(/[\s،,.؛;:\-–—]+$/u, '').trim();
+    if (!kept) {
+        // The page text came first: keep the words that are not part of it.
+        const page = markPageCopy();
+        const words = [...value.matchAll(MARK_WORD)].map(word => word[0]);
+        const drop = new Set();
+        for (let i = 0; i + 3 <= words.length; i++) {
+            if (page.includes(' ' + words.slice(i, i + 3).join(' ') + ' ')) for (let j = i; j < i + 3; j++) drop.add(j);
+        }
+        kept = words.filter((word, index) => !drop.has(index) && !MARK_PAGE_WORDS.some(label => word.includes(label.split(' ')[0]))).join(' ');
+    }
+    field.value = kept;
+}
 function checkMarkText(field) {
-    const start = markPageStart(field.value);
-    let note = field.markNote;
-    if (start < 0) {
-        // A watermark of one or two letters can't name a buyer; the browser's own minlength only checks typed text.
-        const letters = field.value.match(/\S/gu)?.length ?? 0;
-        field.setCustomValidity(!letters && field.required ? 'متن واترمارک را بنویسید؛ دست‌کم ۳ حرف، مثلاً نام و شمارهٔ خریدار.'
-            : letters && letters < 3 ? 'متن واترمارک باید دست‌کم ۳ حرف باشد.' : '');
-        if (note) note.hidden = true;
-        return;
-    }
-    field.setCustomValidity('بخشی از متن همین صفحه کنار واترمارک چسبیده؛ «پاک کردن متن اضافه» را بزنید.');
-    if (!note) {
-        note = field.markNote = document.createElement('div');
-        note.className = 'notice error mark-warning';
-        note.setAttribute('role', 'alert');
-        note.append(document.createElement('span'));
-        const clean = document.createElement('button');
-        clean.type = 'button';
-        clean.className = 'secondary small';
-        clean.textContent = 'پاک کردن متن اضافه';
-        clean.addEventListener('click', () => {
-            const at = markPageStart(field.value);
-            if (at >= 0) field.value = field.value.slice(0, at).replace(/[\s،,.؛;:\-–—]+$/u, '').trim();
-            checkMarkText(field);
-            field.focus();
-        });
-        note.append(clean);
-        field.closest('label').after(note);
-    }
-    const extra = field.value.slice(start).trim();
-    note.firstElementChild.textContent = 'این متن از خود صفحه کنار واترمارک چسبیده و روی ویدئو هم دیده می‌شود: «'
-        + (extra.length > 60 ? extra.slice(0, 60) + '…' : extra) + '»';
-    note.hidden = false;
+    cleanMarkText(field);
+    // A watermark of one or two letters can't name a buyer; the browser's own minlength only checks typed text.
+    const letters = field.value.match(/\S/gu)?.length ?? 0;
+    field.setCustomValidity(!letters && field.required ? 'متن واترمارک را بنویسید؛ دست‌کم ۳ حرف، مثلاً نام و شمارهٔ خریدار.'
+        : letters && letters < 3 ? 'متن واترمارک باید دست‌کم ۳ حرف باشد.' : '');
 }
 for (const editor of document.querySelectorAll('[data-mark-editor]')) {
     const rows = editor.querySelector('[data-mark-rows]');
@@ -1126,7 +1116,17 @@ for (const editor of document.querySelectorAll('[data-mark-editor]')) {
             sync();
         }
     });
-    // Page text pasted beside a watermark: show it at once with a one-tap fix, and stop it before it reaches the videos.
+    // A paste puts in exactly what was copied, on one line (a phone can bring along more than the number).
+    editor.addEventListener('paste', event => {
+        const field = event.target;
+        const text = event.clipboardData?.getData('text/plain');
+        if (!field.matches?.('[data-mark-text]') || typeof text !== 'string') return;
+        event.preventDefault();
+        field.setRangeText(text.replace(/\s+/g, ' ').trim(), field.selectionStart, field.selectionEnd, 'end');
+        if (field.maxLength > 0 && field.value.length > field.maxLength) field.value = field.value.slice(0, field.maxLength);
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    // Page text that slips in some other way is dropped as you type.
     editor.addEventListener('input', event => {
         if (event.target.matches('[data-mark-text]')) checkMarkText(event.target);
     });
