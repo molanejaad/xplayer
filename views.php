@@ -1314,7 +1314,7 @@ if ($page === 'courses') {
     <?php endif; ?>
     <form method="get" class="filters">
         <input type="hidden" name="page" value="licenses">
-        <label class="search-field"><?= icon('search', 18) ?><span class="visually-hidden">جست‌وجو</span><input name="q" value="<?= e($search) ?>" placeholder="جست‌وجوی نام، شناسه یا تگ"></label>
+        <label class="search-field"><?= icon('search', 18) ?><span class="visually-hidden">جست‌وجو</span><input name="q" value="<?= e($search) ?>" placeholder="جست‌وجوی نام، واترمارک، شماره، شناسه یا تگ"></label>
         <select name="course" aria-label="دوره">
             <option value="">همهٔ دوره‌ها</option>
             <?php foreach ($filterCourses as $courseId => $title): ?>

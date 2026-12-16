@@ -788,14 +788,34 @@ try {
         $filters = ['n.publisher_id=?'];
         $params = [$publisher];
         if ($search !== '') {
-            $filters[] = '(n.label LIKE ? OR o.tag LIKE ?)';
-            array_push($params, "%$search%", "%$search%");
+            // Name, tag and watermark text, typed with Persian or English digits alike.
+            $latinDigits = ['۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+                '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9'];
+            $persianDigits = array_flip(array_slice($latinDigits, 0, 10, true));
+            $latinSearch = strtr($search, $latinDigits);
+            $searchParts = [];
+            foreach (array_unique([$search, $latinSearch, strtr($latinSearch, $persianDigits)]) as $term) {
+                $like = '%' . addcslashes($term, '%_\\') . '%';
+                $searchParts[] = 'n.label LIKE ? OR o.tag LIKE ? OR w.texts LIKE ?';
+                array_push($params, $like, $like, $like);
+            }
+            // A phone number matches however it was written: 0912…, +98 912 …, with spaces or dashes.
+            $phone = preg_replace('/[\s\-+()]+/u', '', $latinSearch);
+            if (preg_match('/\A\d{4,}\z/', $phone)) {
+                $phone = preg_replace('/\A(?:0098|98(?=\d{10}\z)|0)/', '', $phone);
+                $bare = static fn(string $column): string => "REPLACE(REPLACE(REPLACE(REPLACE($column,' ',''),'-',''),'(',''),')','')";
+                foreach (array_unique([$phone, strtr($phone, $persianDigits)]) as $digits) {
+                    $searchParts[] = $bare('n.label') . ' LIKE ? OR ' . $bare('w.texts') . ' LIKE ?';
+                    array_push($params, "%$digits%", "%$digits%");
+                }
+            }
             // The license id is an English-only column: on the server's MySQL comparing it with Persian text is an error,
             // so it joins the search only when what was typed looks like an id.
             if (preg_match('/\A[a-fA-F0-9]{24}\z/', $search)) {
-                $filters[count($filters) - 1] = '(n.label LIKE ? OR o.tag LIKE ? OR n.public_id=?)';
+                $searchParts[] = 'n.public_id=?';
                 $params[] = strtolower($search);
             }
+            $filters[] = '(' . implode(' OR ', $searchParts) . ')';
         }
         if (isset($filterCourses[$courseFilter])) {
             $filters[] = 'EXISTS (SELECT 1 FROM license_courses cf WHERE cf.license_id=n.id AND cf.course_id=?)';
@@ -810,7 +830,8 @@ try {
             (SELECT ' . ANDROID_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS android_used,
             (SELECT ' . WINDOWS_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS windows_used,
             (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
-            FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
+            FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id LEFT JOIN license_watermarks w ON w.license_id=n.id
+            WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
         unset($_SESSION['new_key']);
     }
