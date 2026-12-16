@@ -649,6 +649,9 @@ a.license-tag { background: color-mix(in srgb, var(--tag-color, var(--navy)) 9%,
 .form-section .mark-settings > summary:hover { border-color: var(--navy); }
 .form-section .mark-settings > summary small { color: var(--muted); font-weight: 500; }
 .form-section .mark-settings[open] > summary { margin-bottom: 14px; }
+.mark-warning { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.mark-warning[hidden] { display: none; }
+.mark-warning span { flex: 1 1 220px; overflow-wrap: anywhere; }
 
 /* API */
 .narrow-card { max-width: 640px; }

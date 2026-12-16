@@ -80,13 +80,23 @@ function readLicenseOptions(string $previousTags = ''): array
             throw new DomainException('متن واترمارک حداکثر ۱۸۰ حرف است.');
         }
         if (trim($text) === '') continue;
-        foreach (['وزن قلم', 'رنگ دورخط', 'حذف این متن', 'جای نمایش روی ویدئو', 'تنظیمات واترمارک'] as $word) {
+        // Phrases of the license form itself, pasted beside a watermark by accident; the page catches more as you type.
+        foreach (['وزن قلم', 'رنگ دورخط', 'حذف این متن', 'جای نمایش روی ویدئو', 'تنظیمات واترمارک', 'هر بستر',
+            'می‌تواند ببیند', 'تعداد دستگاه', 'خالی بماند', 'بدون واترمارک', 'هر چند ثانیه', 'نشان داده می‌شود',
+            'دسترسی به دوره', 'نام یا عنوان لایسنس', 'خلاصهٔ دسترسی', 'لایسنس فعال است', 'ذخیرهٔ تغییرات'] as $word) {
             if (str_contains($text, $word)) {
-                throw new DomainException('متن صفحه (مثل «وزن قلم» یا «حذف این متن») در واترمارک چسبانده شده؛ فقط متن خود واترمارک بماند.');
+                throw new DomainException('بخشی از متن همین صفحه کنار واترمارک چسبیده («' . $word . '»)؛ آن را پاک کنید تا فقط متن خود واترمارک بماند.');
             }
+        }
+        if (preg_match_all('/\S/u', $text) < 3) {
+            throw new DomainException('متن واترمارک باید دست‌کم ۳ حرف باشد.');
         }
         $texts[] = trim($text);
         $styles[] = markStyle($mark);
+    }
+    // Every license made in the panel carries a watermark: without one a screen recording can't be traced to its buyer.
+    if (!$texts) {
+        throw new DomainException('متن واترمارک را بنویسید؛ دست‌کم ۳ حرف، مثلاً نام و شمارهٔ خریدار.');
     }
     return [
         'tag' => $tagList,

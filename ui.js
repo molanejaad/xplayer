@@ -1029,7 +1029,81 @@ if (bulkManual) {
     });
 }
 
+// Text of this page that ends up beside a watermark text, pasted by accident (seen in Chrome and on iPhones):
+// three words in a row from the form's own labels and hints, or one of its labels glued to the next.
 const MARK_PAGE_WORDS = ['وزن قلم', 'رنگ دورخط', 'حذف این متن', 'جای نمایش روی ویدئو', 'تنظیمات واترمارک'];
+const MARK_WORD = /[^\s،,.؛;:!?«»()"'٪%\-–—]+/g;
+let markPageText = null;
+function markPageCopy() {
+    if (markPageText === null) {
+        const parts = [];
+        const form = document.querySelector('[data-license-form]') ?? document.body;
+        // Course, chapter and lesson names may well be part of a real watermark: only the form's own wording counts.
+        const named = node => node.closest('.license-aside') ||
+            (node.closest('section')?.querySelector('[name^="courses["]') && !node.matches('h2, .form-section > p'));
+        for (const node of form.querySelectorAll('h2, p, small, legend, summary, .field-label, .notice, .position-grid span')) {
+            if (!named(node)) parts.push(node.textContent);
+        }
+        for (const label of form.querySelectorAll('label')) {
+            if (named(label)) continue;
+            for (const child of label.childNodes) if (child.nodeType === Node.TEXT_NODE) parts.push(child.textContent);
+        }
+        markPageText = ' ' + parts.map(part => (part.match(MARK_WORD) ?? []).join(' ')).join(' ') + ' ';
+    }
+    return markPageText;
+}
+/** Where text of this page starts inside a watermark text (a character index), or -1. */
+function markPageStart(value) {
+    let start = -1;
+    for (const word of MARK_PAGE_WORDS) {
+        const at = value.indexOf(word);
+        if (at >= 0 && (start < 0 || at < start)) start = at;
+    }
+    const words = [...value.matchAll(MARK_WORD)];
+    const page = markPageCopy();
+    for (let i = 0; i + 3 <= words.length; i++) {
+        if (page.includes(' ' + words.slice(i, i + 3).map(word => word[0]).join(' ') + ' ')) {
+            if (start < 0 || words[i].index < start) start = words[i].index;
+            break;
+        }
+    }
+    return start;
+}
+function checkMarkText(field) {
+    const start = markPageStart(field.value);
+    let note = field.markNote;
+    if (start < 0) {
+        // A watermark of one or two letters can't name a buyer; the browser's own minlength only checks typed text.
+        const letters = field.value.match(/\S/gu)?.length ?? 0;
+        field.setCustomValidity(!letters && field.required ? 'متن واترمارک را بنویسید؛ دست‌کم ۳ حرف، مثلاً نام و شمارهٔ خریدار.'
+            : letters && letters < 3 ? 'متن واترمارک باید دست‌کم ۳ حرف باشد.' : '');
+        if (note) note.hidden = true;
+        return;
+    }
+    field.setCustomValidity('بخشی از متن همین صفحه کنار واترمارک چسبیده؛ «پاک کردن متن اضافه» را بزنید.');
+    if (!note) {
+        note = field.markNote = document.createElement('div');
+        note.className = 'notice error mark-warning';
+        note.setAttribute('role', 'alert');
+        note.append(document.createElement('span'));
+        const clean = document.createElement('button');
+        clean.type = 'button';
+        clean.className = 'secondary small';
+        clean.textContent = 'پاک کردن متن اضافه';
+        clean.addEventListener('click', () => {
+            const at = markPageStart(field.value);
+            if (at >= 0) field.value = field.value.slice(0, at).replace(/[\s،,.؛;:\-–—]+$/u, '').trim();
+            checkMarkText(field);
+            field.focus();
+        });
+        note.append(clean);
+        field.closest('label').after(note);
+    }
+    const extra = field.value.slice(start).trim();
+    note.firstElementChild.textContent = 'این متن از خود صفحه کنار واترمارک چسبیده و روی ویدئو هم دیده می‌شود: «'
+        + (extra.length > 60 ? extra.slice(0, 60) + '…' : extra) + '»';
+    note.hidden = false;
+}
 for (const editor of document.querySelectorAll('[data-mark-editor]')) {
     const rows = editor.querySelector('[data-mark-rows]');
     const add = editor.querySelector('[data-mark-add]');
@@ -1052,13 +1126,11 @@ for (const editor of document.querySelectorAll('[data-mark-editor]')) {
             sync();
         }
     });
-    // Text copied from this page (its labels) pasted into a watermark: stop it before it reaches the videos.
+    // Page text pasted beside a watermark: show it at once with a one-tap fix, and stop it before it reaches the videos.
     editor.addEventListener('input', event => {
-        if (!event.target.matches('[data-mark-text]')) return;
-        event.target.setCustomValidity(MARK_PAGE_WORDS.some(word => event.target.value.includes(word))
-            ? 'متن صفحه (مثل «وزن قلم» یا «حذف این متن») در واترمارک چسبانده شده؛ فقط متن خود واترمارک بماند.' : '');
+        if (event.target.matches('[data-mark-text]')) checkMarkText(event.target);
     });
-    for (const text of editor.querySelectorAll('[data-mark-text]')) text.dispatchEvent(new Event('input', {bubbles: true}));
+    for (const text of editor.querySelectorAll('[data-mark-text]')) checkMarkText(text);
     sync();
 }
 

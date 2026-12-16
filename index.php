@@ -781,7 +781,8 @@ try {
         $licensesNotice = $_SESSION['licenses_notice'] ?? '';
         unset($_SESSION['licenses_notice']);
         $filterCourses = batchCourses($publisher);
-        $search = is_string($_GET['q'] ?? null) ? trim(mb_substr($_GET['q'], 0, 200, 'UTF-8')) : '';
+        // The first 200 letters, whole; the live server has no mbstring, so no mb_substr.
+        $search = is_string($_GET['q'] ?? null) && preg_match('/\A.{0,200}/us', $_GET['q'], $searchMatch) ? trim($searchMatch[0]) : '';
         $courseFilter = (int) ($_GET['course'] ?? 0);
         $stateFilter = $_GET['state'] ?? '';
         $filters = ['n.publisher_id=?'];

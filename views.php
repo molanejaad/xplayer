@@ -236,7 +236,7 @@ function watermarkEditor(string $index, string $text = '', array $style = []): v
     ?>
     <fieldset class="mark-row" data-mark-row>
         <legend>متن دیگر</legend>
-        <label>متن<input name="<?= e($name) ?>[text]" maxlength="180" autocomplete="off" value="<?= e($text) ?>" data-mark-text placeholder="مثلاً نام دوره یا آدرس سایت شما"></label>
+        <label>متن<input name="<?= e($name) ?>[text]" minlength="3" maxlength="180" autocomplete="off" value="<?= e($text) ?>" data-mark-text placeholder="مثلاً نام دوره یا آدرس سایت شما"></label>
         <?php markStyleFields($name, $style); ?>
         <button type="button" class="plain small danger-text" data-mark-remove><?= icon('trash', 16) ?>حذف این متن</button>
     </fieldset>
@@ -1482,7 +1482,7 @@ if ($page === 'courses') {
 
                 <section class="card form-section" data-mark-editor>
                     <h2><span class="step">۳</span>واترمارک</h2>
-                    <label>متن واترمارک<input name="marks[0][text]" maxlength="180" autocomplete="off" value="<?= e($licenseMarkTexts[0] ?? '') ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"><small>روی ویدئو، هر چند ثانیه یک‌جا، نشان داده می‌شود. خالی بماند یعنی بدون واترمارک.</small></label>
+                    <label>متن واترمارک<input name="marks[0][text]" required minlength="3" maxlength="180" autocomplete="off" value="<?= e($licenseMarkTexts[0] ?? '') ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"><small>روی ویدئو، هر چند ثانیه یک‌جا، نشان داده می‌شود. دست‌کم ۳ حرف.</small></label>
                     <details class="mark-settings">
                         <summary><?= icon('settings', 16) ?>تنظیمات واترمارک<?php if (count($licenseMarkTexts) > 1): ?> <small>(<?= fa(count($licenseMarkTexts) - 1) ?> متن دیگر)</small><?php endif; ?></summary>
                         <div class="stack mark-settings-body">

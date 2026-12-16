@@ -124,6 +124,10 @@ function previewLicenseBatch(int $publisher, array $rows): array
                 }
                 if (trim($text) !== '') $watermarks[] = trim($text);
             }
+            // Every license carries a watermark, so a screen recording can be traced to its buyer.
+            if (!$watermarks || preg_match_all('/\S/u', $watermarks[0]) < 3) {
+                throw new DomainException('متن واترمارک را بنویسید؛ دست‌کم ۳ حرف، مثلاً نام و شمارهٔ خریدار.');
+            }
             if (!is_string($entry['voice'] ?? '')) {
                 throw new DomainException('کد واترمارک صوتی را به صورت متن وارد کنید.');
             }

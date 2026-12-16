@@ -11,6 +11,38 @@ function apiResponse(array $body, int $status = 200): never
     exit;
 }
 
+/** The watermark text the shop sent, checked; null when it sent none. */
+function apiWatermark(array $payload): ?string
+{
+    if (!array_key_exists('watermark', $payload)) return null;
+    $text = $payload['watermark'];
+    if (!is_string($text) || strlen($text) > 720 || preg_match_all('/./us', $text) > 180 || preg_match_all('/\S/u', $text) < 3) {
+        throw new DomainException('متن واترمارک (watermark) باید بین ۳ تا ۱۸۰ حرف باشد.');
+    }
+    return trim($text);
+}
+
+/** A watermark made from what the shop knows of the buyer: the license title, then the contact, then the order number. */
+function apiBuyerWatermark(array $input, mixed $order): string
+{
+    $text = trim($input['label'] . ' ' . $input['viewer_contact']);
+    if (preg_match_all('/\S/u', $text) < 3 && is_string($order)) $text = trim($text . ' ' . trim($order));
+    if (preg_match_all('/\S/u', $text) < 3) $text = 'خریدار ' . $text;
+    preg_match('/\A.{0,180}/us', $text, $cut);
+    return trim($cut[0]);
+}
+
+/** Every license from the shop carries a watermark: a sent one replaces the first text; a made one only fills an empty license. */
+function apiSaveWatermark(int $publisher, int $license, string $text, bool $replace): void
+{
+    $texts = json_decode(row('SELECT texts FROM license_watermarks WHERE license_id=?', [$license])['texts'] ?? '[]', true) ?: [];
+    if ($texts && !$replace) return;
+    $texts[0] = $text;
+    query('INSERT INTO license_watermarks (license_id,texts,interval_seconds) VALUES (?,?,?) ON DUPLICATE KEY UPDATE texts=VALUES(texts)',
+        [$license, json_encode(array_values($texts), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            (int) batchDefaults($publisher)['watermark_interval']]);
+}
+
 function apiLicense(int $publisher, mixed $reference): array
 {
     if (!is_string($reference) || !preg_match('/\A[a-f0-9]{24}\z/', $reference)) {
@@ -115,6 +147,7 @@ try {
             'device_limits' => platformLimits($license),
             'total_device_limit' => (int) $license['total_device_limit'],
             'enabled' => (bool) $license['enabled'],
+            'watermark' => (json_decode(row('SELECT texts FROM license_watermarks WHERE license_id=?', [$license['id']])['texts'] ?? '[]', true) ?: [null])[0],
             'courses' => $courses,
         ]);
     }
@@ -144,8 +177,10 @@ try {
         || ($id && $order !== null)) {
         throw new DomainException('برای صدور لایسنس شمارهٔ سفارش ثابت وارد کنید. برای ویرایش آن را حذف کنید.');
     }
-    $fingerprint = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
-    $result = transaction(function () use ($publisher, $hash, $id, $order, $fingerprint, $input) {
+    $watermark = apiWatermark($payload);
+    // A sent watermark is part of the order; shops that send none keep the fingerprints their old orders had.
+    $fingerprint = hash('sha256', json_encode($watermark === null ? $input : $input + ['watermark' => $watermark], JSON_THROW_ON_ERROR));
+    $result = transaction(function () use ($publisher, $hash, $id, $order, $fingerprint, $input, $watermark) {
         if (!row('SELECT publisher_id FROM publisher_api_keys WHERE publisher_id=? AND token_hash=? FOR UPDATE', [$publisher, $hash])) {
             return ['status' => 401, 'body' => ['error' => 'invalid_api_key']];
         }
@@ -162,6 +197,7 @@ try {
             }
         }
         $issued = writeLicense($publisher, $id, $input);
+        apiSaveWatermark($publisher, (int) $issued['id'], $watermark ?? apiBuyerWatermark($input, $order), $watermark !== null);
         if (!$id) {
             query('INSERT INTO api_license_orders (publisher_id,order_id,request_hash,license_id) VALUES (?,?,?,?)',
                 [$publisher, $order, $fingerprint, $issued['id']]);
