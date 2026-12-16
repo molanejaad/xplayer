@@ -781,14 +781,20 @@ try {
         $licensesNotice = $_SESSION['licenses_notice'] ?? '';
         unset($_SESSION['licenses_notice']);
         $filterCourses = batchCourses($publisher);
-        $search = is_string($_GET['q'] ?? null) ? trim(substr($_GET['q'], 0, 200)) : '';
+        $search = is_string($_GET['q'] ?? null) ? trim(mb_substr($_GET['q'], 0, 200, 'UTF-8')) : '';
         $courseFilter = (int) ($_GET['course'] ?? 0);
         $stateFilter = $_GET['state'] ?? '';
         $filters = ['n.publisher_id=?'];
         $params = [$publisher];
         if ($search !== '') {
-            $filters[] = '(n.label LIKE ? OR n.public_id=? OR o.tag LIKE ?)';
-            array_push($params, "%$search%", $search, "%$search%");
+            $filters[] = '(n.label LIKE ? OR o.tag LIKE ?)';
+            array_push($params, "%$search%", "%$search%");
+            // The license id is an English-only column: on the server's MySQL comparing it with Persian text is an error,
+            // so it joins the search only when what was typed looks like an id.
+            if (preg_match('/\A[a-fA-F0-9]{24}\z/', $search)) {
+                $filters[count($filters) - 1] = '(n.label LIKE ? OR o.tag LIKE ? OR n.public_id=?)';
+                $params[] = strtolower($search);
+            }
         }
         if (isset($filterCourses[$courseFilter])) {
             $filters[] = 'EXISTS (SELECT 1 FROM license_courses cf WHERE cf.license_id=n.id AND cf.course_id=?)';
