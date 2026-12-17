@@ -21,7 +21,7 @@ namespace Videro.Windows
     internal sealed class PlayerService
     {
         // Raise this with every release, together with app_releases.windows.minimum_version on the server.
-        public const int Version = 7;
+        public const int Version = 8;
         // SHA-256 of this program file. The server accepts only the released build's, so a changed copy is sent to update.
         private static readonly string Build = OwnHash();
 

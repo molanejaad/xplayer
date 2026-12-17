@@ -3,6 +3,8 @@ package ir.xplayer.android;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -38,6 +40,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -48,7 +51,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -250,6 +255,83 @@ public final class PlayerActivity extends Activity {
         view.setGravity(Gravity.START);
         view.setTypeface(bold ? PlayerActivity.bold : regular);
         return view;
+    }
+
+    // ---------- Lesson descriptions ----------
+    // Like lessonAbout() on the site: the lines between [باکس] and [/باکس] show in a frame with a «کپی»
+    // button. Every line takes its own direction, and all of the text can be selected and copied.
+
+    /** The description split into parts: {"box" or "text", body}, without empty parts. */
+    static List<String[]> descriptionParts(String text) {
+        List<String[]> parts = new ArrayList<>();
+        List<String> plain = new ArrayList<>();
+        List<String> box = null;
+        for (String line : (text == null ? "" : text).split("\r\n|\r|\n", -1)) {
+            String mark = line.trim();
+            if (box == null && mark.equals("[باکس]")) { addPart(parts, "text", plain); plain = new ArrayList<>(); box = new ArrayList<>(); }
+            else if (box != null && mark.equals("[/باکس]")) { addPart(parts, "box", box); box = null; }
+            else if (box != null) box.add(line);
+            else plain.add(line);
+        }
+        if (box != null) addPart(parts, "box", box);
+        addPart(parts, "text", plain);
+        return parts;
+    }
+
+    private static void addPart(List<String[]> parts, String kind, List<String> lines) {
+        String body = TextUtils.join("\n", lines).replaceAll("^[\r\n]+|[\r\n]+$", "");
+        if (!body.trim().isEmpty()) parts.add(new String[]{kind, body});
+    }
+
+    /** The description as plain text, without the box marks (for the locked-lesson message). */
+    static String descriptionPlain(String text) {
+        List<String> bodies = new ArrayList<>();
+        for (String[] part : descriptionParts(text)) bodies.add(part[1]);
+        return TextUtils.join("\n\n", bodies);
+    }
+
+    private TextView descriptionText(String value, int color) {
+        TextView view = text(value, 14, color, false);
+        view.setLineSpacing(dp(3), 1f);
+        view.setTextIsSelectable(true);
+        return view;
+    }
+
+    /** The lesson description, or null when there is none. */
+    private LinearLayout description(String value) {
+        List<String[]> parts = descriptionParts(value);
+        if (parts.isEmpty()) return null;
+        LinearLayout column = column();
+        for (String[] part : parts) {
+            if (part[0].equals("text")) { add(column, descriptionText(part[1], TEXT), 8); continue; }
+            LinearLayout box = column();
+            box.setBackground(rounded(NAVY50, 12, LINE));
+            box.setPadding(dp(12), dp(8), dp(12), dp(12));
+            String body = part[1];
+            TextView copy = text("کپی", 13, NAVY, true);
+            copy.setGravity(Gravity.CENTER);
+            copy.setBackground(rounded(SURFACE, 8, LINE));
+            copy.setPadding(dp(14), dp(4), dp(14), dp(4));
+            copy.setContentDescription("کپی متن این باکس");
+            copy.setClickable(true);
+            copy.setFocusable(true);
+            copy.setOnClickListener(v -> {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (clipboard == null) return;
+                clipboard.setPrimaryClip(ClipData.newPlainText("ویدرو", body));
+                copy.setText("کپی شد ✓");
+                // Android 13 and later show their own note for every copy.
+                if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "کپی شد", Toast.LENGTH_SHORT).show();
+                copy.postDelayed(() -> copy.setText("کپی"), 1600);
+            });
+            LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+            copyParams.gravity = Gravity.END;
+            copyParams.bottomMargin = dp(6);
+            box.addView(copy, copyParams);
+            box.addView(descriptionText(body, NAVY));
+            add(column, box, 10);
+        }
+        return column;
     }
 
     private TextView button(String label, boolean primary, Runnable action) {
@@ -551,7 +633,7 @@ public final class PlayerActivity extends Activity {
         line.setOnClickListener(v -> {
             if (allowed) { openLesson(course, lesson); return; }
             // The publisher's own message for locked lessons, written in the course settings.
-            String reason = lesson.optString("description");
+            String reason = descriptionPlain(lesson.optString("description"));
             new AlertDialog.Builder(this).setTitle("این قسمت برای کلید تو باز نیست")
                 .setMessage((reason.isEmpty() ? "" : reason + "\n\n") + contact)
                 .setPositiveButton("باشه", null).show();
@@ -618,8 +700,8 @@ public final class PlayerActivity extends Activity {
         screen(lesson.optString("title"), true, () -> showCourse(course));
         LinearLayout page = card();
         page.setPadding(dp(18), dp(16), dp(18), dp(16));
-        String description = lesson.optString("description");
-        if (!description.isEmpty()) add(page, text(description, 14, MUTED, false));
+        LinearLayout description = description(lesson.optString("description"));
+        if (description != null) add(page, description, 4);
         if (content.optString("kind").equals("text")) {
             TextView rich = text("", 16, TEXT, false);
             rich.setLineSpacing(dp(5), 1f);
@@ -657,8 +739,8 @@ public final class PlayerActivity extends Activity {
         String status = exam.optString("status");
         if (status.equals("taking")) { showExamSheet(course, lesson, exam, request, skew); return; }
         LinearLayout page = card();
-        String description = lesson.optString("description");
-        if (!description.isEmpty()) add(page, text(description, 14, MUTED, false), 12);
+        LinearLayout description = description(lesson.optString("description"));
+        if (description != null) add(page, description, 8);
         int pass = exam.optInt("pass", 50);
         JSONObject result = exam.optJSONObject("result");
         if (result != null) {
@@ -1002,6 +1084,16 @@ public final class PlayerActivity extends Activity {
         add(about, title, 4);
         playbackStatus = text("در حال دریافت ویدئو…", 13, MUTED, false);
         add(about, playbackStatus, 0);
+        LinearLayout description = description(lesson.optString("description"));
+        if (description != null) {
+            View rule = new View(this);
+            rule.setBackgroundColor(LINE);
+            LinearLayout.LayoutParams ruleParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            ruleParams.topMargin = dp(12);
+            ruleParams.bottomMargin = dp(12);
+            about.addView(rule, ruleParams);
+            add(about, description, 0);
+        }
         View support = supportLine(course);
         if (support != null) add(about, support, 0);
         info = about;

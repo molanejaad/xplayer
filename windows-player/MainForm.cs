@@ -38,6 +38,15 @@ namespace Videro.Windows
         // Course support (Telegram id, phone or link) the publisher wrote in the course settings.
         private readonly Label support = new Label();
         private string supportText = "";
+        // The lesson description: a panel under the video that the «توضیحات» button opens and closes.
+        // Once opened it stays open for the next lessons, until the viewer closes it.
+        private readonly DescriptionView about = new DescriptionView();
+        private readonly Card aboutCard = new Card();
+        private readonly Panel aboutSlot = new Panel();
+        private readonly FlatButton aboutToggle = FlatButton.Quiet("توضیحات");
+        private TableLayoutPanel mainGrid;
+        private string aboutText = "";
+        private bool aboutOpen;
         private readonly Label timing = new Label();
         private string shownMark;
         private static readonly string[] WatermarkPositions = {
@@ -230,9 +239,11 @@ namespace Videro.Windows
 
         private Control BuildMain()
         {
-            var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, BackColor = Theme.Background };
+            var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, BackColor = Theme.Background };
+            mainGrid = main;
             main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             main.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
 
             videoBox.Dock = DockStyle.Fill;
             videoBox.BackColor = Theme.Navy900;
@@ -351,10 +362,27 @@ namespace Videro.Windows
             support.AutoEllipsis = true;
             support.Cursor = Cursors.Hand;
             support.Click += (sender, args) => UseSupport();
+            aboutSlot.Dock = DockStyle.Left;
+            aboutSlot.Width = 150;
+            aboutSlot.BackColor = Theme.Surface;
+            aboutSlot.Visible = false;
+            aboutToggle.Size = new Size(136, 34);
+            aboutToggle.AccessibleName = "نمایش توضیحات قسمت";
+            aboutToggle.Click += (sender, args) => { aboutOpen = !aboutOpen; LayoutAbout(); };
+            aboutSlot.Controls.Add(aboutToggle);
+            aboutSlot.Resize += (sender, args) => aboutToggle.Location = new Point((aboutSlot.Width - aboutToggle.Width) / 2, (aboutSlot.Height - aboutToggle.Height) / 2);
             info.Controls.Add(heading);
             info.Controls.Add(eyebrow);
+            info.Controls.Add(aboutSlot);
             info.Controls.Add(support);
             main.Controls.Add(info, 0, 1);
+            aboutCard.Dock = DockStyle.Fill;
+            aboutCard.Margin = new Padding(0, 12, 0, 0);
+            aboutCard.Padding = new Padding(4);
+            aboutCard.Visible = false;
+            about.Dock = DockStyle.Fill;
+            aboutCard.Controls.Add(about);
+            main.Controls.Add(aboutCard, 0, 2);
             ShowLesson(null);
             ShowMessage("یک قسمت را از فهرست دوره‌ها انتخاب کن.", false);
             return main;
@@ -379,7 +407,7 @@ namespace Videro.Windows
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             // Player shortcuts, except while typing the license key.
-            if (!activation.Focused && !updateRequired)
+            if (!activation.Focused && !updateRequired && !about.ContainsFocus)
             {
                 switch (keyData)
                 {
@@ -507,7 +535,7 @@ namespace Videro.Windows
                 SetPlayerButtons(false);
                 // The publisher's own message for locked lessons, written in the course settings.
                 string contact = PlayerService.Text(item, "course_contact");
-                string reason = PlayerService.Text(item, "description");
+                string reason = DescriptionView.Plain(PlayerService.Text(item, "description"));
                 ShowMessage((reason.Length == 0 ? "" : reason + "\n\n") +
                     (contact.Length == 0 ? "این قسمت برای کلید تو باز نیست." : contact), false);
                 return;
@@ -522,6 +550,31 @@ namespace Videro.Windows
             supportText = item == null ? "" : PlayerService.Text(item, "course_support").Trim();
             support.Text = "پشتیبانی دوره\n" + Isolated(supportText);
             support.Visible = supportText.Length > 0;
+            string description = item == null || PlayerService.Text(item, "allowed") != "True" ? "" : PlayerService.Text(item, "description").Trim();
+            if (description != aboutText)
+            {
+                aboutText = description;
+                about.ShowText(aboutText);
+            }
+            LayoutAbout();
+        }
+
+        // The video gives up part of its height to the description only while the panel is open.
+        private void LayoutAbout()
+        {
+            if (mainGrid == null) return;
+            bool has = aboutText.Length > 0;
+            bool show = has && aboutOpen && !full;
+            aboutSlot.Visible = has && !full;
+            aboutToggle.Text = aboutOpen ? "بستن توضیحات" : "توضیحات";
+            aboutToggle.AccessibleName = aboutOpen ? "بستن توضیحات قسمت" : "نمایش توضیحات قسمت";
+            mainGrid.SuspendLayout();
+            mainGrid.RowStyles[0].Height = show ? 58 : 100;
+            mainGrid.RowStyles[2].SizeType = show ? SizeType.Percent : SizeType.Absolute;
+            mainGrid.RowStyles[2].Height = show ? 42 : 0;
+            aboutCard.Visible = show;
+            mainGrid.ResumeLayout();
+            RoundVideo();
         }
 
         // Keeps "@id", phone numbers and links in their own left-to-right order inside the Persian label.
@@ -802,6 +855,7 @@ namespace Videro.Windows
             body.Padding = full ? Padding.Empty : new Padding(12);
             ((TableLayoutPanel) videoBox.Parent).RowStyles[1].Height = full ? 0 : 96;
             info.Visible = !full;
+            LayoutAbout();
             FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
             WindowState = full ? FormWindowState.Maximized : FormWindowState.Normal;
             ResumeLayout();
