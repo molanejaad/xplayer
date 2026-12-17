@@ -98,6 +98,12 @@ public final class PlayerActivity extends Activity {
     private HlsCacheStream stream;
     private SurfaceView surface;
     private AspectFrame frame;
+    // The control bar and the box it lives in outside fullscreen. In fullscreen it sits over the picture instead,
+    // and slides down after a few seconds of playback without a touch.
+    private LinearLayout controls;
+    private LinearLayout playerBox;
+    private boolean controlsShown = true;
+    private final Runnable hideControls = () -> setControlsShown(false);
     private View info;
     private SeekBar seek;
     private IconButton play;
@@ -627,7 +633,21 @@ public final class PlayerActivity extends Activity {
         title.setPadding(dp(12), 0, dp(8), 0);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        line.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        // A lesson with a description says so in the list, so the buyer knows before opening it.
+        if (allowed && !descriptionParts(lesson.optString("description")).isEmpty()) {
+            LinearLayout titles = column();
+            titles.addView(title);
+            TextView tag = text("دارای توضیحات", 11, 0xffc44a00, true);
+            tag.setBackground(rounded(0xfffff1e8, 6, 0));
+            tag.setPadding(dp(8), dp(1), dp(8), dp(2));
+            LinearLayout.LayoutParams tagParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tagParams.setMarginStart(dp(12));
+            tagParams.topMargin = dp(4);
+            titles.addView(tag, tagParams);
+            line.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        } else {
+            line.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
         line.addView(text(!allowed ? "قفل" : kind.equals("text") ? "متن" : kind.equals("link") ? "لینک" : kind.equals("exam") ? "آزمون" : "ویدئو", 12, FAINT, false));
         line.setClickable(true);
         line.setOnClickListener(v -> {
@@ -1009,6 +1029,7 @@ public final class PlayerActivity extends Activity {
         if (allowRecording) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
 
         LinearLayout player = column();
+        playerBox = player;
         player.setBackground(rounded(NAVY900, 18, 0));
         player.setClipToOutline(true);
         frame = new AspectFrame(this);
@@ -1022,12 +1043,13 @@ public final class PlayerActivity extends Activity {
         watermark.setShadowLayer(dp(2), 0, dp(1), 0x73000000);
         watermark.setVisibility(View.GONE);
         frame.addView(watermark, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-        frame.setOnClickListener(v -> togglePlay());
+        frame.setOnClickListener(v -> { if (full) setControlsShown(!controlsShown); else togglePlay(); });
         player.addView(frame, new LinearLayout.LayoutParams(-1, -2));
         loadWatermark(content);
 
         // The control bar, left to right like the web player.
-        LinearLayout controls = column();
+        controls = column();
+        controlsShown = true;
         controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         controls.setPadding(dp(8), dp(2), dp(8), dp(8));
         seek = new SeekBar(this);
@@ -1096,8 +1118,14 @@ public final class PlayerActivity extends Activity {
         }
         View support = supportLine(course);
         if (support != null) add(about, support, 0);
-        info = about;
-        add(body, about, 0);
+        // The video screen itself does not scroll, so the card under the video scrolls on its own:
+        // a long description with boxes is read to the end without moving the video.
+        ScrollView aboutScroll = new ScrollView(this);
+        aboutScroll.setClipToPadding(false);
+        aboutScroll.setVerticalScrollBarEnabled(false);
+        aboutScroll.addView(about, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        info = aboutScroll;
+        body.addView(aboutScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         surface.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) { if (PlayerActivity.this.player != null) PlayerActivity.this.player.setDisplay(holder); }
@@ -1165,6 +1193,7 @@ public final class PlayerActivity extends Activity {
                 lastPosition = 0;
                 rememberPosition();
                 play.setGlyph(IconButton.PLAY, "پخش");
+                if (full) setControlsShown(true);
                 flushWatchTime();
             });
             player.setOnInfoListener((media, code, extra) -> {
@@ -1203,6 +1232,7 @@ public final class PlayerActivity extends Activity {
             play.setGlyph(IconButton.PLAY, "پخش");
             rememberPosition();
             flushWatchTime();
+            if (full) setControlsShown(true);
         } else {
             if (watermarkReplay && markPositions.length > 1) {
                 watermarkStart = (watermarkStart + 1 + watermarkRandom.nextInt(markPositions.length - 1)) % markPositions.length;
@@ -1381,6 +1411,65 @@ public final class PlayerActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(full ? View.SYSTEM_UI_FLAG_FULLSCREEN |
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : lightBars());
         shell.requestApplyInsets();
+        placeControls();
+    }
+
+    /** Fullscreen: the controls over the bottom of the picture, on a dark fade. Otherwise: under the picture. */
+    private void placeControls() {
+        if (controls == null || frame == null || playerBox == null) return;
+        timer.removeCallbacks(hideControls);
+        ViewGroup parent = (ViewGroup) controls.getParent();
+        if (parent != null) parent.removeView(controls);
+        controls.animate().cancel();
+        controls.setTranslationY(0);
+        controls.setAlpha(1f);
+        controls.setVisibility(View.VISIBLE);
+        controlsShown = true;
+        if (full) {
+            controls.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xcc000000, 0x00000000}));
+            controls.setPadding(dp(16), dp(36), dp(16), dp(12));
+            frame.addView(controls, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        } else {
+            controls.setBackground(null);
+            controls.setPadding(dp(8), dp(2), dp(8), dp(8));
+            playerBox.addView(controls);
+        }
+        scheduleHide();
+    }
+
+    /** Hides the fullscreen controls in a few seconds, only while the video plays. */
+    private void scheduleHide() {
+        timer.removeCallbacks(hideControls);
+        if (!full || !controlsShown || !prepared || player == null) return;
+        try { if (!player.isPlaying()) return; } catch (IllegalStateException e) { return; }
+        timer.postDelayed(hideControls, 3500);
+    }
+
+    private void setControlsShown(boolean shown) {
+        if (controls == null) return;
+        if (!full) shown = true;
+        controlsShown = shown;
+        timer.removeCallbacks(hideControls);
+        controls.animate().cancel();
+        if (shown) {
+            controls.setVisibility(View.VISIBLE);
+            controls.animate().translationY(0).alpha(1f).setDuration(200).start();
+            scheduleHide();
+        } else {
+            controls.animate().translationY(controls.getHeight()).alpha(0f).setDuration(260)
+                .withEndAction(() -> { if (!controlsShown) controls.setVisibility(View.INVISIBLE); }).start();
+        }
+    }
+
+    // Any touch on the fullscreen controls (a button, the seek bar) starts the wait again; a pause keeps them up.
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        boolean handled = super.dispatchTouchEvent(event);
+        if (full && controlsShown) {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) timer.removeCallbacks(hideControls);
+            if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) scheduleHide();
+        }
+        return handled;
     }
 
     private void closePlayback() {
@@ -1388,6 +1477,7 @@ public final class PlayerActivity extends Activity {
         generation++;
         if (full) toggleFullscreen();
         timer.removeCallbacks(tick);
+        timer.removeCallbacks(hideControls);
         if (prepared && player != null) {
             try { if (player.isPlaying()) lastPosition = player.getCurrentPosition(); }
             catch (IllegalStateException ignored) { }

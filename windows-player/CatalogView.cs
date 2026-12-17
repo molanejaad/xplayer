@@ -191,6 +191,8 @@ namespace Videro.Windows
             private readonly int number;
             private readonly bool allowed;
             private readonly string kind;
+            // The lesson has a description: the row says so under its title.
+            private readonly bool described;
             private bool current;
             private bool hover;
 
@@ -202,9 +204,10 @@ namespace Videro.Windows
                 string type = PlayerService.Text(item, "kind");
                 kind = !allowed ? "قفل" : type == "text" ? "متن" : type == "link" ? "لینک ↗" : type == "exam" ? "آزمون" : "ویدئو";
                 Text = PlayerService.Text(item, "title");
-                AccessibleName = Text + (allowed ? "" : "، قفل");
+                described = allowed && DescriptionView.Parts(PlayerService.Text(item, "description")).Count > 0;
+                AccessibleName = Text + (allowed ? "" : "، قفل") + (described ? "، دارای توضیحات" : "");
                 Dock = DockStyle.Top;
-                Height = 46;
+                Height = described ? 62 : 46;
                 Font = Theme.Font(9.5f);
                 Cursor = Cursors.Hand;
                 TabStop = true;
@@ -252,10 +255,22 @@ namespace Videro.Windows
                         allowed ? Theme.Navy : Theme.Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
                 Color ink = current ? Color.White : allowed ? Theme.Text : Theme.Faint;
-                var title = new Rectangle(70, 0, (int) badge.X - 78, Height);
+                var title = described ? new Rectangle(70, 5, (int) badge.X - 78, 28) : new Rectangle(70, 0, (int) badge.X - 78, Height);
                 TextRenderer.DrawText(g, Text, current ? Theme.Font(9.5f, FontStyle.Bold) : Font, title, ink,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                if (described)
+                {
+                    const string label = "دارای توضیحات";
+                    Font tagFont = Theme.Font(7.5f, FontStyle.Bold);
+                    int width = TextRenderer.MeasureText(label, tagFont).Width + 12;
+                    var tag = new RectangleF(title.Right - width, 34, width, 20);
+                    using (var path = Theme.Rounded(tag, 6))
+                    using (var brush = new SolidBrush(current ? Theme.Orange : Theme.Orange50))
+                        g.FillPath(brush, path);
+                    TextRenderer.DrawText(g, label, tagFont, Rectangle.Round(tag), current ? Color.White : Theme.Orange600,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft | TextFormatFlags.SingleLine);
+                }
                 TextRenderer.DrawText(g, kind, Theme.Font(8), new Rectangle(10, 0, 58, Height),
                     current ? Color.FromArgb(200, 255, 255, 255) : Theme.Faint,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);

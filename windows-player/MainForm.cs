@@ -43,10 +43,11 @@ namespace Videro.Windows
         private readonly DescriptionView about = new DescriptionView();
         private readonly Card aboutCard = new Card();
         private readonly Panel aboutSlot = new Panel();
-        private readonly FlatButton aboutToggle = FlatButton.Quiet("توضیحات");
+        private readonly FlatButton aboutToggle = FlatButton.Primary("توضیحات");
         private TableLayoutPanel mainGrid;
         private string aboutText = "";
-        private bool aboutOpen;
+        // Open from the start, so the buyer sees the publisher's notes; closing it keeps it closed for the next lessons.
+        private bool aboutOpen = true;
         private readonly Label timing = new Label();
         private string shownMark;
         private static readonly string[] WatermarkPositions = {
@@ -366,7 +367,7 @@ namespace Videro.Windows
             aboutSlot.Width = 150;
             aboutSlot.BackColor = Theme.Surface;
             aboutSlot.Visible = false;
-            aboutToggle.Size = new Size(136, 34);
+            aboutToggle.Size = new Size(140, 36);
             aboutToggle.AccessibleName = "نمایش توضیحات قسمت";
             aboutToggle.Click += (sender, args) => { aboutOpen = !aboutOpen; LayoutAbout(); };
             aboutSlot.Controls.Add(aboutToggle);
@@ -382,6 +383,20 @@ namespace Videro.Windows
             aboutCard.Visible = false;
             about.Dock = DockStyle.Fill;
             aboutCard.Controls.Add(about);
+            // The heading of the panel, with a short orange line under it.
+            var aboutHeading = new Label
+            {
+                Text = "توضیحات این قسمت", Dock = DockStyle.Top, Height = 40, BackColor = Theme.Surface, ForeColor = Theme.Navy,
+                Font = Theme.Font(11, FontStyle.Bold), TextAlign = ContentAlignment.MiddleRight, RightToLeft = RightToLeft.No,
+                Padding = new Padding(0, 6, 18, 0)
+            };
+            aboutHeading.Paint += (sender, args) =>
+            {
+                int width = TextRenderer.MeasureText(aboutHeading.Text, aboutHeading.Font).Width;
+                using (var brush = new SolidBrush(Theme.Orange))
+                    args.Graphics.FillRectangle(brush, aboutHeading.Width - 18 - Math.Min(width, 60), aboutHeading.Height - 4, Math.Min(width, 60), 3);
+            };
+            aboutCard.Controls.Add(aboutHeading);
             main.Controls.Add(aboutCard, 0, 2);
             ShowLesson(null);
             ShowMessage("یک قسمت را از فهرست دوره‌ها انتخاب کن.", false);
@@ -569,9 +584,9 @@ namespace Videro.Windows
             aboutToggle.Text = aboutOpen ? "بستن توضیحات" : "توضیحات";
             aboutToggle.AccessibleName = aboutOpen ? "بستن توضیحات قسمت" : "نمایش توضیحات قسمت";
             mainGrid.SuspendLayout();
-            mainGrid.RowStyles[0].Height = show ? 58 : 100;
+            mainGrid.RowStyles[0].Height = show ? 64 : 100;
             mainGrid.RowStyles[2].SizeType = show ? SizeType.Percent : SizeType.Absolute;
-            mainGrid.RowStyles[2].Height = show ? 42 : 0;
+            mainGrid.RowStyles[2].Height = show ? 36 : 0;
             aboutCard.Visible = show;
             mainGrid.ResumeLayout();
             RoundVideo();
