@@ -403,6 +403,47 @@ try {
             });
             backToCourse((int) ($_POST['return_course'] ?? 0));
         }
+        if ($action === 'move_lessons') {
+            // Drag-and-drop of the lessons of a whole course: their order, and the chapter each one sits in.
+            // order is "chapter:lesson,lesson|chapter:|chapter:lesson" and must name every paid chapter and lesson once.
+            $course = owned('course', (int) ($_POST['course'] ?? 0), $publisher);
+            $chapters = array_map('intval', query('SELECT id FROM chapters WHERE course_id=? AND free_token IS NULL', [$course['id']])
+                ->fetchAll(PDO::FETCH_COLUMN));
+            $current = array_map('intval', query('SELECT l.id,l.chapter_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id
+                WHERE h.course_id=? AND h.free_token IS NULL', [$course['id']])->fetchAll(PDO::FETCH_KEY_PAIR));
+            $placed = [];
+            $seen = [];
+            foreach (explode('|', (string) ($_POST['order'] ?? '')) as $part) {
+                if (!preg_match('/\A(\d+):((?:\d+(?:,\d+)*)?)\z/', $part, $match) || isset($seen[(int) $match[1]])) {
+                    $placed = null;
+                    break;
+                }
+                $seen[(int) $match[1]] = true;
+                foreach ($match[2] === '' ? [] : explode(',', $match[2]) as $index => $lesson) {
+                    if (isset($placed[(int) $lesson])) { $placed = null; break 2; }
+                    $placed[(int) $lesson] = [(int) $match[1], $index + 1];
+                }
+            }
+            $seenIds = array_keys($seen);
+            sort($seenIds);
+            sort($chapters);
+            $placedIds = array_keys($placed ?? []);
+            sort($placedIds);
+            $currentIds = array_keys($current);
+            sort($currentIds);
+            if ($placed === null || $seenIds !== $chapters || $placedIds !== $currentIds) {
+                throw new DomainException('فهرست تغییر کرده است. صفحه را تازه کنید و دوباره جابه‌جا کنید.');
+            }
+            transaction(function () use ($placed, $current) {
+                $moved = [];
+                foreach ($placed as $lesson => [$chapter, $position]) {
+                    query('UPDATE lessons SET chapter_id=?,position=? WHERE id=?', [$chapter, $position, $lesson]);
+                    if ($current[$lesson] !== $chapter) $moved[] = $lesson;
+                }
+                lessonsLeftChapter($moved);
+            });
+            backToCourse((int) $course['id']);
+        }
         if ($action === 'chapter') {
             $title = field('title');
             if ($target) {
@@ -422,6 +463,21 @@ try {
             $lesson = $target ? owned('lesson', $target, $publisher) : null;
             $replaceVideo = ($lesson['kind'] ?? '') === 'video' &&
                 ($_FILES['video']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+            $moveTo = $lesson ? (int) ($_POST['move_to'] ?? 0) : 0;
+            if ($moveTo && $moveTo !== (int) $lesson['chapter_id']) {
+                // The chapter picker of the edit form: the lesson goes to the end of the chosen chapter of the same course.
+                $from = owned('chapter', (int) $lesson['chapter_id'], $publisher);
+                $to = owned('chapter', $moveTo, $publisher);
+                if ($from['free_token'] !== null || $to['free_token'] !== null || (int) $to['course_id'] !== (int) $from['course_id']) {
+                    throw new DomainException('قسمت فقط بین فصل‌های همین دوره جابه‌جا می‌شود.');
+                }
+                transaction(function () use ($moveTo, $target) {
+                    query('UPDATE lessons SET chapter_id=?,position=(SELECT n FROM (SELECT COALESCE(MAX(position),0)+1 AS n FROM lessons WHERE chapter_id=?) t) WHERE id=?',
+                        [$moveTo, $moveTo, $target]);
+                    lessonsLeftChapter([$target]);
+                });
+                $lesson['chapter_id'] = $moveTo;
+            }
             if ($lesson && !$replaceVideo) {
                 if ($lesson['kind'] === 'text') {
                     query('UPDATE lessons SET title=?,description=?,source=? WHERE id=?', [$title, $description, readLessonText(), $target]);

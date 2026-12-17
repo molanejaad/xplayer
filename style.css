@@ -447,6 +447,9 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .reordering > .lesson-list .lesson-row::before { content: ''; width: 14px; height: 20px; flex: none; background: radial-gradient(circle, var(--faint) 1.4px, transparent 1.6px) 0 0 / 7px 7px; }
 .reordering > .lesson-list .icon-button, .reordering > .lesson-list .lesson-add, .reordering > .lesson-list .badge { display: none; }
 .curriculum.reordering > .chapter-block { border: 1px dashed var(--line-strong); }
+.moving-lessons > .mini-empty, .moving-lessons > .mini-block { display: none; }
+.moving-lessons [data-lesson-chapter]:not(:has(li)) { min-height: 54px; margin: 0 12px 12px; border: 1px dashed var(--line-strong); border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+.moving-lessons [data-lesson-chapter]:not(:has(li))::before { content: 'قسمت را اینجا رها کنید'; color: var(--muted); font-size: .85rem; }
 .curriculum.reordering > .chapter-block .lesson-list, .curriculum.reordering > .chapter-block .chapter-head .icon-button, .curriculum.reordering > .mini-empty, .curriculum.reordering > .mini-block { display: none; }
 .grant-locked-help { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--amber-50); color: var(--amber); font-size: .82rem; line-height: 1.8; }
 .grant-locked-help svg { flex: none; margin-top: 3px; }
@@ -689,7 +692,19 @@ select[multiple] { min-height: 120px; padding: 6px; background-image: none; }
 .now-playing { margin-top: 16px; padding: 18px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
 .now-playing .eyebrow { margin: 0 0 4px; }
 .now-playing h1 { margin: 0; font-size: clamp(1.2rem, 2.2vw, 1.55rem); }
-.now-playing .lesson-about { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--text); line-height: 1.9; white-space: pre-line; overflow-wrap: anywhere; }
+.now-playing .lesson-about { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--text); line-height: 1.9; }
+/* Lesson descriptions: every line takes its own direction, so an English line reads left to right. */
+.lesson-about { margin: 0 0 12px; line-height: 1.9; overflow-wrap: anywhere; }
+.lesson-about .about-text, .lesson-about .about-box-text { white-space: pre-wrap; unicode-bidi: plaintext; text-align: start; }
+.lesson-about .about-box { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; padding: 8px 14px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--navy-50); }
+.lesson-about .about-box-text { font-size: .92rem; color: var(--navy); }
+.about-copy { align-self: flex-end; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; color: var(--navy); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.about-copy:hover { border-color: var(--navy); }
+.about-copy.copied { color: #157347; border-color: #9fd3b4; }
+.watch-locked .lesson-about { margin: 0 14px 8px; font-size: .82rem; }
+.about-field { display: grid; gap: 6px; }
+.about-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.about-field textarea { unicode-bidi: plaintext; }
 .now-playing [data-hls-message]:empty { display: none; }
 .reading-card h1 { margin-bottom: 6px; }
 .lesson-reading { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--text); font-size: 1.02rem; }

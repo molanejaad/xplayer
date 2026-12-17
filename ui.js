@@ -341,6 +341,136 @@ if (location.hash.length > 1) {
     });
 }
 
+// Moving lessons across a course: [data-lesson-start] turns every paid chapter's [data-lesson-chapter] list
+// into a drop target, so a lesson can be sorted or carried into another chapter (an empty one too);
+// [data-lesson-bar] then saves the whole layout at once.
+{
+    const bar = document.querySelector('[data-lesson-bar]');
+    const curriculum = document.getElementById('curriculum');
+    const lists = () => [...document.querySelectorAll('[data-lesson-chapter]')];
+    const rows = list => [...list.children].filter(child => child.matches('[data-reorder-item]'));
+    let original = null;
+    const finish = (restore) => {
+        if (restore && original) {
+            for (const [list, items] of original) for (const item of items) list.append(item);
+        }
+        for (const list of lists()) list.closest('.chapter-block').classList.remove('reordering');
+        curriculum.classList.remove('moving-lessons');
+        document.body.classList.remove('reorder-mode');
+        bar.hidden = true;
+        original = null;
+    };
+    if (bar && curriculum) {
+        document.addEventListener('click', (event) => {
+            const start = event.target.closest('[data-lesson-start]');
+            if (start) {
+                if (original || document.body.classList.contains('reorder-mode')) return;
+                original = lists().map(list => [list, rows(list)]);
+                for (const [list, items] of original) {
+                    list.closest('.chapter-block').classList.add('reordering');
+                    for (const item of items) item.dataset.home = list.dataset.lessonChapter;
+                }
+                curriculum.classList.add('moving-lessons');
+                document.body.classList.add('reorder-mode');
+                bar.hidden = false;
+                bar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                return;
+            }
+            if (event.target.closest('[data-lesson-cancel]')) finish(true);
+        });
+        bar.addEventListener('submit', (event) => {
+            // Licenses that had a moved lesson ticked on its own lose it (see lessonsLeftChapter in app.php).
+            let cut = 0;
+            for (const list of lists()) {
+                for (const item of rows(list)) {
+                    if (item.dataset.home !== list.dataset.lessonChapter) cut += Number(item.dataset.ticked || 0);
+                }
+            }
+            if (cut > 0 && !confirm('بعضی خریدارها قسمت‌هایی را که به فصل دیگر بردید تکی داشتند (' + cut.toLocaleString('fa-IR') +
+                ' مورد). بعد از ذخیره، دیگر آن قسمت‌ها را نمی‌بینند، مگر اینکه فصل تازه را داشته باشند. ذخیره شود؟')) {
+                event.preventDefault();
+                return;
+            }
+            bar.querySelector('[data-lesson-order]').value = lists()
+                .map(list => list.dataset.lessonChapter + ':' + rows(list).map(item => item.dataset.reorderItem).join(',')).join('|');
+        });
+        document.addEventListener('pointerdown', (event) => {
+            if (!original || event.button !== 0) return;
+            const item = event.target.closest('[data-lesson-chapter] > [data-reorder-item]');
+            if (!item) return;
+            event.preventDefault();
+            item.classList.add('dragging');
+            item.setPointerCapture(event.pointerId);
+            const move = (moveEvent) => {
+                // The chapter under the pointer, or the nearest one when the pointer is between chapters.
+                let target = null;
+                let distance = Infinity;
+                for (const list of lists()) {
+                    const box = list.closest('.chapter-block').getBoundingClientRect();
+                    const gap = moveEvent.clientY < box.top ? box.top - moveEvent.clientY
+                        : moveEvent.clientY > box.bottom ? moveEvent.clientY - box.bottom : 0;
+                    if (gap < distance) { distance = gap; target = list; }
+                }
+                if (!target) return;
+                const before = rows(target).filter(other => other !== item).find(other => {
+                    const box = other.getBoundingClientRect();
+                    return moveEvent.clientY < box.top + box.height / 2;
+                });
+                if (before) {
+                    if (item.nextElementSibling !== before) target.insertBefore(item, before);
+                } else if (target.lastElementChild !== item) {
+                    target.append(item);
+                }
+                const edge = 60;
+                if (moveEvent.clientY < edge) window.scrollBy(0, -12);
+                else if (moveEvent.clientY > innerHeight - edge) window.scrollBy(0, 12);
+            };
+            const stop = () => {
+                item.classList.remove('dragging');
+                item.removeEventListener('pointermove', move);
+                item.removeEventListener('pointerup', stop);
+                item.removeEventListener('pointercancel', stop);
+            };
+            item.addEventListener('pointermove', move);
+            item.addEventListener('pointerup', stop);
+            item.addEventListener('pointercancel', stop);
+        });
+    }
+}
+
+// Lesson descriptions: «باکس» wraps the selected lines of the description in [باکس] … [/باکس]
+// (see lessonAbout in views.php), and each box's «کپی» copies just its text.
+document.addEventListener('click', async (event) => {
+    const wrap = event.target.closest('[data-box-wrap]');
+    if (wrap) {
+        const field = document.getElementById(wrap.dataset.boxWrap);
+        const { value, selectionStart: start, selectionEnd: end } = field;
+        const inner = value.slice(start, end).replace(/^\n+|\n+$/g, '');
+        const before = start > 0 && value[start - 1] !== '\n' ? '\n' : '';
+        const after = end < value.length && value[end] !== '\n' ? '\n' : '';
+        const open = before + '[باکس]\n';
+        field.setRangeText(open + inner + '\n[/باکس]' + after, start, end, 'end');
+        field.focus();
+        field.setSelectionRange(start + open.length, start + open.length + inner.length);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+    }
+    const copy = event.target.closest('[data-copy-box]');
+    if (!copy) return;
+    const text = copy.closest('.about-box').querySelector('.about-box-text');
+    const label = copy.querySelector('span');
+    try {
+        await navigator.clipboard.writeText(text.textContent);
+        label.textContent = 'کپی شد';
+        copy.classList.add('copied');
+    } catch {
+        getSelection().selectAllChildren(text);
+        label.textContent = 'Ctrl+C را بزنید';
+    }
+    clearTimeout(copy.resetTimer);
+    copy.resetTimer = setTimeout(() => { label.textContent = 'کپی'; copy.classList.remove('copied'); }, 1800);
+});
+
 // Mobile sidebar.
 const sidebar = document.getElementById('sidebar');
 const backdrop = document.querySelector('.sidebar-backdrop');

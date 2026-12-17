@@ -62,7 +62,13 @@ function agentName(string $agent): string
 function brandLogo(bool $dark = false, string $class = ''): string
 {
     $file = $dark ? 'videro-logo-light.png' : 'videro-logo.png';
-    return '<img class="logo' . ($class !== '' ? " $class" : '') . '" src="assets/' . $file . '" alt="ویدرو" width="802" height="240">';
+    return '<img class="logo' . ($class !== '' ? " $class" : '') . '" src="' . assetUrl($file) . '" alt="ویدرو" width="802" height="240">';
+}
+
+// An image in assets/ with its change time in the address, so browsers fetch a replaced file (a new logo) at once.
+function assetUrl(string $file): string
+{
+    return 'assets/' . $file . '?v=' . (int) @filemtime(__DIR__ . '/assets/' . $file);
 }
 
 /** Device caps per platform plus the cap on all of them together; values are a license or the default settings. */
@@ -101,6 +107,7 @@ function icon(string $name, int $size = 20): string
         'edit' => '<path d="m14 6 4 4M4 20l5-1L20 8l-4-4L5 15l-1 5Z"/>',
         'trash' => '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
         'copy' => '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
+        'box' => '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h6"/>',
         'lock' => '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
         'check' => '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
         'video' => '<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
@@ -225,9 +232,57 @@ function videoFrame(array $playing, ?array $watermark, string $freeToken = ''): 
                     </div>
 <?php }
 
-function descriptionInput(string $value = ''): void
+// Lesson descriptions can hold boxes: the lines between [باکس] and [/باکس] (each on a line of its own)
+// show in a frame with a copy button, on the site and in the apps. The «باکس» button wraps the selection.
+const ABOUT_BOX_OPEN = '[باکس]';
+const ABOUT_BOX_CLOSE = '[/باکس]';
+
+function descriptionInput(string $value = '', bool $boxes = false): void
 {
-    echo '<label>توضیحات <small>(اختیاری)</small><textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
+    if (!$boxes) {
+        echo '<label>توضیحات <small>(اختیاری)</small><textarea name="description" maxlength="12000">' . e($value) . '</textarea></label>';
+        return;
+    }
+    static $count = 0;
+    $id = 'about-' . ++$count;
+    echo '<div class="about-field"><div class="about-field-head"><label class="field-label" for="' . $id . '">توضیحات <small>(اختیاری)</small></label>' .
+        '<button type="button" class="plain small" data-box-wrap="' . $id . '">' . icon('box', 16) . 'باکس</button></div>' .
+        '<textarea id="' . $id . '" name="description" maxlength="12000">' . e($value) . '</textarea>' .
+        '<small class="muted">متنی را انتخاب کنید و «باکس» را بزنید تا داخل یک کادر جدا، با دکمهٔ کپی، نمایش داده شود.</small></div>';
+}
+
+// A lesson description as shown to viewers: plain text and boxes, each line in its own direction.
+function lessonAbout(string $text, string $class = ''): string
+{
+    $parts = [];
+    $plain = [];
+    $box = null;
+    foreach (preg_split('/\R/u', $text) ?: [$text] as $line) {
+        $mark = trim($line);
+        if ($box === null && $mark === ABOUT_BOX_OPEN) {
+            $parts[] = ['text', $plain];
+            $plain = [];
+            $box = [];
+        } elseif ($box !== null && $mark === ABOUT_BOX_CLOSE) {
+            $parts[] = ['box', $box];
+            $box = null;
+        } elseif ($box !== null) {
+            $box[] = $line;
+        } else {
+            $plain[] = $line;
+        }
+    }
+    if ($box !== null) $parts[] = ['box', $box];
+    $parts[] = ['text', $plain];
+    $html = '';
+    foreach ($parts as [$kind, $lines]) {
+        $body = trim(implode("\n", $lines), "\r\n");
+        if (trim($body) === '') continue;
+        $html .= $kind === 'box'
+            ? '<div class="about-box"><button type="button" class="about-copy" data-copy-box>' . icon('copy', 14) . '<span>کپی</span></button><div class="about-box-text">' . e($body) . '</div></div>'
+            : '<div class="about-text">' . e($body) . '</div>';
+    }
+    return '<div class="lesson-about' . ($class !== '' ? ' ' . $class : '') . '">' . $html . '</div>';
 }
 
 function watermarkEditor(string $index, string $text = '', array $style = []): void
@@ -351,7 +406,7 @@ function examView(array $lesson, array $state, string $courseTitle): void
     <div class="card reading-card exam-card">
         <p class="eyebrow"><?= e($courseTitle) ?></p>
         <h1><?= e($lesson['title']) ?></h1>
-        <?php if ($lesson['description']): ?><p><?= e($lesson['description']) ?></p><?php endif; ?>
+        <?php if ($lesson['description']) echo lessonAbout($lesson['description']); ?>
         <?php if ($state['status'] === 'taking'): $attempt = $state['attempt'];
             $deadline = $exam['minutes'] ? (int) $attempt['started_at'] + $exam['minutes'] * 60 : 0; ?>
             <form method="post" class="exam-sheet" data-exam-sheet data-deadline="<?= $deadline ?>" data-now="<?= time() ?>">
@@ -451,7 +506,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
                             <?php else: ?>
                                 <details class="watch-locked" data-locked="<?= $lessonId ?>">
                                     <summary><span class="watch-num"><?= icon('lock', 13) ?></span><span class="watch-title"><?= e($lesson['title']) ?></span></summary>
-                                    <?php if ($lesson['description']): ?><p><?= e($lesson['description']) ?></p><?php endif; ?>
+                                    <?php if ($lesson['description']) echo lessonAbout($lesson['description']); ?>
                                     <?php if (!empty($lesson['exam_lock'])): ?><p>این قسمت بعد از قبولی در آزمون «<?= e($lesson['exam_lock']) ?>» باز می‌شود.</p>
                                     <?php else: ?><p><?= $course['contact'] !== '' ? '<bdi>' . e($course['contact']) . '</bdi>' : 'این قسمت در لایسنس شما باز نیست.' ?></p><?php endif; ?>
                                 </details>
@@ -517,8 +572,8 @@ if ($page === 'courses') {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="<?= $page === 'home' ? '#0c1a5a' : '#ffffff' ?>">
     <title><?= e($titles[$page] ?? $titles['missing']) ?> | ویدرو</title>
-    <link rel="icon" type="image/png" href="assets/videro-favicon.png">
-    <link rel="apple-touch-icon" href="assets/videro-touch-icon.png">
+    <link rel="icon" type="image/png" href="<?= assetUrl('videro-favicon.png') ?>">
+    <link rel="apple-touch-icon" href="<?= assetUrl('videro-touch-icon.png') ?>">
     <meta name="apple-mobile-web-app-title" content="ویدرو">
     <?php if ($page === 'free'): ?><meta name="robots" content="noindex, nofollow"><?php endif; ?>
     <?php if ($page === 'free' && !empty($mini)):
@@ -533,7 +588,7 @@ if ($page === 'courses') {
         <meta property="og:title" content="<?= e($mini['title']) ?>">
         <meta property="og:description" content="<?= e($preview) ?>">
         <meta property="og:url" content="<?= e(miniCourseUrl($config, $mini['free_token'])) ?>">
-        <meta property="og:image" content="<?= e($here . ($cover ?? 'assets/videro-logo.png')) ?>">
+        <meta property="og:image" content="<?= e($here . ($cover ?? assetUrl('videro-logo.png'))) ?>">
         <meta name="twitter:card" content="<?= $cover ? 'summary_large_image' : 'summary' ?>">
     <?php endif; ?>
     <?php if ($page === 'home'): ?><meta name="description" content="ویدرو پلتفرم محافظت از فایل‌های ویدئویی و پخش امن دوره‌های آموزشی است، با نرم‌افزار اختصاصی ویندوز و اندروید، پلیر وب و پنل مدیریت مدرس؛ همراه با کد لایسنس، قفل روی دستگاه و واترمارک."><?php endif; ?>
@@ -986,6 +1041,16 @@ if ($page === 'courses') {
     <?php endif; ?>
     <div class="curriculum" id="curriculum" data-reorder>
     <?php if (count($course['chapters']) > 1) reorderBar(['course' => $courseId, 'return_course' => $courseId], 'فصل‌ها را با موس بگیرید و بالا یا پایین ببرید.'); ?>
+    <?php $paidLessons = array_sum(array_map(fn ($item) => count($item['lessons']), $course['chapters']));
+    $canMoveLessons = $paidLessons > 1 || ($paidLessons === 1 && count($course['chapters']) > 1);
+    if ($canMoveLessons): ?>
+        <form method="post" class="reorder-bar" data-lesson-bar hidden>
+            <?php form('move_lessons', ['course' => $courseId]); ?>
+            <input type="hidden" name="order" data-lesson-order>
+            <span><?= icon('move', 16) ?>قسمت‌ها را با موس بگیرید و جابه‌جا کنید؛ می‌توانید آن‌ها را به فصل دیگری هم ببرید.</span>
+            <div class="actions"><button class="accent">ذخیرهٔ تغییرات</button><button type="button" class="plain" data-lesson-cancel>لغو تغییرات</button></div>
+        </form>
+    <?php endif; ?>
     <?php if (!$course['mini']): ?>
         <section class="mini-empty" id="mini-course">
             <span class="mini-icon"><?= icon('gift', 22) ?></span>
@@ -1007,7 +1072,8 @@ if ($page === 'courses') {
                 <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? 'مینی‌دورهٔ رایگان · ' . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
                 <div class="chapter-tools">
                     <?php if (!$miniFull): ?><button type="button" class="lesson-add-button" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 16) ?>افزودن قسمت</button><?php endif; ?>
-                    <?php if (count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
+                    <?php if ($isMini && count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="mini-course"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
+                    <?php if (!$isMini && $chapter['lessons'] && $canMoveLessons): ?><button type="button" class="reorder-start" data-lesson-start="chapter-<?= $chapterId ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
                 </div>
                 <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>" aria-label="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>"><?= icon($isMini ? 'settings' : 'edit', 18) ?></button>
             </header>
@@ -1038,10 +1104,10 @@ if ($page === 'courses') {
                     </form>
                 </dialog>
             <?php endif; ?>
-            <?php if (count($chapter['lessons']) > 1) reorderBar(['id' => $chapterId, 'return_course' => $courseId], 'قسمت‌ها را با موس بگیرید و بالا یا پایین ببرید.'); ?>
-            <ul class="lesson-list">
+            <?php if ($isMini && count($chapter['lessons']) > 1) reorderBar(['id' => $chapterId, 'return_course' => $courseId], 'قسمت‌ها را با موس بگیرید و بالا یا پایین ببرید.'); ?>
+            <ul class="lesson-list"<?= $isMini ? '' : ' data-lesson-chapter="' . $chapterId . '"' ?>>
                 <?php foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; ?>
-                    <li class="lesson-row" id="lesson-<?= $lessonId ?>" data-reorder-item="<?= $lessonId ?>">
+                    <li class="lesson-row" id="lesson-<?= $lessonId ?>" data-reorder-item="<?= $lessonId ?>"<?= $isMini ? '' : ' data-ticked="' . (int) $lesson['ticked'] . '"' ?>>
                         <span class="lesson-kind kind-<?= e($lesson['kind']) ?>"><?= lessonIcon($lesson['kind']) ?></span>
                         <span class="lesson-name"><?= e($lesson['title']) ?>
                             <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن', 'exam' => 'آزمون · ' . fa(count(examData($lesson['body'])['questions'])) . ' سؤال'][$lesson['kind']] ?? '' ?></small></span>
@@ -1050,7 +1116,17 @@ if ($page === 'courses') {
                         <dialog class="modal<?= in_array($lesson['kind'], ['text', 'exam'], true) ? ' wide' : '' ?>" id="lesson-<?= $lessonId ?>-dialog">
                             <form method="post" class="stack"<?= in_array($lesson['kind'], ['video', 'exam'], true) ? ' enctype="multipart/form-data"' : '' ?>>
                                 <div class="modal-head"><h2>ویرایش قسمت</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-                                <?php form('lesson', ['id' => $lessonId, 'return_course' => $courseId]); titleInput($lesson['title']); descriptionInput($lesson['description']); ?>
+                                <?php form('lesson', ['id' => $lessonId, 'return_course' => $courseId]); titleInput($lesson['title']); descriptionInput($lesson['description'], true); ?>
+                                <?php if (!$isMini && count($course['chapters']) > 1): ?>
+                                    <label>فصل
+                                        <select name="move_to">
+                                            <?php foreach ($course['chapters'] as $index => $option): ?>
+                                                <option value="<?= (int) $option['id'] ?>"<?= (int) $option['id'] === $chapterId ? ' selected' : '' ?>><?= fa($index + 1) ?>. <?= e($option['title']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <small class="muted">با عوض کردن فصل، این قسمت به آخر فصل تازه می‌رود و دسترسی به آن تابع همان فصل می‌شود.<?= (int) $lesson['ticked'] > 0 ? ' ' . fa((int) $lesson['ticked']) . ' لایسنس فقط همین قسمت را تکی دارند و بعد از جابه‌جایی دیگر آن را نمی‌بینند.' : '' ?></small>
+                                    </label>
+                                <?php endif; ?>
                                 <?php if ($lesson['kind'] === 'text') textEditor($lesson['body'] ?? ''); ?>
                                 <?php if ($lesson['kind'] === 'exam'): examEditor($lesson['body'], $lessonId); $results = examResults($lessonId); ?>
                                     <details class="more exam-results">
@@ -1137,7 +1213,7 @@ if ($page === 'courses') {
                     <?php if (!$isMini): ?><div data-exam hidden><?php examEditor(); ?></div><?php endif; ?>
                     <details class="more">
                         <summary>توضیحات</summary>
-                        <div class="stack"><?php descriptionInput(); ?></div>
+                        <div class="stack"><?php descriptionInput('', true); ?></div>
                     </details>
                     <div class="lesson-progress" data-lesson-progress hidden>
                         <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
@@ -1541,7 +1617,7 @@ if ($page === 'courses') {
                     <div class="card reading-card">
                         <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
                         <h1><?= e($playing['title']) ?></h1>
-                        <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                        <?php if ($playing['description']) echo lessonAbout($playing['description']); ?>
                         <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
                     </div>
                 <?php elseif ($playing['kind'] === 'exam'): ?>
@@ -1553,7 +1629,7 @@ if ($page === 'courses') {
                     <div class="now-playing">
                         <p class="eyebrow"><?= e($activeCourse['title'] ?? '') ?></p>
                         <h1><?= e($playing['title']) ?></h1>
-                        <?php if ($playing['description']): ?><p class="lesson-about"><?= e($playing['description']) ?></p><?php endif; ?>
+                        <?php if ($playing['description']) echo lessonAbout($playing['description']); ?>
                         <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
                     </div>
                 <?php endif; ?>
@@ -1589,14 +1665,14 @@ if ($page === 'courses') {
                 <div class="card reading-card">
                     <p class="eyebrow"><?= e($mini['title']) ?></p>
                     <h1><?= e($playing['title']) ?></h1>
-                    <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                    <?php if ($playing['description']) echo lessonAbout($playing['description']); ?>
                     <article class="rich-text lesson-reading" dir="rtl" tabindex="0" aria-label="متن جلسه"><?= lessonText($playing['source']) ?></article>
                 </div>
             <?php elseif ($playing['kind'] === 'link'): ?>
                 <div class="card reading-card">
                     <p class="eyebrow"><?= e($mini['title']) ?></p>
                     <h1><?= e($playing['title']) ?></h1>
-                    <?php if ($playing['description']): ?><p><?= e($playing['description']) ?></p><?php endif; ?>
+                    <?php if ($playing['description']) echo lessonAbout($playing['description']); ?>
                     <a class="button secondary" href="?page=media&amp;id=<?= (int) $playing['id'] ?>&amp;c=<?= e($freeToken) ?>" target="_blank" rel="noopener noreferrer"><?= icon('link', 16) ?>باز کردن لینک</a>
                 </div>
             <?php elseif ($playing['kind'] === 'video'): ?>
@@ -1606,7 +1682,7 @@ if ($page === 'courses') {
                 <div class="now-playing">
                     <p class="eyebrow"><?= e($mini['title']) ?></p>
                     <h1><?= e($playing['title']) ?></h1>
-                    <?php if ($playing['description']): ?><p class="lesson-about"><?= e($playing['description']) ?></p><?php endif; ?>
+                    <?php if ($playing['description']) echo lessonAbout($playing['description']); ?>
                     <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
                 </div>
             <?php endif; ?>

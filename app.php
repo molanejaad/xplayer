@@ -276,6 +276,17 @@ function miniPlayUrl(array $config, string $token): string
 
 const PUBLISHER_UNKNOWN = 'این شماره در ویدرو حساب مدرس ندارد.';
 
+// A lesson that moved to another chapter leaves its individual grants behind: licenses that had only that
+// lesson ticked stop seeing it, and access to it now follows the new chapter. An exclusion meant "this
+// chapter, without this lesson", so it goes too. Moving inside the same chapter changes none of this.
+function lessonsLeftChapter(array $lessons): void
+{
+    if (!$lessons) return;
+    $marks = implode(',', array_fill(0, count($lessons), '?'));
+    query("DELETE FROM license_lessons WHERE lesson_id IN ($marks)", array_values($lessons));
+    query("DELETE FROM license_exclusions WHERE lesson_id IN ($marks)", array_values($lessons));
+}
+
 function backToCourse(int $course): never
 {
     header('Location: ?page=courses' . ($course > 0 ? '&course=' . $course : ''), true, 303);
@@ -299,7 +310,8 @@ function catalog(int $publisher): array
         $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($chapters as &$chapter) {
             $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,CASE WHEN kind IN ('text','exam') THEN source END AS body,
-                (kind='upload' AND source LIKE 'hls:%') AS is_hls
+                (kind='upload' AND source LIKE 'hls:%') AS is_hls,
+                (SELECT COUNT(*) FROM license_lessons t WHERE t.lesson_id=lessons.id) AS ticked
                 FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
         }
         unset($chapter);
