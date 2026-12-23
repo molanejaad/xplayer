@@ -591,7 +591,7 @@ try {
                     row('SELECT id FROM publishers WHERE id=? FOR UPDATE', [$publisher]);
                     $previous = $target ? row('SELECT o.tag FROM license_options o JOIN licenses n ON n.id=o.license_id
                         WHERE n.id=? AND n.publisher_id=?', [$target, $publisher]) : null;
-                    $settings = readLicenseOptions($previous['tag'] ?? '');
+                    $settings = readLicenseOptions($previous['tag'] ?? '', $target && licenseMarkTexts($target));
                 }
                 $result = writeLicense($publisher, $target, $input);
                 if ($settings !== null) saveLicenseOptions($publisher, $result['id'], $settings);
@@ -817,7 +817,7 @@ try {
         $markStyleDefault = $licenseDefaults['appearance']['style'];
         if (!$license) {
             $licenseMark = ['interval_seconds' => $licenseDefaults['watermark_interval']];
-            $licenseOptions = ['offline_days' => $licenseDefaults['offline_days'], 'allow_recording' => $licenseDefaults['allow_recording']];
+            $licenseOptions = ['offline_days' => $licenseDefaults['offline_days']];
             $markAppearance = ['positions' => $licenseDefaults['appearance']['positions'], 'margin' => $licenseDefaults['appearance']['margin']];
         }
         $courseGrants = $id ? licensePolicy($id) : [];

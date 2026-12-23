@@ -32,14 +32,18 @@ function apiBuyerWatermark(array $input, mixed $order): string
     return trim($cut[0]);
 }
 
-/** Every license from the shop carries a watermark: a sent one replaces the first text; a made one only fills an empty license. */
-function apiSaveWatermark(int $publisher, int $license, string $text, bool $replace): void
+/** Every license from the shop carries a watermark, set once: a later request may repeat the same text ($sent) but not change it. */
+function apiSaveWatermark(int $publisher, int $license, string $text, bool $sent): void
 {
-    $texts = json_decode(row('SELECT texts FROM license_watermarks WHERE license_id=?', [$license])['texts'] ?? '[]', true) ?: [];
-    if ($texts && !$replace) return;
-    $texts[0] = $text;
+    $texts = licenseMarkTexts($license);
+    if ($texts) {
+        if ($sent && $texts[0] !== $text) {
+            throw new DomainException('واترمارک بعد از ساخت لایسنس قابل تغییر نیست. فیلد watermark را از درخواست ویرایش بردارید.');
+        }
+        return;
+    }
     query('INSERT INTO license_watermarks (license_id,texts,interval_seconds) VALUES (?,?,?) ON DUPLICATE KEY UPDATE texts=VALUES(texts)',
-        [$license, json_encode(array_values($texts), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+        [$license, json_encode([$text], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             (int) batchDefaults($publisher)['watermark_interval']]);
 }
 

@@ -1356,7 +1356,7 @@ if ($page === 'courses') {
         <form method="post" class="stack">
             <div class="modal-head"><h2>تنظیمات پیش‌فرض لایسنس‌ها</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
             <?php form('license_defaults'); ?>
-            <p class="muted">هر لایسنس تازه، چه از این پنل، چه از صدور دسته‌ای و چه از API فروشگاه، با همین تنظیمات ساخته می‌شود. در فرم هر لایسنس باز هم می‌توانید عوضشان کنید. لایسنس‌هایی که قبلاً ساخته‌اید تغییری نمی‌کنند.</p>
+            <p class="muted">هر لایسنس تازه، چه از این پنل، چه از صدور دسته‌ای و چه از API فروشگاه، با همین تنظیمات ساخته می‌شود. در فرم ساخت هر لایسنس باز هم می‌توانید عوضشان کنید؛ واترمارک بعد از ساخت قفل می‌شود. لایسنس‌هایی که قبلاً ساخته‌اید تغییری نمی‌کنند.</p>
             <fieldset class="defaults-group">
                 <legend>تعداد دستگاه</legend>
                 <?php deviceLimits($licenseDefaults); ?>
@@ -1374,7 +1374,6 @@ if ($page === 'courses') {
             </fieldset>
             <fieldset class="defaults-group">
                 <legend>تنظیمات بیشتر</legend>
-                <label class="switch"><input type="checkbox" name="allow_recording"<?= checked((bool) $licenseDefaults['allow_recording']) ?>><span class="switch-ui"></span><span>اجازهٔ ضبط صفحه در اپ‌ها</span></label>
                 <label>پخش آفلاین در اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required value="<?= (int) $licenseDefaults['offline_days'] ?>"><small>۰ یعنی پخش همیشه به اینترنت نیاز دارد.</small></label>
                 <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $licenseDefaults['enabled']) ?>> لایسنس‌های دسته‌ای از همان اول فعال باشند</label>
             </fieldset>
@@ -1556,8 +1555,16 @@ if ($page === 'courses') {
                     <?php endforeach; ?>
                 </section>
 
+                <?php if ($license && $licenseMarkTexts): ?>
+                <section class="card form-section">
+                    <h2><span class="step">۳</span>واترمارک</h2>
+                    <?php foreach ($licenseMarkTexts as $text): ?><div class="mark-locked"><?= icon('lock', 16) ?><bdi><?= e($text) ?></bdi></div><?php endforeach; ?>
+                    <p class="muted">واترمارک بعد از ساخت لایسنس قفل می‌شود و دیگر قابل تغییر نیست.</p>
+                </section>
+                <?php else: ?>
                 <section class="card form-section" data-mark-editor>
                     <h2><span class="step">۳</span>واترمارک</h2>
+                    <p class="notice"><?= icon('lock', 16) ?> متن و ظاهر واترمارک را با دقت وارد کنید؛ بعد از ذخیره قفل می‌شود و دیگر قابل تغییر نیست.</p>
                     <label>متن واترمارک<input name="marks[0][text]" required minlength="3" maxlength="180" autocomplete="off" value="<?= e($licenseMarkTexts[0] ?? '') ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"><small>روی ویدئو، هر چند ثانیه یک‌جا، نشان داده می‌شود. دست‌کم ۳ حرف.</small></label>
                     <details class="mark-settings">
                         <summary><?= icon('settings', 16) ?>تنظیمات واترمارک<?php if (count($licenseMarkTexts) > 1): ?> <small>(<?= fa(count($licenseMarkTexts) - 1) ?> متن دیگر)</small><?php endif; ?></summary>
@@ -1579,6 +1586,7 @@ if ($page === 'courses') {
                         </div>
                     </details>
                 </section>
+                <?php endif; ?>
 
                 <section class="card form-section">
                     <h2><span class="step">۴</span>تعداد دستگاه</h2>
@@ -1587,10 +1595,9 @@ if ($page === 'courses') {
                 </section>
 
                 <section class="card form-section">
-                    <details class="stack"<?= !empty($licenseOptions['test_expires_at']) || !empty($licenseOptions['allow_recording']) || (int) ($licenseOptions['offline_days'] ?? 0) ? ' open' : '' ?>>
+                    <details class="stack"<?= !empty($licenseOptions['test_expires_at']) || (int) ($licenseOptions['offline_days'] ?? 0) ? ' open' : '' ?>>
                         <summary><span class="step"><?= icon('settings', 15) ?></span>تنظیمات بیشتر</summary>
                         <label class="switch"><input type="checkbox" name="test_license"<?= checked(!empty($licenseOptions['test_expires_at'])) ?>><span class="switch-ui"></span><span>لایسنس تستی <small class="muted">· ۷ روز اعتبار</small></span></label>
-                        <label class="switch"><input type="checkbox" name="allow_recording"<?= checked(!empty($licenseOptions['allow_recording'])) ?>><span class="switch-ui"></span><span>اجازهٔ ضبط صفحه در اپ‌ها</span></label>
                         <label>پخش آفلاین در اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required value="<?= (int) ($licenseOptions['offline_days'] ?? 0) ?>"><small>۰ یعنی پخش همیشه به اینترنت نیاز دارد.</small></label>
                     </details>
                 </section>

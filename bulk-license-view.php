@@ -100,7 +100,7 @@
                         </select>
                     </label>
                     <p class="muted">برای انتخاب چند دوره با صفحه‌کلید، Ctrl یا Command را نگه دارید.</p>
-                    <label>متن واترمارک تصویری<input data-batch-watermark required minlength="3" maxlength="180" autocomplete="off" placeholder="مثلاً نام و شمارهٔ خریدار"></label>
+                    <label>متن واترمارک تصویری<input data-batch-watermark required minlength="3" maxlength="180" autocomplete="off" placeholder="مثلاً نام و شمارهٔ خریدار"><small>بعد از صدور قابل تغییر نیست.</small></label>
                     <label>کد صوتی (اختیاری)<input data-batch-voice inputmode="numeric" dir="ltr" maxlength="10" pattern="[0-9]{10}"></label>
                     <div class="actions">
                         <button type="button" class="plain danger" data-batch-remove>برداشتن ردیف</button>

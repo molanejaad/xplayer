@@ -422,6 +422,8 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .free-outline details[open] summary::after { rotate: 180deg; }
 .free-outline ol { margin: 0 0 14px; padding-inline-start: 56px; color: var(--text); }
 .free-outline li { padding: 3px 0; }
+.mark-locked { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--navy-50); color: var(--navy); font-weight: 600; overflow-wrap: anywhere; }
+.mark-locked svg { flex: none; }
 .mini-cta { display: flex; justify-content: center; margin-top: 16px; padding: 14px 20px; font-size: 1rem; }
 .free-grid .playlist .watch-item { margin-top: 6px; }
 .chapter-title { display: grid; flex: 1; min-width: 0; line-height: 1.5; }

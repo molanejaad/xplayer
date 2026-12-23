@@ -324,7 +324,7 @@ function playback(int $id): ?array
 
 function grantedLesson(int $id): ?array
 {
-    return row('SELECT l.*,h.course_id,n.id AS grant_license_id,o.offline_days,o.allow_recording,o.test_expires_at' . VIEWER_LESSON_GRANTS .
+    return row('SELECT l.*,h.course_id,n.id AS grant_license_id,o.offline_days,o.test_expires_at' . VIEWER_LESSON_GRANTS .
         ' WHERE l.id=? AND a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_CAN_PLAY . ' AND ' .
         VIEWER_LICENSE_CURRENT . ' ORDER BY n.id DESC LIMIT 1', [$id, browserHash()]);
 }

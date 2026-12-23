@@ -53,7 +53,14 @@ function markLayout(): array
     ];
 }
 
-function readLicenseOptions(string $previousTags = ''): array
+/** The license's watermark texts. Once it has any, the watermark (texts and look) is fixed for good. */
+function licenseMarkTexts(int $license): array
+{
+    return json_decode(row('SELECT texts FROM license_watermarks WHERE license_id=?', [$license])['texts'] ?? '[]', true) ?: [];
+}
+
+/** The license form's options; with $locked the watermark was set earlier and nothing about it is read. */
+function readLicenseOptions(string $previousTags = '', bool $locked = false): array
 {
     $allowedTags = array_merge(array_keys(LICENSE_TAG_COLORS), batchSplit($previousTags));
     $tags = $_POST['license_tags'] ?? [];
@@ -64,6 +71,13 @@ function readLicenseOptions(string $previousTags = ''): array
     if (preg_match_all('/./us', $tagList) > 300) {
         throw new DomainException('برای افزودن تگ رنگی، تعدادی از تگ‌های قبلی را بردارید.');
     }
+    $settings = [
+        'tag' => $tagList,
+        'test' => isset($_POST['test_license']),
+        'offline_days' => batchInt($_POST['offline_days'] ?? '0', 0, 30),
+        'watermark' => null,
+    ];
+    if ($locked) return $settings;
     $positions = $_POST['mark_positions'] ?? [];
     $rows = $_POST['marks'] ?? [];
     if (!is_array($positions) || !$positions || count($positions) > count(MARK_POSITIONS) ||
@@ -105,11 +119,7 @@ function readLicenseOptions(string $previousTags = ''): array
     if (!$texts) {
         throw new DomainException('متن واترمارک را بنویسید؛ دست‌کم ۳ حرف، مثلاً نام و شمارهٔ خریدار.');
     }
-    return [
-        'tag' => $tagList,
-        'test' => isset($_POST['test_license']),
-        'offline_days' => batchInt($_POST['offline_days'] ?? '0', 0, 30),
-        'allow_recording' => isset($_POST['allow_recording']),
+    $settings['watermark'] = [
         'interval' => batchInt($_POST['watermark_interval'] ?? '15', 5, 120),
         'texts' => $texts,
         'appearance' => [
@@ -118,6 +128,7 @@ function readLicenseOptions(string $previousTags = ''): array
             'styles' => $styles,
         ],
     ];
+    return $settings;
 }
 
 function saveLicenseOptions(int $publisher, int $id, array $settings): void
@@ -132,12 +143,13 @@ function saveLicenseOptions(int $publisher, int $id, array $settings): void
                 [$publisher]);
         }
     }
-    query('INSERT INTO license_options (license_id,tag,test_expires_at,offline_days,allow_recording,watermark_options)
-        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE tag=VALUES(tag),test_expires_at=VALUES(test_expires_at),
-        offline_days=VALUES(offline_days),allow_recording=VALUES(allow_recording),watermark_options=VALUES(watermark_options)',
-        [$id, $settings['tag'], $expires, $settings['offline_days'], (int) $settings['allow_recording'],
-            json_encode($settings['appearance'], JSON_THROW_ON_ERROR)]);
+    query('INSERT INTO license_options (license_id,tag,test_expires_at,offline_days)
+        VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE tag=VALUES(tag),test_expires_at=VALUES(test_expires_at),offline_days=VALUES(offline_days)',
+        [$id, $settings['tag'], $expires, $settings['offline_days']]);
+    $mark = $settings['watermark'];
+    if ($mark === null) return;
+    query('UPDATE license_options SET watermark_options=? WHERE license_id=?', [json_encode($mark['appearance'], JSON_THROW_ON_ERROR), $id]);
     query('INSERT INTO license_watermarks (license_id,texts,interval_seconds) VALUES (?,?,?)
         ON DUPLICATE KEY UPDATE texts=VALUES(texts),interval_seconds=VALUES(interval_seconds)',
-        [$id, json_encode($settings['texts'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $settings['interval']]);
+        [$id, json_encode($mark['texts'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $mark['interval']]);
 }
