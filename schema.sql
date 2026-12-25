@@ -60,6 +60,7 @@ CREATE TABLE chapters (
     free_button_url VARCHAR(2000) DEFAULT NULL,
     free_outline MEDIUMTEXT DEFAULT NULL,
     free_listed BOOLEAN NOT NULL DEFAULT TRUE,
+    free_announce BOOLEAN NOT NULL DEFAULT FALSE,
     UNIQUE INDEX chapters_free_token (free_token),
     FOREIGN KEY (course_id) REFERENCES courses(id)
 ) ENGINE=InnoDB;
@@ -345,9 +346,31 @@ CREATE TABLE IF NOT EXISTS crm_log (
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS course_announcements (
+    course_id INT UNSIGNED PRIMARY KEY,
+    chapter_id INT UNSIGNED DEFAULT NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    show_outline BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at BIGINT UNSIGNED NOT NULL,
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+    FOREIGN KEY (chapter_id) REFERENCES chapters(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS announcement_licenses (
+    course_id INT UNSIGNED NOT NULL,
+    license_id INT UNSIGNED NOT NULL,
+    sent_at BIGINT UNSIGNED NOT NULL,
+    seen_at BIGINT UNSIGNED DEFAULT NULL,
+    opened_at BIGINT UNSIGNED DEFAULT NULL,
+    PRIMARY KEY (course_id, license_id),
+    INDEX announcement_viewer (license_id, course_id),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- The last upgrade in database-upgrades.php that this file already contains.
 CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4);

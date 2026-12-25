@@ -336,7 +336,9 @@ function catalog(int $publisher): array
         }
         unset($chapter);
         // The free mini course is a chapter of its own; it never shows among the paid chapters.
-        $course['mini'] = array_values(array_filter($chapters, fn ($chapter) => $chapter['free_token'] !== null))[0] ?? null;
+        $course['mini'] = array_values(array_filter($chapters, fn ($chapter) => $chapter['free_token'] !== null && empty($chapter['free_announce'])))[0] ?? null;
+        // A second one, made only for the course's announcement (announcements.php).
+        $course['announce_mini'] = array_values(array_filter($chapters, fn ($chapter) => $chapter['free_token'] !== null && !empty($chapter['free_announce'])))[0] ?? null;
         $course['chapters'] = array_values(array_filter($chapters, fn ($chapter) => $chapter['free_token'] === null));
     }
     return $courses;

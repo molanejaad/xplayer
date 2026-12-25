@@ -8,6 +8,7 @@ const DATABASE_UPGRADES = [
     1 => 'upgrade-wallet.sql',
     2 => 'upgrade-crm.sql',
     3 => 'upgrade-mini-list.sql',
+    4 => 'upgrade-announcements.sql',
 ];
 
 /** The last upgrade this database has. */

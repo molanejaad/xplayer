@@ -11,6 +11,8 @@ require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/license-workbook.php';
 require_once __DIR__ . '/license-options.php';
 require __DIR__ . '/app-releases.php';
+require __DIR__ . '/announcements.php';
+require __DIR__ . '/announcement-view.php';
 
 $local = __DIR__ . '/config.local.php';
 $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only
@@ -149,7 +151,7 @@ try {
         // was busy, a resend) opens the page it came from instead of making a second license, lesson or course.
         // PHP holds the session while a request runs, so a second click waits here until the first has finished.
         $once = is_string($_POST['once'] ?? null) && preg_match('/^[0-9a-f]{24}$/', $_POST['once']) ? $_POST['once'] : '';
-        $creates = ($target === 0 && in_array($action, ['license', 'lesson', 'chapter', 'course', 'mini_create'], true)) ||
+        $creates = ($target === 0 && in_array($action, ['license', 'lesson', 'chapter', 'course', 'mini_create', 'mini_announce'], true)) ||
             in_array($action, ['batch_confirm', 'course_grant'], true);
         if ($creates && $once !== '') {
             $sent = $_SESSION['sent_forms'] ?? [];
@@ -183,6 +185,12 @@ try {
                     ON DUPLICATE KEY UPDATE plays=plays+VALUES(plays),seconds=seconds+VALUES(seconds)',
                     [(int) $media['grant_license_id'], $target, viewerPlatform(), $plays, $seconds]);
             }
+            http_response_code(204);
+            exit;
+        }
+        if ($action === 'announcement_seen' || $action === 'announcement_opened') {
+            session_write_close();
+            markAnnouncement(browserHash(), $target, $action === 'announcement_opened');
             http_response_code(204);
             exit;
         }
@@ -356,20 +364,37 @@ try {
             }
             backToCourse($target);
         }
-        if ($action === 'mini_create') {
+        if ($action === 'announce_send' || $action === 'announce_choose') {
+            $sent = sendAnnouncement($publisher, $target, (int) ($_POST['mini'] ?? 0), isset($_POST['outline']), $action === 'announce_send');
+            $_SESSION['course_grant_notice'] = $action === 'announce_choose' ? 'تغییرات اعلان ذخیره شد.'
+                : ($sent ? 'اعلان برای ' . fa($sent) . ' لایسنس ارسال شد. هر مخاطب با ورود بعدی آن را می‌بیند.' : 'لایسنس جدیدی نبود؛ اعلان قبلاً برای همه ارسال شده است.');
+            backToCourse($target);
+        }
+        if ($action === 'announce_stop' || $action === 'announce_start') {
+            owned('course', $target, $publisher);
+            query('UPDATE course_announcements SET active=? WHERE course_id=?', [$action === 'announce_start' ? 1 : 0, $target]);
+            $_SESSION['course_grant_notice'] = $action === 'announce_start'
+                ? 'اعلان دوباره روشن شد. کسی که قبلاً آن را دیده، دوباره پنجره‌اش را نمی‌بیند.' : 'اعلان متوقف شد و دیگر به کسی نشان داده نمی‌شود.';
+            backToCourse($target);
+        }
+        if ($action === 'mini_create' || $action === 'mini_announce') {
+            // mini_announce: a second mini course, only for the course's announcement. It starts with the first one's outline and button.
             $course = (int) ($_POST['course'] ?? 0);
+            $forAnnouncement = $action === 'mini_announce' ? 1 : 0;
             requirePlan($publisher, true);
-            transaction(function () use ($course, $publisher) {
+            transaction(function () use ($course, $publisher, $forAnnouncement) {
                 $owner = row('SELECT * FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher]);
                 if (!$owner) {
                     throw new DomainException('دوره یافت نشد.');
                 }
-                if (!row('SELECT id FROM chapters WHERE course_id=? AND free_token IS NOT NULL', [$course])) {
-                    query('INSERT INTO chapters (course_id,title,position,free_token) VALUES (?,?,0,?)',
-                        [$course, textStart('مینی‌دورهٔ ' . $owner['title'], 180), newMiniToken()]);
+                if (!row('SELECT id FROM chapters WHERE course_id=? AND free_token IS NOT NULL AND free_announce=?', [$course, $forAnnouncement])) {
+                    $first = row('SELECT * FROM chapters WHERE course_id=? AND free_token IS NOT NULL', [$course]);
+                    query('INSERT INTO chapters (course_id,title,position,free_token,free_announce,free_listed,free_outline,free_button_label,free_button_url)
+                        VALUES (?,?,0,?,?,?,?,?,?)', [$course, textStart('مینی‌دورهٔ ' . $owner['title'], 180), newMiniToken(), $forAnnouncement, 1 - $forAnnouncement,
+                        $first['free_outline'] ?? null, $first['free_button_label'] ?? null, $first['free_button_url'] ?? null]);
                 }
             });
-            header("Location: ?page=courses&course=$course#mini-course", true, 303);
+            header("Location: ?page=courses&course=$course#" . ($forAnnouncement ? 'mini-announce' : 'mini-course'), true, 303);
             exit;
         }
         if ($action === 'mini_outline') {
@@ -408,7 +433,7 @@ try {
             }
             query('UPDATE chapters SET free_outline=? WHERE id=?',
                 [$outline ? json_encode($outline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : null, $target]);
-            header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . '#mini-course', true, 303);
+            header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . (empty($chapter['free_announce']) ? '#mini-course' : '#mini-announce'), true, 303);
             exit;
         }
         if ($action === 'mini_settings' || $action === 'mini_relink') {
@@ -428,7 +453,7 @@ try {
                 query('UPDATE chapters SET title=?,free_button_label=?,free_button_url=?,free_listed=? WHERE id=?',
                     [$title, $label, $url, isset($_POST['listed']) ? 1 : 0, $target]);
             }
-            header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . '#mini-course', true, 303);
+            header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . (empty($chapter['free_announce']) ? '#mini-course' : '#mini-announce'), true, 303);
             exit;
         }
         if ($action === 'reorder') {
@@ -887,6 +912,10 @@ try {
         unset($_SESSION['upload_result']);
         $courseGrantNotice = (string) ($_SESSION['course_grant_notice'] ?? '');
         unset($_SESSION['course_grant_notice']);
+        $announcement = null; // of the open course, for its page
+        foreach ($courses as $course) {
+            if ((int) $course['id'] === (int) ($_GET['course'] ?? 0) && !databaseUpgradeError()) $announcement = announcementState($publisher, $course);
+        }
         $openChapter = max(0, (int) ($_GET['chapter'] ?? 0));
         $openLesson = max(0, (int) ($_GET['lesson'] ?? 0));
     }
@@ -995,6 +1024,7 @@ try {
         $id = $id ?: (int) ($miniLessons[0]['id'] ?? 0);
         $playing = $id ? freePlayback($id, $freeToken) : null;
         $otherMinis = otherMiniCourses((int) $mini['id'], (int) $mini['publisher_id']);
+        $hasCourses = viewerLicenseIds(browserHash()) !== []; // a buyer who came from an announcement gets a way back
     }
     if ($page === 'watch') {
         $browser = browserHash();
@@ -1013,6 +1043,7 @@ try {
                 break;
             }
         }
+        $announcements = viewerAnnouncements($browser);
     }
 } catch (DomainException $exception) {
     http_response_code(404);

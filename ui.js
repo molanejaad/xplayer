@@ -261,6 +261,47 @@ document.addEventListener('click', (event) => {
     if (event.target instanceof HTMLDialogElement) event.target.close();
 });
 
+// A teacher's announcement of a course: its window opens once by itself, and the site remembers that it was seen.
+{
+    const tell = (element, action, course) => {
+        const body = new FormData();
+        body.append('csrf', element.dataset.csrf ?? element.closest('[data-csrf]').dataset.csrf);
+        body.append('action', action);
+        body.append('id', course);
+        const url = location.pathname + '?page=watch';
+        if (!navigator.sendBeacon?.(url, body)) fetch(url, { method: 'POST', body, credentials: 'same-origin', keepalive: true }).catch(() => {});
+    };
+    const announcement = document.querySelector('[data-announcement]');
+    if (announcement?.showModal) {
+        const open = () => {
+            if (document.hidden || announcement.open || announcement.dataset.shown) return;
+            announcement.dataset.shown = '1';
+            announcement.showModal();
+            tell(announcement, 'announcement_seen', announcement.dataset.announcement);
+        };
+        open();
+        document.addEventListener('visibilitychange', open);
+        // Coming back with the browser's Back button brings this page as it was: don't open a second time.
+    }
+    document.addEventListener('click', event => {
+        const link = event.target.closest('[data-announcement-link]');
+        if (link) tell(link, 'announcement_opened', link.dataset.announcementLink);
+    });
+
+    // The teacher's side: the preview follows the choices, and changed ones can be saved.
+    const form = document.querySelector('[data-announce-form]');
+    form?.addEventListener('change', () => {
+        const chosen = form.elements.mini.value;
+        for (const button of document.querySelectorAll('[data-announce-preview]')) button.hidden = button.dataset.announcePreview !== chosen;
+        for (const outline of document.querySelectorAll('[data-preview-outline]')) outline.hidden = !form.elements.outline.checked;
+        const save = document.querySelector('[data-announce-choose]');
+        if (save) save.hidden = [...form.querySelectorAll('[name=mini], [name=outline]')].every(input => input.checked === input.defaultChecked);
+    });
+    for (const button of document.querySelectorAll('[data-confirm-click]')) {
+        button.addEventListener('click', event => { if (!window.confirm(button.dataset.confirmClick)) event.preventDefault(); });
+    }
+}
+
 // A link to ?page=courses&course=N#course-settings opens that dialog.
 if (location.hash.length > 1) {
     const linked = document.getElementById(location.hash.slice(1) + '-dialog');

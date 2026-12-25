@@ -371,10 +371,12 @@ function textEditor(string $value = ''): void
     <?php
 }
 
-function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error): void
+function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error, array $bar): void
 {
+    global $config;
     ?>
     <aside class="playlist" aria-label="فهرست دوره‌ها" data-watch-catalog data-can-watch="<?= !$id || $playing ? '1' : '0' ?>">
+        <?php announcementBar($config, $bar); ?>
         <div class="playlist-head"><h2>دوره‌های من</h2><span class="muted"><?= fa(count($watchCourses)) ?> دوره</span></div>
         <?php if (!$watchCourses): ?><p class="playlist-empty">پس از فعال‌سازی کلید، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
         <div class="playlist-scroll" data-playlist-scroll>
@@ -421,7 +423,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
 }
 
 if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error);
+    watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar']);
     return;
 }
 
@@ -539,7 +541,7 @@ if ($page === 'courses') {
             <span class="visually-hidden" data-sync-status role="status"></span>
             <button type="button" class="secondary small sync-button" data-sync-catalog><span aria-hidden="true" data-sync-icon>↻</span> همگام‌سازی</button>
             <?php if ($publisher && !$playerOnly): ?><a class="button plain small" href="?page=dashboard">پنل مدرس</a><?php endif; ?>
-        </div><?php endif; ?>
+        </div><?php elseif (!empty($hasCourses)): ?><a class="button secondary small" href="?page=watch">دوره‌های من</a><?php endif; ?>
     </div>
 </header>
 <main class="shell player-page">
@@ -960,6 +962,7 @@ if ($page === 'courses') {
             <button type="button" class="accent" data-dialog-open="new-chapter"><?= icon('plus', 18) ?>ساخت فصل</button>
         </div>
     <?php endif; ?>
+    <?php if ($announcement) announcementPanel($config, $course, $announcement); ?>
     <div class="curriculum" id="curriculum" data-reorder>
     <?php if (count($course['chapters']) > 1) reorderBar(['course' => $courseId, 'return_course' => $courseId], 'فصل‌ها را با موس بگیرید و بالا یا پایین ببرید.'); ?>
     <?php $paidLessons = array_sum(array_map(fn ($item) => count($item['lessons']), $course['chapters']));
@@ -980,20 +983,21 @@ if ($page === 'courses') {
         </section>
     <?php endif; ?>
     <?php $chapterNumber = 0;
-    foreach ($course['mini'] ? [$course['mini'], ...$course['chapters']] : $course['chapters'] as $chapter):
+    foreach ([...array_filter([$course['mini'], $course['announce_mini']]), ...$course['chapters']] as $chapter):
         $chapterId = (int) $chapter['id'];
         $isMini = $chapter['free_token'] !== null;
+        $miniAnchor = empty($chapter['free_announce']) ? 'mini-course' : 'mini-announce';
         $miniFull = $isMini && count($chapter['lessons']) >= MINI_LESSON_LIMIT;
         $miniUsed = $isMini ? array_sum(array_map(fn ($item) => (int) ($item['duration_seconds'] ?? 0), $chapter['lessons'])) : 0;
         $miniOutline = $isMini ? miniOutline($chapter['free_outline']) : [];
         if (!$isMini) $chapterNumber++; ?>
-        <section class="chapter-block<?= $isMini ? ' mini-block' : '' ?>" id="<?= $isMini ? 'mini-course' : 'chapter-' . $chapterId ?>" data-reorder<?= $isMini ? '' : ' data-reorder-item="' . $chapterId . '"' ?>>
+        <section class="chapter-block<?= $isMini ? ' mini-block' : '' ?>" id="<?= $isMini ? $miniAnchor : 'chapter-' . $chapterId ?>" data-reorder<?= $isMini ? '' : ' data-reorder-item="' . $chapterId . '"' ?>>
             <header class="chapter-head">
                 <span class="chapter-num"><?= $isMini ? icon('gift', 18) : fa($chapterNumber) ?></span>
-                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? 'مینی‌دورهٔ رایگان · ' . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
+                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? ($miniAnchor === 'mini-announce' ? 'مینی‌دورهٔ مخصوص اعلان · ' : 'مینی‌دورهٔ رایگان · ') . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
                 <div class="chapter-tools">
                     <?php if (!$miniFull): ?><button type="button" class="lesson-add-button" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 16) ?>افزودن قسمت</button><?php endif; ?>
-                    <?php if ($isMini && count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="mini-course"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
+                    <?php if ($isMini && count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="<?= $miniAnchor ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
                     <?php if (!$isMini && $chapter['lessons'] && $canMoveLessons): ?><button type="button" class="reorder-start" data-lesson-start="chapter-<?= $chapterId ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
                 </div>
                 <button type="button" class="icon-button" data-dialog-open="chapter-<?= $chapterId ?>" title="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>" aria-label="<?= $isMini ? 'تنظیمات مینی‌دوره' : 'ویرایش فصل' ?>"><?= icon($isMini ? 'settings' : 'edit', 18) ?></button>
@@ -1590,8 +1594,9 @@ if ($page === 'courses') {
                 </div>
             <?php endif; ?>
         </section>
-        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error); ?>
+        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar']); ?>
     </div>
+    <?php if ($announcements['window'] && ($playing['kind'] ?? '') !== 'exam') announcementDialog($config, $announcements['window'], 'announcement'); ?>
 
 <?php elseif ($page === 'free'): ?>
     <div class="watch-grid free-grid">
