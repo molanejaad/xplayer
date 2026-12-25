@@ -253,4 +253,6 @@ if __name__ == "__main__":
         if path.is_dir() and path.name.startswith((".upload-", ".work-")):
             shutil.rmtree(path)
     threading.Thread(target=process_queue, daemon=True).start()
+    # Every segment asks for a permit check; the default backlog of 5 stalls viewers for a second or more.
+    ThreadingHTTPServer.request_queue_size = 1024
     ThreadingHTTPServer(("127.0.0.1", 9085), Handler).serve_forever()
