@@ -1,7 +1,10 @@
 CREATE TABLE publishers (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
-    mobile CHAR(11) CHARACTER SET ascii NOT NULL UNIQUE
+    mobile CHAR(11) CHARACTER SET ascii NOT NULL UNIQUE,
+    blocked BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at BIGINT UNSIGNED DEFAULT NULL,
+    crm_note VARCHAR(2000) NOT NULL DEFAULT ''
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS publisher_logins (
@@ -257,6 +260,7 @@ CREATE TABLE wallets (
     plan_started BIGINT UNSIGNED DEFAULT NULL,
     plan_expires BIGINT UNSIGNED DEFAULT NULL,
     auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
+    free_licenses INT UNSIGNED NOT NULL DEFAULT 0,
     INDEX (plan_expires),
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -271,6 +275,7 @@ CREATE TABLE wallet_entries (
     license_id INT UNSIGNED DEFAULT NULL,
     created_at BIGINT UNSIGNED NOT NULL,
     INDEX (publisher_id, id),
+    INDEX wallet_entries_kind (kind, created_at),
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -304,9 +309,44 @@ CREATE TABLE storage_deletions (
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS crm_users (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(40) CHARACTER SET ascii NOT NULL UNIQUE,
+    password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    setup_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    created_at BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS crm_logins (
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    ip VARCHAR(45) NOT NULL,
+    user_agent VARCHAR(255) NOT NULL,
+    created_at BIGINT UNSIGNED NOT NULL,
+    expires_at BIGINT UNSIGNED NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES crm_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS crm_attempts (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    ip VARCHAR(45) NOT NULL,
+    tried_at BIGINT UNSIGNED NOT NULL,
+    INDEX (ip, tried_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS crm_log (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    publisher_id INT UNSIGNED DEFAULT NULL,
+    note VARCHAR(500) NOT NULL,
+    ip VARCHAR(45) NOT NULL,
+    created_at BIGINT UNSIGNED NOT NULL,
+    INDEX (publisher_id, id),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 -- The last upgrade in database-upgrades.php that this file already contains.
 CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2);

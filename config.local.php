@@ -29,6 +29,9 @@ return [
         'upload_timeout' => 1800,
     ],
 
+    // Opens videro.ir/crm once, to choose the username and password. Forgotten password: write a new random code here.
+    'crm_setup_code' => '4f94ab24f82d8fd96b1b301e',
+
     'zarinpal' => [
         'merchant_id' => '08b3ef83-9b4c-4532-b400-aa26b9191164',
     ],

@@ -6,6 +6,7 @@ declare(strict_types=1);
 // schema.sql. A file must be safe to run again after stopping halfway: INSERT IGNORE, and no semicolons inside a statement.
 const DATABASE_UPGRADES = [
     1 => 'upgrade-wallet.sql',
+    2 => 'upgrade-crm.sql',
 ];
 
 /** The last upgrade this database has. */

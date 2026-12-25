@@ -1850,7 +1850,7 @@ for (const card of document.querySelectorAll('[data-trend]')) {
     const dayName = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long' });
     const weekday = new Intl.DateTimeFormat('fa-IR', { weekday: 'long' });
     const dates = data.days.map((day) => new Date(day + 'T12:00:00'));
-    const units = { licenses: 'لایسنس ساخته شد', activations: 'دستگاه فعال شد', plays: 'بازدید', seconds: 'ساعت تماشا' };
+    const units = data.units ?? { licenses: 'لایسنس ساخته شد', activations: 'دستگاه فعال شد', plays: 'بازدید', seconds: 'ساعت تماشا' };
     const value = (metric, raw) => (metric === 'seconds' ? raw / 3600 : raw);
     const render = (metric) => {
         const values = data[metric].map((raw) => value(metric, raw));
@@ -1885,7 +1885,7 @@ for (const card of document.querySelectorAll('[data-trend]')) {
             render(tab.dataset.trendTab);
         });
     }
-    render('licenses');
+    render(card.querySelector('[data-trend-tab]').dataset.trendTab);
 }
 
 for (const time of document.querySelectorAll('[data-fa-day]')) {
@@ -1916,10 +1916,10 @@ if ("IntersectionObserver" in window) {
 }
 // Wallet page: thousands separators in the amount, quick amounts, and the plan prices for the chosen length.
 {
-    const amount = document.querySelector('[data-wallet-amount]');
+    const amount = document.querySelector('[data-wallet-charge] [data-wallet-amount]');
     const latin = (text) => text.replace(/[۰-۹]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)).replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit)).replace(/\D/g, '');
-    const show = (value) => { amount.value = value ? Number(value).toLocaleString('fa-IR') : ''; };
-    amount?.addEventListener('input', () => show(latin(amount.value).slice(0, 9)));
+    const show = (value, input = amount) => { input.value = value ? Number(value).toLocaleString('fa-IR') : ''; };
+    for (const input of document.querySelectorAll('[data-wallet-amount]')) input.addEventListener('input', () => show(latin(input.value).slice(0, 9), input));
     for (const button of document.querySelectorAll('[data-wallet-quick]')) {
         button.addEventListener('click', () => { show(button.dataset.walletQuick); amount.focus(); });
     }

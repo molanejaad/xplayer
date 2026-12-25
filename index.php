@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/app.php';
+require __DIR__ . '/view-helpers.php';
 require __DIR__ . '/otp.php';
 require __DIR__ . '/media-ftps.php';
 require __DIR__ . '/media-hls.php';
@@ -226,14 +227,17 @@ try {
                 });
             }
             unset($_SESSION['publisher_otp']);
-            $account = row('SELECT id FROM publishers WHERE mobile=?', [$pending['mobile']]);
+            $account = row('SELECT id,blocked FROM publishers WHERE mobile=?', [$pending['mobile']]);
             if (!$account && $page === 'signup') {
-                query('INSERT INTO publishers (name,mobile) VALUES (?,?) ON DUPLICATE KEY UPDATE mobile=mobile',
-                    [$pending['name'], $pending['mobile']]);
-                $account = row('SELECT id FROM publishers WHERE mobile=?', [$pending['mobile']]);
+                query('INSERT INTO publishers (name,mobile,created_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE mobile=mobile',
+                    [$pending['name'], $pending['mobile'], time()]);
+                $account = row('SELECT id,blocked FROM publishers WHERE mobile=?', [$pending['mobile']]);
             }
             if (!$account) {
                 throw new DomainException('برای این شماره حساب مدرس پیدا نشد.');
+            }
+            if ($account['blocked']) {
+                throw new DomainException('این حساب مدرس غیرفعال شده است. با پشتیبانی ویدرو تماس بگیرید.');
             }
             rememberPublisher((int) $account['id'], $config);
             try { // the login history must never block a login
@@ -276,14 +280,14 @@ try {
             header('Location: ' . startWalletPayment($config, $publisher, strlen($amount) > 12 ? 0 : (int) $amount), true, 303);
             exit;
         }
-        if ($page === 'wallet' && $action === 'wallet_plan') {
+        if ($page === 'plan' && $action === 'wallet_plan') {
             $_SESSION['wallet_notice'] = ['success', buyPlan($publisher, (int) ($_POST['plan'] ?? 0), (int) ($_POST['months'] ?? 0), isset($_POST['auto_renew']))];
-            go('wallet');
+            go('plan');
         }
-        if ($page === 'wallet' && $action === 'wallet_auto_renew') {
+        if ($page === 'plan' && $action === 'wallet_auto_renew') {
             query('UPDATE wallets SET auto_renew=? WHERE publisher_id=?', [isset($_POST['auto_renew']) ? 1 : 0, $publisher]);
             $_SESSION['wallet_notice'] = ['success', isset($_POST['auto_renew']) ? 'تمدید خودکار روشن شد.' : 'تمدید خودکار خاموش شد.'];
-            go('wallet');
+            go('plan');
         }
         if ($action === 'copy_license') {
             header('Content-Type: application/json; charset=utf-8');
@@ -790,11 +794,11 @@ try {
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
     if (isset($sentForm)) $_SESSION['sent_forms'] = array_values(array_diff($_SESSION['sent_forms'] ?? [], [$sentForm]));
-    http_response_code(503);
+    http_response_code(databaseUpgradeError() ? 200 : 503); // IIS hides the body of an error status, and with it the code to report
     $page = 'setup';
 }
 
-if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk', 'wallet'], true) && !$publisher) {
+if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk', 'wallet', 'plan'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
@@ -808,12 +812,16 @@ try {
     if ($publisher && !in_array($page, ['home', 'watch', 'free'], true)) {
         $wallet = wallet($publisher);
     }
-    if ($page === 'wallet') {
+    if ($page === 'wallet' || $page === 'plan') {
         $walletNotice = $_SESSION['wallet_notice'] ?? null;
         unset($_SESSION['wallet_notice']);
-        settleOpenPayments($config, $publisher, 2);
+        if ($page === 'wallet') settleOpenPayments($config, $publisher, 2);
         $wallet = wallet($publisher);
+    }
+    if (in_array($page, ['wallet', 'plan', 'dashboard'], true)) {
         $walletUsed = storageUsed($publisher);
+    }
+    if ($page === 'wallet') {
         $entryPage = max(1, min(100000, (int) ($_GET['p'] ?? 1)));
         $walletEntries = query('SELECT * FROM wallet_entries WHERE publisher_id=? ORDER BY id DESC LIMIT 31 OFFSET ' . ($entryPage - 1) * 30, [$publisher])->fetchAll();
     }
@@ -1010,7 +1018,7 @@ try {
     $page = 'missing';
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
-    http_response_code(503);
+    http_response_code(databaseUpgradeError() ? 200 : 503); // IIS hides the body of an error status, and with it the code to report
     $page = 'setup';
 }
 

@@ -116,9 +116,12 @@ function settleLicense(int $publisher, int $license): void
         $items['course:' . $course] = ($added++ < $included ? 0 : LICENSE_COURSE_FEE) + courseSizeFee((int) $course);
     }
     if (!$items) return;
+    $wallet = wallet($publisher, true);
+    $exempt = (bool) $wallet['exempt'];
+    $gift = !$exempt && isset($items['base']) && $wallet['free_licenses'] > 0; // the whole license, as it is made now
+    if ($gift) $items = array_fill_keys(array_keys($items), 0);
     $total = array_sum($items);
     requireBalance($publisher, $total);
-    $exempt = (bool) wallet($publisher, true)['exempt'];
     foreach ($items as $item => $amount) {
         query('INSERT INTO license_fees (license_id,item,amount) VALUES (?,?,?)', [$license, $item, $exempt ? 0 : $amount]);
     }
@@ -126,6 +129,11 @@ function settleLicense(int $publisher, int $license): void
         $label = (string) query('SELECT label FROM licenses WHERE id=?', [$license])->fetchColumn();
         walletEntry($publisher, -$total, 'license', (isset($items['base']) ? 'ساخت لایسنس «' : 'افزودن دوره به لایسنس «') .
             $label . '»' . ($added > 1 ? ' · ' . persianDigits((string) $added) . ' دوره' : ''), $license);
+    }
+    if ($gift) {
+        query('UPDATE wallets SET free_licenses=free_licenses-1 WHERE publisher_id=?', [$publisher]);
+        $label = (string) query('SELECT label FROM licenses WHERE id=?', [$license])->fetchColumn();
+        walletEntry($publisher, 0, 'free_license', 'ساخت لایسنس «' . textStart($label, 180) . '» از لایسنس‌های رایگان', $license);
     }
 }
 
@@ -205,13 +213,13 @@ function requireStorage(int $publisher, int $bytes): void
     if ($wallet['exempt']) return;
     if (!planActive($wallet)) {
         throw new WalletException($wallet['plan_gb'] === null
-            ? 'برای آپلود ویدئو اول یک پلن فضا بگیرید. از صفحهٔ «کیف پول» انتخابش کنید.'
-            : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «کیف پول» تمدیدش کنید.');
+            ? 'برای آپلود ویدئو اول یک پلن فضا بگیرید. از صفحهٔ «پلن فضا» انتخابش کنید.'
+            : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «پلن فضا» تمدیدش کنید.');
     }
     $free = (int) $wallet['plan_gb'] * GIGABYTE - array_sum(storageUsed($publisher));
     if ($bytes > $free) {
         throw new WalletException('فضای پلن شما برای این ویدئو کافی نیست. حجم ویدئو ' . gigabytes($bytes) . ' است و ' .
-            gigabytes(max(0, $free)) . ' جا دارید. از صفحهٔ «کیف پول» پلن بزرگ‌تری بگیرید.');
+            gigabytes(max(0, $free)) . ' جا دارید. از صفحهٔ «پلن فضا» پلن بزرگ‌تری بگیرید.');
     }
 }
 
@@ -221,8 +229,8 @@ function requirePlan(int $publisher, bool $always = false): void
     $wallet = wallet($publisher);
     if ($wallet['exempt'] || planActive($wallet) || (!$always && storageUsed($publisher)['videos'] === 0)) return;
     throw new WalletException($wallet['plan_gb'] === null
-        ? 'برای این کار یک پلن فضای فعال لازم است. از صفحهٔ «کیف پول» انتخابش کنید.'
-        : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «کیف پول» تمدیدش کنید؛ دسترسی خریدارهای قبلی باز می‌ماند.');
+        ? 'برای این کار یک پلن فضای فعال لازم است. از صفحهٔ «پلن فضا» انتخابش کنید.'
+        : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «پلن فضا» تمدیدش کنید؛ دسترسی خریدارهای قبلی باز می‌ماند.');
 }
 
 /** What is left of the running plan's price, returned to the wallet when another plan replaces it. */
@@ -258,8 +266,7 @@ function buyPlan(int $publisher, int $gb, int $months, bool $autoRenew): string
         if ($used > $gb * GIGABYTE) {
             throw new DomainException('ویدئوهای شما ' . gigabytes($used) . ' فضا گرفته‌اند و در این پلن جا نمی‌شوند.');
         }
-        $credit = planCredit($wallet);
-        if ($credit > 0) walletEntry($publisher, $credit, 'plan_credit', 'برگشت باقی‌ماندهٔ پلن ' . persianDigits((string) $wallet['plan_gb']) . ' گیگابایت');
+        returnPlanCredit($publisher, $wallet);
         requireBalance($publisher, $price);
         walletEntry($publisher, -$price, 'plan', 'خرید ' . $name);
         query('UPDATE wallets SET plan_gb=?,plan_months=?,plan_paid=?,plan_started=?,plan_expires=?,auto_renew=? WHERE publisher_id=?',
@@ -268,22 +275,67 @@ function buyPlan(int $publisher, int $gb, int $months, bool $autoRenew): string
     });
 }
 
+/** What the next automatic renewal costs; null for a plan that the CRM made to measure and the price list doesn't have. */
+function planRenewPrice(array $wallet): ?int
+{
+    return isset(STORAGE_PLANS[(int) $wallet['plan_gb']], PLAN_MONTHS[(int) $wallet['plan_months']])
+        ? planPrice((int) $wallet['plan_gb'], (int) $wallet['plan_months']) : null;
+}
+
 /** Renews a plan that ran out, when the publisher asked for that and the wallet can pay. Call outside transactions. */
 function renewPlan(int $publisher): void
 {
     $wallet = wallet($publisher);
     if ($wallet['exempt'] || !$wallet['auto_renew'] || $wallet['plan_gb'] === null || planActive($wallet) ||
-        !isset(STORAGE_PLANS[(int) $wallet['plan_gb']], PLAN_MONTHS[(int) $wallet['plan_months']]) ||
-        (int) $wallet['balance'] < planPrice((int) $wallet['plan_gb'], (int) $wallet['plan_months'])) return;
+        planRenewPrice($wallet) === null || (int) $wallet['balance'] < planRenewPrice($wallet)) return;
     transaction(function () use ($publisher): void {
         $wallet = wallet($publisher, true);
-        $price = planPrice((int) $wallet['plan_gb'], (int) $wallet['plan_months']);
-        if (planActive($wallet) || (int) $wallet['balance'] < $price) return; // another request was first
+        $price = planRenewPrice($wallet);
+        if ($price === null || planActive($wallet) || (int) $wallet['balance'] < $price) return; // another request was first
         walletEntry($publisher, -$price, 'plan', 'تمدید خودکار پلن ' . persianDigits((string) $wallet['plan_gb']) . ' گیگابایت، ' .
             persianDigits((string) $wallet['plan_months']) . ' ماهه');
         query('UPDATE wallets SET plan_paid=?,plan_started=?,plan_expires=? WHERE publisher_id=?',
             [$price, time(), strtotime('+' . $wallet['plan_months'] . ' months'), $publisher]);
     });
+}
+
+/** The owner changes a balance from the CRM. Kind crm_cash is money really received and counts as income; crm_gift is not. */
+function adjustWallet(int $publisher, int $amount, bool $cash, string $note): void
+{
+    $text = $amount < 0 ? 'کسر از کیف پول توسط ویدرو' : ($cash ? 'شارژ کیف پول با پرداخت مستقیم' : 'اعتبار هدیه از ویدرو');
+    walletEntry($publisher, $amount, $cash ? 'crm_cash' : 'crm_gift', $text . ($note !== '' ? ' · ' . $note : ''));
+}
+
+/** The owner gives a plan of any size from the CRM, free of charge. The same size on a running plan adds to its time. */
+function givePlan(int $publisher, int $gb, int $months): string
+{
+    $wallet = wallet($publisher, true);
+    $name = 'پلن ' . persianDigits((string) $gb) . ' گیگابایت، ' . persianDigits((string) $months) . ' ماهه';
+    if (planActive($wallet) && (int) $wallet['plan_gb'] === $gb) {
+        query('UPDATE wallets SET plan_expires=? WHERE publisher_id=?', [strtotime("+$months months", (int) $wallet['plan_expires']), $publisher]);
+        walletEntry($publisher, 0, 'plan_gift', 'تمدید هدیهٔ ' . $name);
+        return $name . ' به زمان پلن فعلی اضافه شد.';
+    }
+    returnPlanCredit($publisher, $wallet);
+    query('UPDATE wallets SET plan_gb=?,plan_months=?,plan_paid=0,plan_started=?,plan_expires=?,auto_renew=0 WHERE publisher_id=?',
+        [$gb, $months, time(), strtotime("+$months months"), $publisher]);
+    walletEntry($publisher, 0, 'plan_gift', 'فعال شدن هدیهٔ ' . $name);
+    return $name . ' فعال شد.';
+}
+
+/** Ends a running plan now; what was paid for the rest of it goes back to the wallet. */
+function endPlan(int $publisher): void
+{
+    $wallet = wallet($publisher, true);
+    if (!planActive($wallet)) throw new DomainException('این مدرس پلن فعالی ندارد.');
+    returnPlanCredit($publisher, $wallet);
+    query('UPDATE wallets SET plan_paid=0,plan_expires=?,auto_renew=0 WHERE publisher_id=?', [time(), $publisher]);
+}
+
+function returnPlanCredit(int $publisher, array $wallet): void
+{
+    $credit = planCredit($wallet);
+    if ($credit > 0) walletEntry($publisher, $credit, 'plan_credit', 'برگشت باقی‌ماندهٔ پلن ' . persianDigits((string) $wallet['plan_gb']) . ' گیگابایت');
 }
 
 /** Sends one request to ZarinPal. Returns its answer, or null when it could not be reached. */

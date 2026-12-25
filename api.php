@@ -125,6 +125,9 @@ try {
         header('WWW-Authenticate: Bearer');
         apiResponse(['error' => 'invalid_api_key'], 401);
     }
+    if (query('SELECT blocked FROM publishers WHERE id=?', [$publisher])->fetchColumn()) {
+        apiResponse(['error' => 'account_disabled', 'message' => 'این حساب مدرس غیرفعال شده است.'], 403);
+    }
     renewPlan($publisher);
     $method = $_SERVER['REQUEST_METHOD'];
     $resource = $_GET['resource'] ?? '';

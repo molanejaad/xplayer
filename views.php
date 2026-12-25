@@ -4,72 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 
-function checked(bool $enabled): string
-{
-    return $enabled ? ' checked' : '';
-}
-
-/** Persian digits for display. */
-function fa(int|string $value): string
-{
-    return strtr((string) $value, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']);
-}
-
-/** Inline stroke icon. */
-function sparkline(array $values): string
-{
-    $max = max(1, ...$values);
-    $count = max(2, count($values));
-    $points = [];
-    foreach (array_values($values) as $i => $value) {
-        $points[] = round($i * 100 / ($count - 1), 2) . ',' . round(30 - $value / $max * 26, 2);
-    }
-    $line = 'M' . implode(' L', $points);
-    return '<svg class="spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><path class="spark-area" d="' .
-        $line . ' L100,32 L0,32 Z"/><path class="spark-line" d="' . $line . '" vector-effect="non-scaling-stroke"/></svg>';
-}
-
-function delta(int $now, int $before): string
-{
-    if ($now === $before) return '<span class="delta flat">بدون تغییر</span>';
-    if ($before === 0) return '<span class="delta up">جدید</span>';
-    $percent = (int) round(($now - $before) / $before * 100);
-    return '<span class="delta ' . ($percent >= 0 ? 'up' : 'down') . '">' . ($percent >= 0 ? '▲ ' : '▼ ') . fa(abs($percent)) . '٪</span>';
-}
-
-function watchHours(int $seconds): string
-{
-    if ($seconds < 3600) return fa((int) round($seconds / 60)) . '<small>دقیقه</small>';
-    $hours = $seconds / 3600;
-    return fa($hours >= 100 ? (int) round($hours) : str_replace('.', '٫', (string) round($hours, 1))) . '<small>ساعت</small>';
-}
-
-function agentName(string $agent): string
-{
-    $browser = match (true) {
-        str_contains($agent, 'Edg/') => 'Edge', str_contains($agent, 'OPR/') => 'Opera', str_contains($agent, 'Firefox/') => 'Firefox',
-        str_contains($agent, 'Chrome/') => 'Chrome', str_contains($agent, 'Safari/') => 'Safari', default => 'مرورگر',
-    };
-    $system = match (true) {
-        str_contains($agent, 'Android') => 'Android', str_contains($agent, 'iPhone') || str_contains($agent, 'iPad') => 'iOS',
-        str_contains($agent, 'Windows') => 'Windows', str_contains($agent, 'Mac OS') => 'macOS', str_contains($agent, 'Linux') => 'Linux',
-        default => '',
-    };
-    return $browser . ($system !== '' ? ' · ' . $system : '');
-}
-
-// Full brand logo. $dark picks the white version for navy backgrounds.
-function brandLogo(bool $dark = false, string $class = ''): string
-{
-    $file = $dark ? 'videro-logo-light.png' : 'videro-logo.png';
-    return '<img class="logo' . ($class !== '' ? " $class" : '') . '" src="' . assetUrl($file) . '" alt="ویدرو" width="802" height="240">';
-}
-
-// An image in assets/ with its change time in the address, so browsers fetch a replaced file (a new logo) at once.
-function assetUrl(string $file): string
-{
-    return 'assets/' . $file . '?v=' . (int) @filemtime(__DIR__ . '/assets/' . $file);
-}
+require_once __DIR__ . '/view-helpers.php';
 
 /** Device caps per platform plus the cap on all of them together; values are a license or the default settings. */
 function deviceLimits(array $values): void
@@ -89,52 +24,6 @@ function deviceLimits(array $values): void
             '</div>';
     }
     echo '</div>';
-}
-
-function icon(string $name, int $size = 20): string
-{
-    static $paths = [
-        'grid' => '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-        'book' => '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v0A1.5 1.5 0 0 0 6.5 21H19"/><path d="M5 4.5v15"/>',
-        'key' => '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5l2 2"/>',
-        'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>',
-        'wallet' => '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><rect x="4" y="8" width="17" height="12" rx="2.5"/><path d="M21 12h-4a2 2 0 0 0 0 4h4"/><path d="M4 7.5V17"/>',
-        'plug' => '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v5"/>',
-        'play' => '<path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
-        'logout' => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/>',
-        'plus' => '<path d="M12 5v14M5 12h14"/>',
-        'move' => '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>',
-        'grip' => '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
-        'edit' => '<path d="m14 6 4 4M4 20l5-1L20 8l-4-4L5 15l-1 5Z"/>',
-        'trash' => '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
-        'copy' => '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
-        'box' => '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h6"/>',
-        'lock' => '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
-        'check' => '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
-        'video' => '<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
-        'link' => '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-        'text' => '<path d="M5 6h14M5 11h14M5 16h9"/>',
-        'search' => '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
-        'globe' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
-        'phone' => '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
-        'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-        'exam' => '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 12l2 2 4-4M8.5 17h7"/>',
-        'eye' => '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><circle cx="12" cy="12" r="3"/>',
-        'trend' => '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
-        'monitor' => '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
-        'shield' => '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
-        'drop' => '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
-        'folder' => '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
-        'settings' => '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>',
-        'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
-        'gift' => '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-1.5-3.5-6-4-6-1s4 1 6 1zm0 0c1.5-3.5 6-4 6-1s-4 1-6 1z"/>',
-        'image' => '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/>',
-        'sparkle' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
-        'users' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
-        'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
-        'chevron' => '<path d="m9 6 6 6-6 6"/>',
-    ];
-    return '<svg class="icon" aria-hidden="true" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' . ($paths[$name] ?? '') . '</svg>';
 }
 
 function lessonIcon(string $kind): string
@@ -539,14 +428,14 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 $titles = [
     'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
-    'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول',
+    'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول', 'plan' => 'پلن فضا',
     'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
 if ($page === 'free' && !empty($mini)) {
     $titles['free'] = $mini['title'];
 }
 $playerOnly = $playerHost && $page === 'watch';
-$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet'];
+$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet', 'plan'];
 $layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free'], true) ? 'player' : 'site');
 $publisherName = $publisherName ?? '';
 
@@ -612,6 +501,7 @@ if ($page === 'courses') {
                 ['licenses', 'key', 'لایسنس‌ها', ['licenses', 'license']],
                 ['license-bulk', 'layers', 'صدور دسته‌ای', ['license-bulk']],
                 ['wallet', 'wallet', 'کیف پول', ['wallet']],
+                ['plan', 'folder', 'پلن فضا', ['plan']],
                 ['publisher-api', 'plug', 'اتصال به فروشگاه', ['publisher-api', 'license-test']],
             ];
             foreach ($menu as [$target, $iconName, $label, $active]): ?>
@@ -633,13 +523,14 @@ if ($page === 'courses') {
         </header>
         <main class="content">
             <?php if ($error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
-            <?php if (isset($walletShortage) && $page !== 'wallet'): ?><p><a class="button accent" href="?page=wallet<?= $walletShortage ? '&amp;need=' . $walletShortage : '#plans' ?>"><?= icon('wallet', 18) ?>رفتن به کیف پول</a></p><?php endif; ?>
+            <?php if (isset($walletShortage) && $page !== 'wallet'): ?><p><a class="button accent" href="<?= $walletShortage ? '?page=wallet&amp;need=' . $walletShortage : '?page=plan' ?>"><?= icon($walletShortage ? 'wallet' : 'folder', 18) ?><?= $walletShortage ? 'شارژ کیف پول' : 'رفتن به پلن فضا' ?></a></p><?php endif; ?>
             <?php if (!empty($wallet) && !$wallet['exempt'] && $page !== 'wallet' && !isset($walletShortage)):
-                $walletWarning = (int) $wallet['balance'] < 0 ? 'کیف پول شما ' . toman((int) $wallet['balance']) . ' بدهی دارد. برای ساخت لایسنس یا تمدید پلن، اول شارژش کنید.'
+                $walletPage = (int) $wallet['balance'] < 0 ? 'wallet' : 'plan';
+                $walletWarning = $walletPage === 'wallet' ? 'کیف پول شما ' . toman((int) $wallet['balance']) . ' بدهی دارد. برای ساخت لایسنس یا تمدید پلن، اول شارژش کنید.'
                     : ($wallet['plan_gb'] !== null && !planActive($wallet) ? 'مهلت پلن فضای شما تمام شده است. آپلود و ساخت لایسنس تا تمدید بسته است؛ دسترسی خریدارهای قبلی باز می‌ماند.'
-                    : (planActive($wallet) && (int) $wallet['plan_expires'] < time() + 7 * 86400 && (!$wallet['auto_renew'] || (int) $wallet['balance'] < planPrice((int) $wallet['plan_gb'], (int) $wallet['plan_months']))
+                    : (planActive($wallet) && (int) $wallet['plan_expires'] < time() + 7 * 86400 && (!$wallet['auto_renew'] || (int) $wallet['balance'] < (planRenewPrice($wallet) ?? PHP_INT_MAX))
                         ? 'پلن فضای شما تا چند روز دیگر تمام می‌شود. برای قطع نشدن آپلود و ساخت لایسنس تمدیدش کنید.' : ''));
-                if ($walletWarning !== ''): ?><p class="notice wallet-warning"><?= $walletWarning ?> <a href="?page=wallet">کیف پول</a></p><?php endif; endif; ?>
+                if ($walletWarning !== '' && $walletPage !== $page): ?><p class="notice wallet-warning"><?= $walletWarning ?> <a href="?page=<?= $walletPage ?>"><?= $walletPage === 'wallet' ? 'کیف پول' : 'پلن فضا' ?></a></p><?php endif; endif; ?>
 <?php elseif ($layout === 'player'): ?>
 <header class="player-top">
     <div class="shell player-top-inner">
@@ -866,6 +757,27 @@ if ($page === 'courses') {
         </div>
     </div>
     <?php if ($flash !== ''): ?><p class="notice success" role="status"><?= e($flash) ?></p><?php endif; ?>
+    <?php $planRunning = planActive($wallet); $usedBytes = array_sum($walletUsed); $free = (bool) $wallet['exempt']; ?>
+    <div class="account-row">
+        <a class="card account-card<?= $wallet['balance'] < 0 ? ' alarm' : '' ?>" href="?page=wallet">
+            <span class="account-label"><?= icon('wallet', 18) ?><?= $wallet['balance'] < 0 ? 'بدهی کیف پول' : 'اعتبار کیف پول' ?></span>
+            <b><?= toman((int) $wallet['balance']) ?></b>
+            <small><?= $free ? 'حساب شما رایگان است' : ($wallet['free_licenses'] > 0 ? fa((int) $wallet['free_licenses']) . ' لایسنس رایگان دارید' : 'شارژ کیف پول') ?></small>
+        </a>
+        <a class="card account-card<?= !$free && $planRunning && $usedBytes > $wallet['plan_gb'] * GIGABYTE * 0.9 ? ' alarm' : '' ?>" href="?page=plan">
+            <span class="account-label"><?= icon('folder', 18) ?>حجم مصرف‌شده</span>
+            <b><?= gigabytes($usedBytes) ?></b>
+            <?php if ($wallet['plan_gb'] !== null): storageBar($usedBytes, (int) $wallet['plan_gb']); ?>
+                <small>از <?= fa((int) $wallet['plan_gb']) ?> گیگابایت · <?= gigabytes(max(0, $wallet['plan_gb'] * GIGABYTE - $usedBytes)) ?> جا دارید</small>
+            <?php else: ?><small><?= $free ? 'بدون محدودیت حجم' : 'هنوز پلنی ندارید · خرید پلن' ?></small><?php endif; ?>
+        </a>
+        <a class="card account-card<?= !$free && $wallet['plan_gb'] !== null && daysLeft((int) $wallet['plan_expires']) <= 7 ? ' alarm' : '' ?>" href="?page=plan">
+            <span class="account-label"><?= icon('clock', 18) ?>زمان باقی‌مانده</span>
+            <?php if ($wallet['plan_gb'] === null): ?><b><?= $free ? 'نامحدود' : 'بدون پلن' ?></b><small><?= $free ? 'حساب شما رایگان است' : 'برای آپلود، پلن بگیرید' ?></small>
+            <?php else: ?><b><?= $planRunning ? fa(daysLeft((int) $wallet['plan_expires'])) . ' روز' : 'تمام شده' ?></b>
+                <small><?= $planRunning ? 'تا' : 'از' ?> <?= faDay((int) $wallet['plan_expires']) ?> · <?= $planRunning && $wallet['auto_renew'] ? 'تمدید خودکار روشن است' : 'تمدید پلن' ?></small><?php endif; ?>
+        </a>
+    </div>
     <div class="kpi-grid">
         <?php foreach ([
             ['licenses', 'key', 'لایسنس جدید', fa($kpi['licenses']['now']), 'از ' . fa((int) $stats['active_licenses']) . ' لایسنس فعال'],
@@ -1353,6 +1265,8 @@ if ($page === 'courses') {
 
 <?php elseif ($page === 'wallet'): ?>
     <?php require __DIR__ . '/wallet-view.php'; ?>
+<?php elseif ($page === 'plan'): ?>
+    <?php require __DIR__ . '/plan-view.php'; ?>
 
 <?php elseif ($page === 'licenses'): ?>
     <div class="page-head">
@@ -1621,7 +1535,8 @@ if ($page === 'courses') {
                     <div class="access-summary" data-access-summary aria-live="polite"></div>
                     <label class="switch"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>><span class="switch-ui"></span><span>لایسنس فعال است</span></label>
                     <input type="hidden" name="complete" value="1">
-                    <?php if (!$wallet['exempt']): ?><p class="muted small-text"><?= $license ? 'هر دورهٔ تازه روی این لایسنس ' . toman(LICENSE_COURSE_FEE)
+                    <?php if (!$license && !$wallet['exempt'] && $wallet['free_licenses'] > 0): ?><p class="muted small-text">این لایسنس رایگان است. <?= fa((int) $wallet['free_licenses']) ?> لایسنس رایگان دارید.</p>
+                    <?php elseif (!$wallet['exempt']): ?><p class="muted small-text"><?= $license ? 'هر دورهٔ تازه روی این لایسنس ' . toman(LICENSE_COURSE_FEE)
                         : 'هزینه: ' . toman(LICENSE_FEE) . ' با یک دوره و تا ' . fa(LICENSE_DEVICES) . ' دستگاه. هر دورهٔ اضافه ' . toman(LICENSE_COURSE_FEE) ?> از کیف پول کم می‌شود. موجودی: <?= (int) $wallet['balance'] < 0 ? 'بدهی ' : '' ?><?= toman((int) $wallet['balance']) ?></p><?php endif; ?>
                     <button class="accent block"><?= $license ? 'ذخیرهٔ تغییرات' : 'ساخت لایسنس' ?></button>
                     <?php if ($license): ?><p class="muted small-text">شناسه: <code dir="ltr"><?= e($license['public_id']) ?></code></p><?php endif; ?>

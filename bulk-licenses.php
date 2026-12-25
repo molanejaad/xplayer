@@ -156,9 +156,11 @@ function previewLicenseBatch(int $publisher, array $rows): array
 }
 
 /** What issuing the whole previewed batch costs. */
-function batchCost(array $preview): int
+/** What a batch takes from the wallet; the first $free licenses come from the publisher's free ones. */
+function batchCost(array $preview, int $free): int
 {
-    return array_sum(array_map(static fn(array $entry): int => newLicenseCost(array_column($entry['input']['courses'], 'id')), $preview['entries']));
+    return array_sum(array_map(static fn(array $entry): int => newLicenseCost(array_column($entry['input']['courses'], 'id')),
+        array_slice($preview['entries'], $free)));
 }
 
 function issueLicenseBatch(int $publisher, array $preview, array $limits): array
@@ -192,7 +194,7 @@ function issueLicenseBatch(int $publisher, array $preview, array $limits): array
                 throw new DomainException('یکی از دوره‌های پیش‌نمایش دیگر در دسترس نیست.');
             }
         }
-        requireBalance($publisher, batchCost($preview));
+        requireBalance($publisher, batchCost($preview, (int) wallet($publisher, true)['free_licenses']));
         $results = [];
         foreach ($preview['entries'] as $entry) {
             $entry['input']['device_limits'] = array_intersect_key($limits, PLATFORM_LABELS);
