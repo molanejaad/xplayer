@@ -71,6 +71,26 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($page, ['watch', 'media', 'hls-session', 'hls-status'], true)) {
         claimLegacyAndroid(browserHash());
     }
+    if ($page === 'wallet-return') {
+        // Back from the bank. ZarinPal itself is asked whether it was paid, so nothing in this address is trusted.
+        $authority = $_GET['Authority'] ?? '';
+        $payment = is_string($authority) && preg_match('/\A[A-Za-z0-9]{10,64}\z/', $authority)
+            ? row('SELECT * FROM wallet_payments WHERE authority=?', [$authority]) : null;
+        if ($payment) {
+            $state = settleWalletPayment($config, $payment, true);
+            if ((int) $payment['publisher_id'] === $publisher) {
+                $_SESSION['wallet_notice'] = match ($state) {
+                    'paid' => ['success', toman((int) $payment['amount']) . ' به کیف پول شما اضافه شد.'],
+                    'failed' => ['error', 'پرداخت انجام نشد و مبلغی به کیف پول اضافه نشد. اگر پولی از حسابتان کم شده، بانک آن را برمی‌گرداند.'],
+                    default => ['', 'هنوز تأیید پرداخت را از زرین‌پال نگرفته‌ایم. چند دقیقهٔ دیگر همین صفحه را تازه کنید؛ اگر پرداخت شده باشد خودکار اضافه می‌شود.'],
+                };
+            }
+        }
+        go('wallet');
+    }
+    if ($publisher && !in_array($page, ['home', 'watch', 'media', 'hls-session', 'hls-status', 'cover', 'free', 'exam-image', 'lesson-progress'], true)) {
+        renewPlan($publisher);
+    }
     if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['template'])) {
         sendLicenseWorkbook();
     }
@@ -245,6 +265,22 @@ try {
             $_SESSION['new_api_key'] = $token;
             go('publisher-api');
         }
+        if ($page === 'wallet' && $action === 'wallet_charge') {
+            $amount = preg_replace('/[^0-9]/', '', strtr(field('amount', 60), array_combine(
+                ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹', '٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'],
+                [...range(0, 9), ...range(0, 9)])));
+            header('Location: ' . startWalletPayment($config, $publisher, strlen($amount) > 12 ? 0 : (int) $amount), true, 303);
+            exit;
+        }
+        if ($page === 'wallet' && $action === 'wallet_plan') {
+            $_SESSION['wallet_notice'] = ['success', buyPlan($publisher, (int) ($_POST['plan'] ?? 0), (int) ($_POST['months'] ?? 0), isset($_POST['auto_renew']))];
+            go('wallet');
+        }
+        if ($page === 'wallet' && $action === 'wallet_auto_renew') {
+            query('UPDATE wallets SET auto_renew=? WHERE publisher_id=?', [isset($_POST['auto_renew']) ? 1 : 0, $publisher]);
+            $_SESSION['wallet_notice'] = ['success', isset($_POST['auto_renew']) ? 'تمدید خودکار روشن شد.' : 'تمدید خودکار خاموش شد.'];
+            go('wallet');
+        }
         if ($action === 'copy_license') {
             header('Content-Type: application/json; charset=utf-8');
             try {
@@ -259,7 +295,10 @@ try {
             header('Content-Type: application/json; charset=utf-8');
             try {
                 $targets = courseGrantTargets($publisher, $target, $_POST);
-                echo json_encode(['add' => count($targets['add']), 'already' => $targets['already']], JSON_THROW_ON_ERROR);
+                $cost = wallet($publisher)['exempt'] ? 0
+                    : count(courseGrantDue($target, $targets['add'])) * (LICENSE_COURSE_FEE + courseSizeFee($target));
+                echo json_encode(['add' => count($targets['add']), 'already' => $targets['already'],
+                    'cost' => $cost > 0 ? toman($cost) : ''], JSON_THROW_ON_ERROR);
             } catch (DomainException $exception) {
                 // Status 200 on purpose: IIS replaces an error status's body with its own HTML page.
                 echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
@@ -311,6 +350,7 @@ try {
         }
         if ($action === 'mini_create') {
             $course = (int) ($_POST['course'] ?? 0);
+            requirePlan($publisher, true);
             transaction(function () use ($course, $publisher) {
                 $owner = row('SELECT * FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher]);
                 if (!$owner) {
@@ -457,6 +497,20 @@ try {
             }
             backToCourse((int) ($_POST['return_course'] ?? 0));
         }
+        if ($action === 'upload_permit') {
+            header('Content-Type: application/json; charset=utf-8');
+            try {
+                owned('chapter', (int) ($_POST['chapter'] ?? 0), $publisher);
+                $size = (int) ($_POST['size'] ?? 0);
+                if ($size < 1) throw new DomainException('فایل ویدئو خالی است.');
+                requireStorage($publisher, $size);
+                echo json_encode(hlsUploadPermit($config, $size), JSON_THROW_ON_ERROR);
+            } catch (DomainException $exception) {
+                // Status 200 on purpose: IIS replaces an error status's body with its own HTML page.
+                echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
+            }
+            exit;
+        }
         if ($action === 'lesson') {
             $title = field('title');
             $description = field('description', 12000, false);
@@ -496,7 +550,16 @@ try {
                 $kind = $replaceVideo ? 'upload' : ($_POST['kind'] ?? '');
                 $upload = $_FILES['video']['tmp_name'] ?? '';
                 $duration = $kind === 'upload' && is_string($upload) && is_uploaded_file($upload) ? mp4Duration($upload) : null;
-                if ($kind === 'upload' && $parent['free_token'] !== null) {
+                $source = null;
+                $direct = $kind === 'upload' ? hlsUploadedAsset($config) : null;
+                $size = $direct !== null ? hlsPermitSize() : ($duration !== null ? (int) filesize($upload) : 0);
+                if ($kind === 'upload') requireStorage($publisher, $size);
+                if ($direct !== null) {
+                    $duration = hlsFinishUpload($config, $direct);
+                    $source = 'hls:' . $direct;
+                }
+                $checkMini = function () use ($kind, $parent, $duration, $chapter, $replaceVideo, $target): void {
+                    if ($kind !== 'upload' || $parent['free_token'] === null) return;
                     if ($duration === null) {
                         throw new DomainException('مدت این ویدئو خوانده نشد. ویدئو را با Videro Optimizer خروجی بگیرید و دوباره آپلود کنید.');
                     }
@@ -506,13 +569,12 @@ try {
                         throw new DomainException('مجموع ویدئوهای مینی‌دوره حداکثر ۶۰ دقیقه است. این ویدئو ' . faMinutes($duration) .
                             ' دقیقه است و فقط ' . faMinutes(MINI_MAX_SECONDS - $used, false) . ' دقیقه جا مانده.');
                     }
-                }
-                $source = null;
+                };
                 // A new lesson goes to the end of its chapter; the publisher reorders by dragging.
                 $position = (int) query('SELECT COALESCE(MAX(position),0)+1 FROM lessons WHERE chapter_id=?', [$chapter])->fetchColumn();
                 $create = function () use ($chapter, $parent, $title, $description, $position, $kind, $config, &$source, $db, $replaceVideo, $target): int {
                     $source = match ($kind) {
-                        'upload' => uploadVideo($config, $source),
+                        'upload' => $source ?? uploadVideo($config, $source),
                         'link' => webUrl(field('source', 2000)),
                         'video' => throw new DomainException('برای پخش محافظت‌شده، ویدئو را آپلود کنید.'),
                         'text' => readLessonText(),
@@ -537,6 +599,7 @@ try {
                     return (int) $db->lastInsertId();
                 };
                 try {
+                    $checkMini();
                     $lessonId = $create();
                 } catch (Throwable $exception) {
                     if ($kind === 'upload' && $source !== null) {
@@ -560,6 +623,9 @@ try {
                 }
                 if ($kind === 'upload' && $duration !== null) {
                     query('UPDATE lessons SET duration_seconds=? WHERE id=?', [$duration, $lessonId]);
+                }
+                if ($size > 0) {
+                    query('UPDATE lessons SET size_bytes=? WHERE id=?', [$size, $lessonId]);
                 }
                 if ($kind === 'upload') {
                     $_SESSION['upload_result'] = [
@@ -593,8 +659,9 @@ try {
                         WHERE n.id=? AND n.publisher_id=?', [$target, $publisher]) : null;
                     $settings = readLicenseOptions($previous['tag'] ?? '', $target && licenseMarkTexts($target));
                 }
-                $result = writeLicense($publisher, $target, $input);
+                $result = writeLicense($publisher, $target, $input, false);
                 if ($settings !== null) saveLicenseOptions($publisher, $result['id'], $settings);
+                settleLicense($publisher, (int) $result['id']);
                 return $result;
             });
             if ($licenseResult['key'] !== null) {
@@ -715,6 +782,7 @@ try {
     $error = $exception->getMessage();
     // The form was not saved: the same form may be sent again once it's corrected.
     if (isset($sentForm)) $_SESSION['sent_forms'] = array_values(array_diff($_SESSION['sent_forms'] ?? [], [$sentForm]));
+    $walletShortage = $exception instanceof WalletException ? $exception->shortage : null;
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
     if (isset($sentForm)) $_SESSION['sent_forms'] = array_values(array_diff($_SESSION['sent_forms'] ?? [], [$sentForm]));
@@ -722,7 +790,7 @@ try {
     $page = 'setup';
 }
 
-if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk'], true) && !$publisher) {
+if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk', 'wallet'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
@@ -732,6 +800,18 @@ try {
     $publisherName = $publisher ? (string) query('SELECT name FROM publishers WHERE id=?', [$publisher])->fetchColumn() : '';
     if ($page === 'courses' || $page === 'license') {
         $courses = catalog($publisher);
+    }
+    if ($publisher && !in_array($page, ['home', 'watch', 'free'], true)) {
+        $wallet = wallet($publisher);
+    }
+    if ($page === 'wallet') {
+        $walletNotice = $_SESSION['wallet_notice'] ?? null;
+        unset($_SESSION['wallet_notice']);
+        settleOpenPayments($config, $publisher, 2);
+        $wallet = wallet($publisher);
+        $walletUsed = storageUsed($publisher);
+        $entryPage = max(1, min(100000, (int) ($_GET['p'] ?? 1)));
+        $walletEntries = query('SELECT * FROM wallet_entries WHERE publisher_id=? ORDER BY id DESC LIMIT 31 OFFSET ' . ($entryPage - 1) * 30, [$publisher])->fetchAll();
     }
     if ($page === 'dashboard') {
         $flash = (string) ($_SESSION['flash'] ?? '');

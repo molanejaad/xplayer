@@ -166,9 +166,11 @@ function verifyPlatformLimits(int $licenseId, array $limits): void
 }
 
 // The caller owns the transaction, including checks for duplicate API orders.
-function writeLicense(int $publisher, int $id, array $input): array
+// It also takes the license's price from the wallet; a caller that sets options passes $settle=false and does that after them.
+function writeLicense(int $publisher, int $id, array $input, bool $settle = true): array
 {
     global $db;
+    if (!$id) requirePlan($publisher);
     foreach ($input['courses'] as &$grant) {
         $course = $grant['id'];
         if (!row('SELECT id FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher])) {
@@ -257,6 +259,7 @@ function writeLicense(int $publisher, int $id, array $input): array
             query('INSERT INTO license_lesson_visibility VALUES (?,?,?)', [$id, $lesson, $state]);
         }
     }
+    if ($settle) settleLicense($publisher, $id);
     return ['id' => $id, 'public_id' => $reference, 'key' => $key];
 }
 

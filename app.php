@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/billing.php';
+require_once __DIR__ . '/database-upgrades.php';
 
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
@@ -16,11 +18,18 @@ function query(string $sql, array $params = []): PDOStatement
 
 function openDatabase(array $config): PDO
 {
-    return new PDO($config['dsn'], $config['username'], $config['password'], [
+    $db = new PDO($config['dsn'], $config['username'], $config['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
+    try {
+        upgradeDatabase($db);
+    } catch (Throwable $exception) {
+        error_log('Videro database upgrade: ' . $exception->getMessage());
+        databaseUpgradeError($exception instanceof PDOException ? 'MySQL ' . ($exception->errorInfo[1] ?? '') : $exception->getMessage());
+    }
+    return $db;
 }
 
 function row(string $sql, array $params = []): ?array
@@ -309,7 +318,7 @@ function catalog(int $publisher): array
     foreach ($courses as &$course) {
         $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($chapters as &$chapter) {
-            $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,CASE WHEN kind IN ('text','exam') THEN source END AS body,
+            $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,video_status,CASE WHEN kind IN ('text','exam') THEN source END AS body,
                 (kind='upload' AND source LIKE 'hls:%') AS is_hls,
                 (SELECT COUNT(*) FROM license_lessons t WHERE t.lesson_id=lessons.id) AS ticked
                 FROM lessons WHERE chapter_id=? ORDER BY position,id", [$chapter['id']])->fetchAll();
@@ -427,6 +436,9 @@ function deleteContent(string $type, int $id, int $publisher, array $config): vo
                 query('DELETE FROM license_lessons WHERE lesson_id=?', [$lesson['id']]);
                 query('DELETE FROM lessons WHERE id=?', [$lesson['id']]);
                 if ($lesson['kind'] === 'upload') {
+                    if ((int) $lesson['size_bytes'] > 0 && $lesson['video_status'] !== 'failed') {
+                        query('INSERT INTO storage_deletions (publisher_id,bytes,deleted_at) VALUES (?,?,?)', [$publisher, $lesson['size_bytes'], time()]);
+                    }
                     $files[] = $lesson['source'];
                     if ($asset = hlsAsset($lesson['source'])) {
                         queueHlsDeletion($asset);
@@ -626,6 +638,7 @@ function activate(string $key): void
             throw new DomainException('این کلید به سقف کل دستگاه‌هایش رسیده و روی دستگاه دیگری فعال است.');
         }
         query('INSERT INTO activations (license_id,browser_hash,platform) VALUES (?,?,?)', [$id, $browser, $platform]);
+        chargeDevice((int) $license['publisher_id'], $id);
     });
 }
 

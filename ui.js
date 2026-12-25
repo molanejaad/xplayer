@@ -574,6 +574,160 @@ for (const editor of document.querySelectorAll('[data-editor]')) {
     });
 }
 
+// Direct upload: the video goes from the browser straight to the video server in small pieces. What has arrived is
+// kept there for a day, so a dropped connection, or choosing the same file again later, continues where it stopped.
+const UPLOAD_PIECE = 8 * 1048576;
+const UPLOAD_STALL = 45000; // no byte moved for this long: treat the connection as dropped
+const UPLOAD_GIVE_UP = 5 * 60000;
+const savedUploads = {
+    prefix: 'videro-upload:',
+    key: (file, chapter) => savedUploads.prefix + [chapter, file.size, file.lastModified, file.name].join(':'),
+    read(key) {
+        try {
+            const saved = JSON.parse(localStorage.getItem(key));
+            return saved && saved.expires * 1000 > Date.now() + 60000 ? saved : null;
+        } catch { return null; }
+    },
+    write(key, value) {
+        try {
+            for (const old of Object.keys(localStorage)) {
+                if (old.startsWith(this.prefix) && !this.read(old)) localStorage.removeItem(old);
+            }
+            localStorage.setItem(key, JSON.stringify(value));
+        } catch { /* storage is off: the upload still works, it only cannot be continued after a reload */ }
+    },
+    remove(key) { try { localStorage.removeItem(key); } catch { /* storage is off */ } },
+};
+
+class DirectUpload {
+    constructor(file, chapter, csrf, { onProgress, onState }) {
+        Object.assign(this, { file, chapter, csrf, onProgress, onState, stopped: false, xhr: null, wake: null });
+        this.key = savedUploads.key(file, chapter);
+    }
+
+    send(method, url, { headers = {}, body = null, onProgress = null } = {}) {
+        return new Promise((resolve) => {
+            const xhr = this.xhr = new XMLHttpRequest();
+            let timer = 0;
+            const watch = () => { clearTimeout(timer); timer = setTimeout(() => xhr.abort(), UPLOAD_STALL); };
+            xhr.open(method, url);
+            for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+            xhr.upload.addEventListener('progress', (event) => { watch(); onProgress?.(event.loaded); });
+            xhr.addEventListener('loadend', () => {
+                clearTimeout(timer);
+                let data = {};
+                try { data = JSON.parse(xhr.responseText) || {}; } catch { /* no JSON body */ }
+                resolve({ status: xhr.status, data });
+            });
+            watch();
+            xhr.send(body);
+        });
+    }
+
+    toServer(method, extra = {}) {
+        return this.send(method, this.permit.url, { ...extra, headers: { 'X-Upload-Permit': this.permit.permit, ...extra.headers } });
+    }
+
+    async newPermit() {
+        const body = new FormData();
+        for (const [name, value] of Object.entries({ action: 'upload_permit', csrf: this.csrf, chapter: this.chapter, size: this.file.size })) {
+            body.append(name, value);
+        }
+        const { status, data } = await this.send('POST', location.href.split('#')[0], { body });
+        if (this.stopped) return;
+        if (!data.permit) {
+            throw new Error(data.error || (status ? 'سایت اجازهٔ آپلود نداد. صفحه را تازه کنید و دوباره امتحان کنید.'
+                : 'اتصال به سایت برقرار نشد. اینترنت را بررسی کنید و دوباره بزنید.'));
+        }
+        this.permit = data;
+        savedUploads.write(this.key, data);
+    }
+
+    pause(time) {
+        return new Promise((resolve) => {
+            const timer = setTimeout(resolve, time);
+            this.wake = () => { clearTimeout(timer); resolve(); };
+        });
+    }
+
+    /** Sends the file. Resolves to its permit when all of it is on the video server, or to null when stopped. */
+    async run() {
+        this.permit = savedUploads.read(this.key);
+        if (!this.permit) await this.newPermit();
+        // The site forgets an idle visitor, and the lesson form is only sent after the whole file has gone.
+        const keepAlive = setInterval(() => fetch('?page=lesson-progress&token=' + '0'.repeat(32)).catch(() => {}), 240000);
+        const online = () => this.wake?.();
+        window.addEventListener('online', online);
+        try {
+            let offset = -1; // unknown: ask the server
+            let wait = 1000;
+            let moved = Date.now();
+            let renewed = false;
+            while (!this.stopped && offset < this.file.size) {
+                const asking = offset < 0;
+                const { status, data } = asking ? await this.toServer('GET') : await this.toServer('POST', {
+                    headers: { 'X-Upload-Offset': offset, 'Content-Type': 'application/octet-stream' },
+                    body: this.file.slice(offset, offset + UPLOAD_PIECE),
+                    onProgress: (sent) => { moved = Date.now(); this.onProgress(Math.min(this.file.size, offset + sent)); },
+                });
+                if (this.stopped) return null;
+                if (status === 409 && data.state === 'done') break;
+                if ((status === 200 || status === 409) && Number.isInteger(data.received)) {
+                    if (status === 409) await this.pause(1000);
+                    offset = data.received;
+                    if (status === 200) { wait = 1000; if (!asking) moved = Date.now(); }
+                    this.onState('sending');
+                    this.onProgress(offset);
+                    continue;
+                }
+                if (status === 403 && !renewed) {
+                    renewed = true;
+                    await this.newPermit();
+                    offset = -1;
+                    continue;
+                }
+                if (status === 413) {
+                    savedUploads.remove(this.key);
+                    const limit = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format((data.max || 0) / 1073741824);
+                    throw new Error('حجم این فایل بیشتر از سقف ' + limit + ' گیگابایت است. اول آن را با Videro Optimizer کم کنید.');
+                }
+                if (status === 507) throw new Error('فضای سرور ویدئو فعلاً کافی نیست. کمی بعد دوباره امتحان کنید.');
+                if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+                    savedUploads.remove(this.key);
+                    throw new Error('سرور ویدئو این فایل را نپذیرفت (کد ' + status + '). دوباره امتحان کنید.');
+                }
+                try {
+                    await this.file.slice(0, 1).arrayBuffer();
+                } catch {
+                    throw new Error('فایل ویدئو روی کامپیوتر شما جابه‌جا یا عوض شده است. دوباره انتخابش کنید.');
+                }
+                if (Date.now() - moved > UPLOAD_GIVE_UP) {
+                    throw new Error('اتصال به سرور ویدئو برقرار نشد. اینترنت را بررسی کنید و دوباره «افزودن قسمت» را بزنید؛ آپلود از همان‌جا ادامه پیدا می‌کند.');
+                }
+                this.onState('waiting');
+                await this.pause(wait);
+                wait = Math.min(wait * 2, 15000);
+                offset = -1;
+            }
+            return this.stopped ? null : this.permit;
+        } finally {
+            clearInterval(keepAlive);
+            window.removeEventListener('online', online);
+        }
+    }
+
+    /** Cancelled by the publisher: what has arrived is removed too. */
+    abort() {
+        this.stopped = true;
+        this.xhr?.abort();
+        this.wake?.();
+        savedUploads.remove(this.key);
+        if (this.permit) {
+            fetch(this.permit.url, { method: 'DELETE', headers: { 'X-Upload-Permit': this.permit.permit }, keepalive: true }).catch(() => {});
+        }
+    }
+}
+
 // Lesson form: a video is sent with XMLHttpRequest so the page can show real progress and cancel it.
 for (const form of document.querySelectorAll('.lesson-form')) {
     const dialog = form.closest('dialog');
@@ -646,28 +800,57 @@ for (const form of document.querySelectorAll('.lesson-form')) {
             return; // plain form post
         }
         event.preventDefault();
-        const total = form.elements.video.files[0].size;
-        const xhr = new XMLHttpRequest();
-        request = xhr;
+        const file = form.elements.video.files[0];
+        const total = file.size;
         cancel.textContent = 'لغو آپلود';
         status.textContent = 'در حال آپلود ویدئو…';
-        progress.value = 0;
-        percent.textContent = formatPercent.format(0);
-        sizeLabel.textContent = '۰ از ' + megabytes(total) + ' مگابایت';
-        xhr.upload.addEventListener('progress', (progressEvent) => {
-            if (request !== xhr) return;
-            const sent = progressEvent.lengthComputable ? progressEvent.loaded / progressEvent.total : 0;
-            const value = Math.min(100, Math.floor(sent * 100));
+        const showSent = (bytes) => {
+            const value = total ? Math.min(100, Math.floor(bytes / total * 100)) : 0;
             progress.value = value;
             percent.textContent = formatPercent.format(value / 100);
-            sizeLabel.textContent = megabytes(Math.min(total, sent * total)) + ' از ' + megabytes(total) + ' مگابایت';
-        });
-        xhr.upload.addEventListener('load', () => {
-            if (request !== xhr) return;
+            sizeLabel.textContent = megabytes(Math.min(total, bytes)) + ' از ' + megabytes(total) + ' مگابایت';
+        };
+        const showComplete = () => {
             progress.removeAttribute('value');
             percent.textContent = formatPercent.format(1);
             status.textContent = 'ویدئو کامل ارسال شد؛ در حال آماده‌سازی روی سرور…';
+        };
+        showSent(0);
+        if (!('directUpload' in form.dataset)) {
+            submitLesson(new FormData(form), { total, showSent, showComplete });
+            return;
+        }
+        const upload = new DirectUpload(file, form.elements.chapter.value, form.elements.csrf.value, {
+            onProgress: (bytes) => { if (request === upload) showSent(bytes); },
+            onState: (state) => {
+                if (request !== upload) return;
+                status.textContent = state === 'waiting' ? 'اتصال قطع شد؛ به‌محض وصل شدن از همین‌جا ادامه می‌دهیم…' : 'در حال آپلود ویدئو…';
+            },
         });
+        request = upload;
+        upload.run().then((permit) => {
+            if (request !== upload || !permit) return;
+            showComplete();
+            const data = new FormData(form);
+            data.delete('video');
+            data.append('uploaded_asset', permit.asset);
+            data.append('uploaded_permit', permit.permit);
+            submitLesson(data, { uploadKey: upload.key });
+        }).catch((error) => {
+            if (request === upload) reset(error.message);
+        });
+    });
+
+    // Sends the lesson form itself. The video is inside it only when direct upload is off.
+    const submitLesson = (data, { total = 0, showSent, showComplete, uploadKey = '' }) => {
+        const xhr = new XMLHttpRequest();
+        request = xhr;
+        if (!uploadKey) {
+            xhr.upload.addEventListener('progress', (progressEvent) => {
+                if (request === xhr) showSent(progressEvent.lengthComputable ? progressEvent.loaded / progressEvent.total * total : 0);
+            });
+            xhr.upload.addEventListener('load', () => { if (request === xhr) showComplete(); });
+        }
         xhr.addEventListener('load', () => {
             if (request !== xhr) return;
             if (xhr.status >= 400) {
@@ -682,6 +865,7 @@ for (const form of document.querySelectorAll('.lesson-form')) {
             try { next = JSON.parse(xhr.responseText).next || ''; } catch { /* an HTML page: the form's error */ }
             if (next) {
                 request = null;
+                if (uploadKey) savedUploads.remove(uploadKey);
                 const target = new URL(next, location.href);
                 if (target.pathname + target.search === location.pathname + location.search) {
                     location.hash = target.hash;
@@ -695,12 +879,14 @@ for (const form of document.querySelectorAll('.lesson-form')) {
             reset(page.querySelector('.notice.error')?.textContent.trim() || 'ثبت ویدئو کامل نشد. صفحه را دوباره باز کنید و ببینید قسمت ساخته شده است یا نه.');
         });
         xhr.addEventListener('error', () => {
-            if (request === xhr) reset('اتصال در حین آپلود قطع شد. اینترنت را بررسی کنید و دوباره «افزودن قسمت» را بزنید.');
+            if (request !== xhr) return;
+            reset(uploadKey ? 'ویدئو کامل رسیده ولی ثبت قسمت انجام نشد. دوباره «افزودن قسمت» را بزنید؛ ویدئو از اول آپلود نمی‌شود.'
+                : 'اتصال در حین آپلود قطع شد. اینترنت را بررسی کنید و دوباره «افزودن قسمت» را بزنید.');
         });
         xhr.open('POST', location.href.split('#')[0]);
         xhr.setRequestHeader('X-Videro-Upload', '1');
-        xhr.send(new FormData(form));
-    });
+        xhr.send(data);
+    };
 
     // Cancel / ✕ while uploading: ask, then abort and leave the form ready for a new try.
     form.addEventListener('click', (event) => {
@@ -802,7 +988,7 @@ for (const form of document.querySelectorAll('[data-course-grant]')) {
             count = result.add;
             preview.textContent = (count ? 'این دوره به ' + count.toLocaleString('fa-IR') + ' لایسنس اضافه می‌شود.'
                 : 'لایسنسی برای افزودن پیدا نشد.') + (result.already ? ' ' + result.already.toLocaleString('fa-IR') +
-                ' لایسنس از قبل این دوره را دارند و دست نمی‌خورند.' : '');
+                ' لایسنس از قبل این دوره را دارند و دست نمی‌خورند.' : '') + (result.cost ? ' هزینه: ' + result.cost + ' از کیف پول.' : '');
             submit.disabled = count === 0;
         } catch (error) {
             if (ticket !== request) return;
@@ -880,7 +1066,7 @@ for (const label of document.querySelectorAll('[data-hls-status]')) {
     const refresh = async () => {
         clearTimeout(timer);
         controller?.abort();
-        if (!lesson.open) return;
+        if (lesson && !lesson.open) return;
         controller = new AbortController();
         const { signal } = controller;
         const update = async () => {
@@ -897,8 +1083,8 @@ for (const label of document.querySelectorAll('[data-hls-status]')) {
         label.textContent = 'در حال بررسی وضعیت ویدئو…';
         await update();
     };
-    lesson.addEventListener('toggle', refresh);
-    if (lesson.open) refresh();
+    lesson?.addEventListener('toggle', refresh);
+    if (!lesson || lesson.open) refresh();
 }
 
 for (const video of document.querySelectorAll('[data-hls-lesson]')) {
@@ -1702,6 +1888,10 @@ for (const card of document.querySelectorAll('[data-trend]')) {
     render('licenses');
 }
 
+for (const time of document.querySelectorAll('[data-fa-day]')) {
+    time.textContent = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(time.dateTime));
+}
+
 for (const time of document.querySelectorAll('[data-fa-date]')) {
     const date = new Date(time.dateTime.replace(' ', 'T'));
     if (!Number.isNaN(date.getTime())) {
@@ -1723,4 +1913,27 @@ if ("IntersectionObserver" in window) {
             seen.observe(item);
         }
     }
+}
+// Wallet page: thousands separators in the amount, quick amounts, and the plan prices for the chosen length.
+{
+    const amount = document.querySelector('[data-wallet-amount]');
+    const latin = (text) => text.replace(/[۰-۹]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)).replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit)).replace(/\D/g, '');
+    const show = (value) => { amount.value = value ? Number(value).toLocaleString('fa-IR') : ''; };
+    amount?.addEventListener('input', () => show(latin(amount.value).slice(0, 9)));
+    for (const button of document.querySelectorAll('[data-wallet-quick]')) {
+        button.addEventListener('click', () => { show(button.dataset.walletQuick); amount.focus(); });
+    }
+    const plans = document.querySelector('[data-plan-form]');
+    const refresh = () => {
+        const months = plans.elements.months.value;
+        for (const input of plans.querySelectorAll('[data-prices]')) {
+            const price = JSON.parse(input.dataset.prices)[months];
+            const card = input.closest('label');
+            card.querySelector('[data-plan-month]').textContent = price.month;
+            card.querySelector('[data-plan-total]').textContent = price.total + ' برای کل مدت';
+            if (input.checked) plans.dataset.confirm = 'پلن ' + Number(input.value).toLocaleString('fa-IR') + ' گیگابایت، ' + Number(months).toLocaleString('fa-IR') + ' ماهه: ' + price.total + ' از کیف پول پرداخت شود؟';
+        }
+    };
+    if (plans) { plans.addEventListener('change', refresh); refresh(); }
+    for (const input of document.querySelectorAll('[data-submit-on-change]')) input.addEventListener('change', () => input.form.requestSubmit());
 }

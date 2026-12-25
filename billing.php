@@ -1,0 +1,392 @@
+<?php
+declare(strict_types=1);
+
+// Every price of Videro, in toman. A change here applies to the next charge; what was paid before stays as it was.
+const LICENSE_FEE = 9900; // one license with its first course, on up to LICENSE_DEVICES devices
+const LICENSE_COURSE_FEE = 6900; // each further course on the same license
+const LICENSE_DEVICES = 3;
+const LICENSE_DEVICE_FEE = 3300; // each device above that, when the viewer activates it
+const COURSE_FREE_GB = 10;
+const COURSE_GB_FEE = 340; // for each GB of a course above that, on each license
+const STORAGE_PLANS = [20 => 69000, 50 => 139000, 125 => 319000, 250 => 589000, 500 => 1090000, 1000 => 1890000]; // GB => a month
+const PLAN_MONTHS = [3 => 0, 6 => 8, 12 => 17]; // months => percent off
+const STORAGE_HOLD_SECONDS = 30 * 86400; // a deleted video still counts for this long, so one small plan can't be refilled endlessly
+const WALLET_MIN_CHARGE = 10000;
+const WALLET_MAX_CHARGE = 50000000;
+const GIGABYTE = 1073741824;
+
+/** The wallet can't pay for something the publisher asked for; $shortage is what must be added first. */
+class WalletException extends DomainException
+{
+    public function __construct(string $message, public readonly int $shortage = 0)
+    {
+        parent::__construct($message);
+    }
+}
+
+function persianDigits(string $value): string
+{
+    return strtr($value, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']);
+}
+
+function toman(int $amount): string
+{
+    return persianDigits(str_replace(',', '٬', number_format(abs($amount)))) . ' تومان';
+}
+
+function gigabytes(int $bytes): string
+{
+    $value = $bytes / GIGABYTE;
+    return persianDigits(str_replace('.', '٫', (string) round($value, $value < 10 ? 2 : 1))) . ' گیگابایت';
+}
+
+function planPrice(int $gb, int $months): int
+{
+    return (int) (round(STORAGE_PLANS[$gb] * $months * (100 - PLAN_MONTHS[$months]) / 100000) * 1000);
+}
+
+/** The publisher's wallet, made on first use. $lock holds it until the caller's transaction ends. */
+function wallet(int $publisher, bool $lock = false): array
+{
+    $sql = 'SELECT * FROM wallets WHERE publisher_id=?' . ($lock ? ' FOR UPDATE' : '');
+    $wallet = row($sql, [$publisher]);
+    if (!$wallet) {
+        query('INSERT IGNORE INTO wallets (publisher_id) VALUES (?)', [$publisher]);
+        $wallet = row($sql, [$publisher]);
+    }
+    return $wallet;
+}
+
+/** Changes the balance and writes the line that explains it. The caller owns the transaction. */
+function walletEntry(int $publisher, int $amount, string $kind, string $note, ?int $license = null): void
+{
+    $balance = (int) wallet($publisher, true)['balance'] + $amount;
+    query('UPDATE wallets SET balance=? WHERE publisher_id=?', [$balance, $publisher]);
+    query('INSERT INTO wallet_entries (publisher_id,amount,balance_after,kind,note,license_id,created_at) VALUES (?,?,?,?,?,?,?)',
+        [$publisher, $amount, $balance, $kind, textStart($note, 255), $license, time()]);
+}
+
+/** Stops here unless the wallet can pay $amount now; an earlier debt has to be covered too. Locks the wallet. */
+function requireBalance(int $publisher, int $amount): void
+{
+    $wallet = wallet($publisher, true);
+    $balance = (int) $wallet['balance'];
+    if ($amount <= 0 || $wallet['exempt'] || $balance >= $amount) return;
+    throw new WalletException('موجودی کیف پول کافی نیست. هزینهٔ این کار ' . toman($amount) . ' است و ' .
+        ($balance < 0 ? 'کیف پول شما ' . toman($balance) . ' بدهی دارد' : 'موجودی شما ' . toman($balance) . ' است') .
+        '. ' . toman($amount - $balance) . ' دیگر شارژ کنید.', $amount - $balance);
+}
+
+/** Bytes a course's own videos take; its free mini course is not part of what a buyer gets. */
+function courseBytes(int $course): int
+{
+    return (int) query('SELECT COALESCE(SUM(l.size_bytes),0) FROM lessons l JOIN chapters h ON h.id=l.chapter_id
+        WHERE h.course_id=? AND h.free_token IS NULL', [$course])->fetchColumn();
+}
+
+function courseSizeFee(int $course): int
+{
+    return max(0, (int) ceil(courseBytes($course) / GIGABYTE) - COURSE_FREE_GB) * COURSE_GB_FEE;
+}
+
+/** What a new license with these courses costs. */
+function newLicenseCost(array $courses): int
+{
+    return LICENSE_FEE + max(0, count($courses) - 1) * LICENSE_COURSE_FEE + array_sum(array_map('courseSizeFee', $courses));
+}
+
+/**
+ * Takes what a license has not paid yet: its fee, and each course once. A test license pays when it becomes a real one.
+ * The caller owns the transaction.
+ */
+function settleLicense(int $publisher, int $license): void
+{
+    if (row('SELECT 1 FROM license_options WHERE license_id=? AND test_expires_at IS NOT NULL', [$license])) return;
+    $paid = query('SELECT item FROM license_fees WHERE license_id=?', [$license])->fetchAll(PDO::FETCH_COLUMN);
+    $courses = query('SELECT course_id FROM license_courses WHERE license_id=? ORDER BY course_id', [$license])->fetchAll(PDO::FETCH_COLUMN);
+    $items = [];
+    $included = 0; // the first course comes with the license fee
+    if (!in_array('base', $paid, true)) {
+        $items['base'] = LICENSE_FEE;
+        $included = 1;
+    }
+    $added = 0;
+    foreach ($courses as $course) {
+        if (in_array('course:' . $course, $paid, true)) continue;
+        $items['course:' . $course] = ($added++ < $included ? 0 : LICENSE_COURSE_FEE) + courseSizeFee((int) $course);
+    }
+    if (!$items) return;
+    $total = array_sum($items);
+    requireBalance($publisher, $total);
+    $exempt = (bool) wallet($publisher, true)['exempt'];
+    foreach ($items as $item => $amount) {
+        query('INSERT INTO license_fees (license_id,item,amount) VALUES (?,?,?)', [$license, $item, $exempt ? 0 : $amount]);
+    }
+    if (!$exempt && $total > 0) {
+        $label = (string) query('SELECT label FROM licenses WHERE id=?', [$license])->fetchColumn();
+        walletEntry($publisher, -$total, 'license', (isset($items['base']) ? 'ساخت لایسنس «' : 'افزودن دوره به لایسنس «') .
+            $label . '»' . ($added > 1 ? ' · ' . persianDigits((string) $added) . ' دوره' : ''), $license);
+    }
+}
+
+/** Pays for one course added to many licenses at once, as a single line. Call before adding it, inside the same transaction. */
+function chargeCourseGrant(int $publisher, int $course, array $licenses): void
+{
+    $due = courseGrantDue($course, $licenses);
+    $fee = LICENSE_COURSE_FEE + courseSizeFee($course);
+    requireBalance($publisher, $fee * count($due));
+    $exempt = (bool) wallet($publisher, true)['exempt'];
+    foreach (array_chunk($due, 500) as $chunk) {
+        $values = [];
+        foreach ($chunk as $license) array_push($values, $license, 'course:' . $course, $exempt ? 0 : $fee);
+        query('INSERT INTO license_fees (license_id,item,amount) VALUES ' . implode(',', array_fill(0, count($chunk), '(?,?,?)')), $values);
+    }
+    if (!$exempt && $due) {
+        $title = (string) query('SELECT title FROM courses WHERE id=?', [$course])->fetchColumn();
+        walletEntry($publisher, -$fee * count($due), 'grant', 'افزودن دورهٔ «' . textStart($title, 180) . '» به ' .
+            persianDigits((string) count($due)) . ' لایسنس');
+    }
+}
+
+/** Of these licenses, the ones that have not paid for the course yet. Test licenses pay when they become real ones. */
+function courseGrantDue(int $course, array $licenses): array
+{
+    $due = [];
+    foreach (array_chunk($licenses, 500) as $chunk) {
+        array_push($due, ...array_map('intval', query('SELECT n.id FROM licenses n
+            LEFT JOIN license_fees f ON f.license_id=n.id AND f.item=?
+            LEFT JOIN license_options o ON o.license_id=n.id
+            WHERE f.license_id IS NULL AND o.test_expires_at IS NULL AND n.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')',
+            ['course:' . $course, ...$chunk])->fetchAll(PDO::FETCH_COLUMN)));
+    }
+    return $due;
+}
+
+/**
+ * A viewer activated another device. Above LICENSE_DEVICES each one has its own fee, taken from the publisher once.
+ * The buyer is never stopped by the publisher's wallet: it goes below zero, and the debt is part of the next charge.
+ */
+function chargeDevice(int $publisher, int $license): void
+{
+    if (databaseUpgradeError()) return; // no wallet tables yet: the buyer still gets in
+    $devices = totalActivationCount($license);
+    if ($devices <= LICENSE_DEVICES ||
+        row('SELECT 1 FROM license_options WHERE license_id=? AND test_expires_at IS NOT NULL', [$license])) return;
+    $exempt = (bool) wallet($publisher, true)['exempt'];
+    $new = query('INSERT IGNORE INTO license_fees (license_id,item,amount) VALUES (?,?,?)',
+        [$license, 'device:' . $devices, $exempt ? 0 : LICENSE_DEVICE_FEE])->rowCount();
+    if ($new && !$exempt) {
+        $label = (string) query('SELECT label FROM licenses WHERE id=?', [$license])->fetchColumn();
+        walletEntry($publisher, -LICENSE_DEVICE_FEE, 'device', 'دستگاه ' . persianDigits((string) $devices) . 'م لایسنس «' . $label . '»', $license);
+    }
+}
+
+function planActive(array $wallet): bool
+{
+    return $wallet['plan_gb'] !== null && (int) $wallet['plan_expires'] > time();
+}
+
+/** Bytes counted against the plan: ['videos' => now stored, 'held' => deleted lately]. */
+function storageUsed(int $publisher): array
+{
+    return [
+        'videos' => (int) query("SELECT COALESCE(SUM(l.size_bytes),0) FROM lessons l JOIN chapters h ON h.id=l.chapter_id
+            JOIN courses c ON c.id=h.course_id WHERE c.publisher_id=? AND l.kind='upload' AND (l.video_status IS NULL OR l.video_status<>'failed')",
+            [$publisher])->fetchColumn(),
+        'held' => (int) query('SELECT COALESCE(SUM(bytes),0) FROM storage_deletions WHERE publisher_id=? AND deleted_at>?',
+            [$publisher, time() - STORAGE_HOLD_SECONDS])->fetchColumn(),
+    ];
+}
+
+/** Stops an upload that the publisher's plan has no room for. */
+function requireStorage(int $publisher, int $bytes): void
+{
+    $wallet = wallet($publisher);
+    if ($wallet['exempt']) return;
+    if (!planActive($wallet)) {
+        throw new WalletException($wallet['plan_gb'] === null
+            ? 'برای آپلود ویدئو اول یک پلن فضا بگیرید. از صفحهٔ «کیف پول» انتخابش کنید.'
+            : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «کیف پول» تمدیدش کنید.');
+    }
+    $free = (int) $wallet['plan_gb'] * GIGABYTE - array_sum(storageUsed($publisher));
+    if ($bytes > $free) {
+        throw new WalletException('فضای پلن شما برای این ویدئو کافی نیست. حجم ویدئو ' . gigabytes($bytes) . ' است و ' .
+            gigabytes(max(0, $free)) . ' جا دارید. از صفحهٔ «کیف پول» پلن بزرگ‌تری بگیرید.');
+    }
+}
+
+/** New licenses and mini courses need a running plan once the publisher keeps videos here. Buyers' access is never cut by this. */
+function requirePlan(int $publisher, bool $always = false): void
+{
+    $wallet = wallet($publisher);
+    if ($wallet['exempt'] || planActive($wallet) || (!$always && storageUsed($publisher)['videos'] === 0)) return;
+    throw new WalletException($wallet['plan_gb'] === null
+        ? 'برای این کار یک پلن فضای فعال لازم است. از صفحهٔ «کیف پول» انتخابش کنید.'
+        : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «کیف پول» تمدیدش کنید؛ دسترسی خریدارهای قبلی باز می‌ماند.');
+}
+
+/** What is left of the running plan's price, returned to the wallet when another plan replaces it. */
+function planCredit(array $wallet): int
+{
+    if (!planActive($wallet)) return 0;
+    $length = (int) $wallet['plan_expires'] - (int) $wallet['plan_started'];
+    return (int) floor((int) $wallet['plan_paid'] * min(1, ((int) $wallet['plan_expires'] - time()) / max(1, $length)));
+}
+
+/** Buys a plan, extends the running one, or changes to another size (the unused part of the old one comes back first). */
+function buyPlan(int $publisher, int $gb, int $months, bool $autoRenew): string
+{
+    if (!isset(STORAGE_PLANS[$gb], PLAN_MONTHS[$months])) {
+        throw new DomainException('پلن و مدت را از فهرست انتخاب کنید.');
+    }
+    return transaction(function () use ($publisher, $gb, $months, $autoRenew): string {
+        $wallet = wallet($publisher, true);
+        if ($wallet['exempt']) throw new DomainException('حساب شما رایگان است و به پلن نیاز ندارد.');
+        $price = planPrice($gb, $months);
+        $name = 'پلن ' . persianDigits((string) $gb) . ' گیگابایت، ' . persianDigits((string) $months) . ' ماهه';
+        $now = time();
+        if (planActive($wallet) && (int) $wallet['plan_gb'] === $gb) {
+            $expires = strtotime("+$months months", (int) $wallet['plan_expires']);
+            if ($expires > strtotime('+25 months')) throw new DomainException('پلن را حداکثر تا دو سال جلوتر می‌شود تمدید کرد.');
+            requireBalance($publisher, $price);
+            walletEntry($publisher, -$price, 'plan', 'تمدید ' . $name);
+            query('UPDATE wallets SET plan_months=?,plan_paid=plan_paid+?,plan_expires=?,auto_renew=? WHERE publisher_id=?',
+                [$months, $price, $expires, (int) $autoRenew, $publisher]);
+            return $name . ' تمدید شد.';
+        }
+        $used = array_sum(storageUsed($publisher));
+        if ($used > $gb * GIGABYTE) {
+            throw new DomainException('ویدئوهای شما ' . gigabytes($used) . ' فضا گرفته‌اند و در این پلن جا نمی‌شوند.');
+        }
+        $credit = planCredit($wallet);
+        if ($credit > 0) walletEntry($publisher, $credit, 'plan_credit', 'برگشت باقی‌ماندهٔ پلن ' . persianDigits((string) $wallet['plan_gb']) . ' گیگابایت');
+        requireBalance($publisher, $price);
+        walletEntry($publisher, -$price, 'plan', 'خرید ' . $name);
+        query('UPDATE wallets SET plan_gb=?,plan_months=?,plan_paid=?,plan_started=?,plan_expires=?,auto_renew=? WHERE publisher_id=?',
+            [$gb, $months, $price, $now, strtotime("+$months months", $now), (int) $autoRenew, $publisher]);
+        return $name . ' فعال شد.';
+    });
+}
+
+/** Renews a plan that ran out, when the publisher asked for that and the wallet can pay. Call outside transactions. */
+function renewPlan(int $publisher): void
+{
+    $wallet = wallet($publisher);
+    if ($wallet['exempt'] || !$wallet['auto_renew'] || $wallet['plan_gb'] === null || planActive($wallet) ||
+        !isset(STORAGE_PLANS[(int) $wallet['plan_gb']], PLAN_MONTHS[(int) $wallet['plan_months']]) ||
+        (int) $wallet['balance'] < planPrice((int) $wallet['plan_gb'], (int) $wallet['plan_months'])) return;
+    transaction(function () use ($publisher): void {
+        $wallet = wallet($publisher, true);
+        $price = planPrice((int) $wallet['plan_gb'], (int) $wallet['plan_months']);
+        if (planActive($wallet) || (int) $wallet['balance'] < $price) return; // another request was first
+        walletEntry($publisher, -$price, 'plan', 'تمدید خودکار پلن ' . persianDigits((string) $wallet['plan_gb']) . ' گیگابایت، ' .
+            persianDigits((string) $wallet['plan_months']) . ' ماهه');
+        query('UPDATE wallets SET plan_paid=?,plan_started=?,plan_expires=? WHERE publisher_id=?',
+            [$price, time(), strtotime('+' . $wallet['plan_months'] . ' months'), $publisher]);
+    });
+}
+
+/** Sends one request to ZarinPal. Returns its answer, or null when it could not be reached. */
+function zarinpal(array $config, string $method, array $data): ?array
+{
+    $settings = $config['zarinpal'] ?? [];
+    if (!preg_match('/\A[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/i', $settings['merchant_id'] ?? '')) {
+        throw new DomainException('درگاه پرداخت هنوز وصل نشده است.');
+    }
+    $connection = curl_init(zarinpalOrigin($config) . '/pg/v4/payment/' . $method . '.json');
+    curl_setopt_array($connection, [
+        CURLOPT_POSTFIELDS => json_encode(['merchant_id' => $settings['merchant_id']] + $data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 20,
+    ]);
+    $authority = $settings['ca_file'] ?? $config['media_hls']['ca_file'] ?? null;
+    if ($authority) curl_setopt($connection, CURLOPT_CAINFO, $authority);
+    $body = curl_exec($connection);
+    $answer = is_string($body) ? json_decode($body, true) : null;
+    if (!is_array($answer)) {
+        error_log('Videro ZarinPal ' . $method . ' HTTP ' . curl_getinfo($connection, CURLINFO_RESPONSE_CODE) . ', cURL ' . curl_errno($connection));
+    }
+    curl_close($connection);
+    return is_array($answer) ? $answer : null;
+}
+
+function zarinpalOrigin(array $config): string
+{
+    return empty($config['zarinpal']['sandbox']) ? 'https://payment.zarinpal.com' : 'https://sandbox.zarinpal.com';
+}
+
+/** Opens a payment for charging the wallet and returns the gateway address to send the publisher to. */
+function startWalletPayment(array $config, int $publisher, int $amount): string
+{
+    if ($amount < WALLET_MIN_CHARGE || $amount > WALLET_MAX_CHARGE) {
+        throw new DomainException('مبلغ شارژ باید بین ' . toman(WALLET_MIN_CHARGE) . ' و ' . toman(WALLET_MAX_CHARGE) . ' باشد.');
+    }
+    $origin = $config['site_origin'] ?? null;
+    if (!is_string($origin) || $origin === '') {
+        $origin = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    }
+    // auto_verify off: the money is only taken once this site has confirmed the payment; otherwise the bank returns it.
+    $answer = zarinpal($config, 'request', [
+        'amount' => $amount * 10, 'currency' => 'IRR', 'description' => 'شارژ کیف پول ویدرو',
+        'callback_url' => rtrim($origin, '/') . '/?page=wallet-return', 'metadata' => ['auto_verify' => false],
+    ]);
+    $authority = $answer['data']['authority'] ?? '';
+    if (($answer['data']['code'] ?? 0) !== 100 || !is_string($authority) || !preg_match('/\A[A-Za-z0-9]{10,64}\z/', $authority)) {
+        if ($answer !== null) error_log('Videro ZarinPal request refused: ' . json_encode($answer['errors'] ?? null));
+        throw new DomainException('درگاه پرداخت پاسخ نداد. چند دقیقهٔ دیگر دوباره امتحان کنید.');
+    }
+    query('INSERT INTO wallet_payments (publisher_id,amount,authority,created_at) VALUES (?,?,?,?)', [$publisher, $amount, $authority, time()]);
+    return zarinpalOrigin($config) . '/pg/StartPay/' . $authority;
+}
+
+/**
+ * Asks ZarinPal about a payment and adds it to the wallet exactly once, however often this runs.
+ * Returns paid, failed, or pending when ZarinPal could not be reached.
+ */
+function settleWalletPayment(array $config, array $payment, bool $final): string
+{
+    if ($payment['status'] === 'paid') return 'paid';
+    $answer = zarinpal($config, 'verify', ['amount' => (int) $payment['amount'] * 10, 'authority' => $payment['authority']]);
+    if ($answer === null) return 'pending';
+    $code = (int) ($answer['data']['code'] ?? $answer['errors']['code'] ?? 0);
+    if ($code !== 100 && $code !== 101) {
+        // -51: not paid, -50 to -55: this payment itself is wrong. Anything else is about the gateway and may pass.
+        if (!$final || $code > -50 || $code < -55) return 'pending';
+        query("UPDATE wallet_payments SET status='failed' WHERE id=? AND status='pending'", [$payment['id']]);
+        return 'failed';
+    }
+    transaction(function () use ($payment, $answer): void {
+        $current = row('SELECT * FROM wallet_payments WHERE id=? FOR UPDATE', [$payment['id']]);
+        if ($current['status'] === 'paid') return;
+        $reference = preg_replace('/[^0-9A-Za-z]/', '', (string) ($answer['data']['ref_id'] ?? ''));
+        query("UPDATE wallet_payments SET status='paid',ref_id=?,paid_at=? WHERE id=?", [substr($reference, 0, 40), time(), $payment['id']]);
+        walletEntry((int) $current['publisher_id'], (int) $current['amount'], 'charge', 'شارژ کیف پول' .
+            ($reference !== '' ? ' · کد پیگیری ' . persianDigits($reference) : ''));
+    });
+    return 'paid';
+}
+
+/** Payments whose publisher never came back from the bank, or came back while ZarinPal was unreachable. */
+function settleOpenPayments(array $config, ?int $publisher = null, int $limit = 20): void
+{
+    $payments = query("SELECT * FROM wallet_payments WHERE status='pending' AND created_at<?" . ($publisher ? ' AND publisher_id=?' : '') .
+        ' ORDER BY id DESC LIMIT ' . $limit, $publisher ? [time() - 120, $publisher] : [time() - 120])->fetchAll();
+    $started = microtime(true);
+    foreach ($payments as $payment) {
+        if (microtime(true) - $started > 5) return; // the gateway is slow: the next run continues
+        try {
+            settleWalletPayment($config, $payment, (int) $payment['created_at'] < time() - 3600);
+        } catch (DomainException $exception) {
+            return; // the gateway is not set up
+        }
+    }
+}
+
+/** Wallet work that nobody has to be on the page for: late payments and plans to renew. Runs from hls-cleanup.php. */
+function walletMaintenance(array $config): void
+{
+    settleOpenPayments($config);
+    foreach (query('SELECT publisher_id FROM wallets WHERE auto_renew=1 AND exempt=0 AND plan_expires<=?', [time()])->fetchAll(PDO::FETCH_COLUMN) as $publisher) {
+        renewPlan((int) $publisher);
+    }
+}

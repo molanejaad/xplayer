@@ -9,10 +9,8 @@ if (PHP_SAPI !== 'cli') {
 require __DIR__ . '/app.php';
 require __DIR__ . '/media-hls.php';
 $config = require __DIR__ . '/config.local.php';
-$db = new PDO($config['dsn'], $config['username'], $config['password'], [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_EMULATE_PREPARES => false,
-]);
+$db = openDatabase($config);
 foreach (query('SELECT asset FROM hls_deletions ORDER BY asset LIMIT 100')->fetchAll(PDO::FETCH_COLUMN) as $asset) {
     finishHlsDeletion($config, $asset);
 }
+walletMaintenance($config);

@@ -125,6 +125,7 @@ try {
         header('WWW-Authenticate: Bearer');
         apiResponse(['error' => 'invalid_api_key'], 401);
     }
+    renewPlan($publisher);
     $method = $_SERVER['REQUEST_METHOD'];
     $resource = $_GET['resource'] ?? '';
     $reference = $_GET['id'] ?? null;
@@ -212,6 +213,9 @@ try {
     apiResponse($result['body'], $result['status']);
 } catch (JsonException $exception) {
     apiResponse(['error' => 'invalid_json'], 400);
+} catch (WalletException $exception) {
+    // The order was not saved: the shop can send the same one again once the publisher has charged the wallet.
+    apiResponse(['error' => 'wallet_payment_required', 'message' => $exception->getMessage()], 402);
 } catch (DomainException $exception) {
     apiResponse(['error' => 'validation_error', 'message' => $exception->getMessage()], 422);
 } catch (Throwable $exception) {

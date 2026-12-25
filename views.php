@@ -98,6 +98,7 @@ function icon(string $name, int $size = 20): string
         'book' => '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v0A1.5 1.5 0 0 0 6.5 21H19"/><path d="M5 4.5v15"/>',
         'key' => '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5l2 2"/>',
         'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>',
+        'wallet' => '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><rect x="4" y="8" width="17" height="12" rx="2.5"/><path d="M21 12h-4a2 2 0 0 0 0 4h4"/><path d="M4 7.5V17"/>',
         'plug' => '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v5"/>',
         'play' => '<path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
         'logout' => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/>',
@@ -538,14 +539,14 @@ if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['RE
 $titles = [
     'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
-    'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای',
+    'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول',
     'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
 ];
 if ($page === 'free' && !empty($mini)) {
     $titles['free'] = $mini['title'];
 }
 $playerOnly = $playerHost && $page === 'watch';
-$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test'];
+$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet'];
 $layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free'], true) ? 'player' : 'site');
 $publisherName = $publisherName ?? '';
 
@@ -610,6 +611,7 @@ if ($page === 'courses') {
                 ['courses', 'book', 'دوره‌ها', ['courses']],
                 ['licenses', 'key', 'لایسنس‌ها', ['licenses', 'license']],
                 ['license-bulk', 'layers', 'صدور دسته‌ای', ['license-bulk']],
+                ['wallet', 'wallet', 'کیف پول', ['wallet']],
                 ['publisher-api', 'plug', 'اتصال به فروشگاه', ['publisher-api', 'license-test']],
             ];
             foreach ($menu as [$target, $iconName, $label, $active]): ?>
@@ -631,6 +633,13 @@ if ($page === 'courses') {
         </header>
         <main class="content">
             <?php if ($error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
+            <?php if (isset($walletShortage) && $page !== 'wallet'): ?><p><a class="button accent" href="?page=wallet<?= $walletShortage ? '&amp;need=' . $walletShortage : '#plans' ?>"><?= icon('wallet', 18) ?>رفتن به کیف پول</a></p><?php endif; ?>
+            <?php if (!empty($wallet) && !$wallet['exempt'] && $page !== 'wallet' && !isset($walletShortage)):
+                $walletWarning = (int) $wallet['balance'] < 0 ? 'کیف پول شما ' . toman((int) $wallet['balance']) . ' بدهی دارد. برای ساخت لایسنس یا تمدید پلن، اول شارژش کنید.'
+                    : ($wallet['plan_gb'] !== null && !planActive($wallet) ? 'مهلت پلن فضای شما تمام شده است. آپلود و ساخت لایسنس تا تمدید بسته است؛ دسترسی خریدارهای قبلی باز می‌ماند.'
+                    : (planActive($wallet) && (int) $wallet['plan_expires'] < time() + 7 * 86400 && (!$wallet['auto_renew'] || (int) $wallet['balance'] < planPrice((int) $wallet['plan_gb'], (int) $wallet['plan_months']))
+                        ? 'پلن فضای شما تا چند روز دیگر تمام می‌شود. برای قطع نشدن آپلود و ساخت لایسنس تمدیدش کنید.' : ''));
+                if ($walletWarning !== ''): ?><p class="notice wallet-warning"><?= $walletWarning ?> <a href="?page=wallet">کیف پول</a></p><?php endif; endif; ?>
 <?php elseif ($layout === 'player'): ?>
 <header class="player-top">
     <div class="shell player-top-inner">
@@ -1111,7 +1120,7 @@ if ($page === 'courses') {
                         <span class="lesson-kind kind-<?= e($lesson['kind']) ?>"><?= lessonIcon($lesson['kind']) ?></span>
                         <span class="lesson-name"><?= e($lesson['title']) ?>
                             <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن', 'exam' => 'آزمون · ' . fa(count(examData($lesson['body'])['questions'])) . ' سؤال'][$lesson['kind']] ?? '' ?></small></span>
-                        <?php if ($lesson['is_hls']): ?><span class="badge" role="status" data-hls-status="<?= $lessonId ?>"></span><?php endif; ?>
+                        <?php if ($lesson['is_hls'] && $lesson['video_status'] !== 'ready'): ?><span class="badge" role="status" data-hls-status="<?= $lessonId ?>"></span><?php endif; ?>
                         <button type="button" class="icon-button" data-dialog-open="lesson-<?= $lessonId ?>" title="ویرایش" aria-label="ویرایش <?= e($lesson['title']) ?>"><?= icon('edit', 18) ?></button>
                         <dialog class="modal<?= in_array($lesson['kind'], ['text', 'exam'], true) ? ' wide' : '' ?>" id="lesson-<?= $lessonId ?>-dialog">
                             <form method="post" class="stack"<?= in_array($lesson['kind'], ['video', 'exam'], true) ? ' enctype="multipart/form-data"' : '' ?>>
@@ -1179,7 +1188,7 @@ if ($page === 'courses') {
                 <?php endif; ?>
             </dialog>
             <dialog class="modal wide" id="add-lesson-<?= $chapterId ?>-dialog">
-                <form method="post" enctype="multipart/form-data" class="stack lesson-form"<?= $isMini ? ' data-mini-remaining="' . max(0, MINI_MAX_SECONDS - $miniUsed) . '"' : '' ?>>
+                <form method="post" enctype="multipart/form-data" class="stack lesson-form"<?= empty($config['media_hls']) ? '' : ' data-direct-upload' ?><?= $isMini ? ' data-mini-remaining="' . max(0, MINI_MAX_SECONDS - $miniUsed) . '"' : '' ?>>
                     <div class="modal-head"><h2>قسمت جدید در «<?= e($chapter['title']) ?>»</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
                     <?php if (ini_get('session.upload_progress.enabled')): ?>
                         <input type="hidden" name="<?= e(ini_get('session.upload_progress.name')) ?>" value="<?= bin2hex(random_bytes(16)) ?>" data-upload-token>
@@ -1341,6 +1350,9 @@ if ($page === 'courses') {
 
 <?php elseif ($page === 'license-bulk'): ?>
     <?php require __DIR__ . '/bulk-license-view.php'; ?>
+
+<?php elseif ($page === 'wallet'): ?>
+    <?php require __DIR__ . '/wallet-view.php'; ?>
 
 <?php elseif ($page === 'licenses'): ?>
     <div class="page-head">
@@ -1609,6 +1621,8 @@ if ($page === 'courses') {
                     <div class="access-summary" data-access-summary aria-live="polite"></div>
                     <label class="switch"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>><span class="switch-ui"></span><span>لایسنس فعال است</span></label>
                     <input type="hidden" name="complete" value="1">
+                    <?php if (!$wallet['exempt']): ?><p class="muted small-text"><?= $license ? 'هر دورهٔ تازه روی این لایسنس ' . toman(LICENSE_COURSE_FEE)
+                        : 'هزینه: ' . toman(LICENSE_FEE) . ' با یک دوره و تا ' . fa(LICENSE_DEVICES) . ' دستگاه. هر دورهٔ اضافه ' . toman(LICENSE_COURSE_FEE) ?> از کیف پول کم می‌شود. موجودی: <?= (int) $wallet['balance'] < 0 ? 'بدهی ' : '' ?><?= toman((int) $wallet['balance']) ?></p><?php endif; ?>
                     <button class="accent block"><?= $license ? 'ذخیرهٔ تغییرات' : 'ساخت لایسنس' ?></button>
                     <?php if ($license): ?><p class="muted small-text">شناسه: <code dir="ltr"><?= e($license['public_id']) ?></code></p><?php endif; ?>
                 </div>
@@ -1727,7 +1741,11 @@ if ($page === 'courses') {
     </div>
 
 <?php elseif ($page === 'setup'): ?>
+    <?php if (databaseUpgradeError()): ?>
+    <section class="shell"><div class="card status-card"><h1>به‌روزرسانی دیتابیس کامل نشد</h1><p>سایت برای نسخهٔ جدید باید دیتابیس را تغییر دهد و نتوانست. داده‌ای پاک نشده است. این کد را برای پشتیبانی فنی بفرستید: <bdi dir="ltr"><?= e(databaseUpgradeError()) ?></bdi></p></div></section>
+    <?php else: ?>
     <section class="shell"><div class="card status-card"><h1>اتصال به پایگاه داده برقرار نشد</h1><p>سرویس MySQL، تنظیمات اتصال و نصب جدول‌ها را طبق README بررسی کنید.</p></div></section>
+    <?php endif; ?>
 <?php else: ?>
     <section class="shell"><div class="card status-card"><span class="big-num">۴۰۴</span><h1>صفحه پیدا نشد</h1><p>ممکن است آدرس اشتباه باشد یا صفحه حذف شده باشد.</p><a class="button" href="?page=<?= $publisher ? 'dashboard' : 'home' ?>">بازگشت</a></div></section>
 <?php endif; ?>

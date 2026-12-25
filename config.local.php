@@ -29,6 +29,10 @@ return [
         'upload_timeout' => 1800,
     ],
 
+    'zarinpal' => [
+        'merchant_id' => '08b3ef83-9b4c-4532-b400-aa26b9191164',
+    ],
+
     'app_releases' => [
         'optimizer' => ['download_url' => 'https://videro.ir/dl/Videro-Optimizer-Setup.exe'],
         // Every release is mandatory: raise minimum_version with the app's version, upload the file to /dl/ and paste its SHA-256

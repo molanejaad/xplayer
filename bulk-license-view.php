@@ -61,6 +61,7 @@
                     <label>سقف همه برای این دسته<input type="number" name="total_device_limit" min="1" max="9" value="<?= (int) $bulkDefaults['total_device_limit'] ?>" required></label>
                 </div>
                 <p class="muted">این سقف‌ها برای همهٔ لایسنس‌های این دسته اعمال می‌شن. ۰ یعنی دسترسی در همون پلتفرم بسته است.</p>
+                <?php if (!$wallet['exempt']): ?><p>هزینهٔ این دسته <b><?= toman(batchCost($bulkPreview)) ?></b> است و از کیف پول کم می‌شود. موجودی: <?= (int) $wallet['balance'] < 0 ? 'بدهی ' : '' ?><?= toman((int) $wallet['balance']) ?></p><?php endif; ?>
                 <button>تأیید و صدور <?= count($bulkPreview['entries']) ?> لایسنس</button>
             </form>
         <?php else: ?>

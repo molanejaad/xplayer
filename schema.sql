@@ -70,6 +70,7 @@ CREATE TABLE lessons (
     source MEDIUMTEXT NOT NULL,
     video_status ENUM('processing','ready','failed') DEFAULT NULL,
     duration_seconds INT UNSIGNED DEFAULT NULL,
+    size_bytes BIGINT UNSIGNED DEFAULT NULL,
     FOREIGN KEY (chapter_id) REFERENCES chapters(id)
 ) ENGINE=InnoDB;
 
@@ -245,3 +246,67 @@ CREATE TABLE IF NOT EXISTS publisher_login_log (
     INDEX (publisher_id, logged_at),
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+CREATE TABLE wallets (
+    publisher_id INT UNSIGNED PRIMARY KEY,
+    balance BIGINT NOT NULL DEFAULT 0,
+    exempt BOOLEAN NOT NULL DEFAULT FALSE,
+    plan_gb SMALLINT UNSIGNED DEFAULT NULL,
+    plan_months TINYINT UNSIGNED NOT NULL DEFAULT 3,
+    plan_paid BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    plan_started BIGINT UNSIGNED DEFAULT NULL,
+    plan_expires BIGINT UNSIGNED DEFAULT NULL,
+    auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
+    INDEX (plan_expires),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE wallet_entries (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    publisher_id INT UNSIGNED NOT NULL,
+    amount BIGINT NOT NULL,
+    balance_after BIGINT NOT NULL,
+    kind VARCHAR(20) CHARACTER SET ascii NOT NULL,
+    note VARCHAR(255) NOT NULL,
+    license_id INT UNSIGNED DEFAULT NULL,
+    created_at BIGINT UNSIGNED NOT NULL,
+    INDEX (publisher_id, id),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE wallet_payments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    publisher_id INT UNSIGNED NOT NULL,
+    amount BIGINT UNSIGNED NOT NULL,
+    authority VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    status ENUM('pending','paid','failed') NOT NULL DEFAULT 'pending',
+    ref_id VARCHAR(40) CHARACTER SET ascii DEFAULT NULL,
+    created_at BIGINT UNSIGNED NOT NULL,
+    paid_at BIGINT UNSIGNED DEFAULT NULL,
+    INDEX (status, created_at),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE license_fees (
+    license_id INT UNSIGNED NOT NULL,
+    item VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    amount INT UNSIGNED NOT NULL,
+    PRIMARY KEY (license_id, item),
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE storage_deletions (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    publisher_id INT UNSIGNED NOT NULL,
+    bytes BIGINT UNSIGNED NOT NULL,
+    deleted_at BIGINT UNSIGNED NOT NULL,
+    INDEX (publisher_id, deleted_at),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- The last upgrade in database-upgrades.php that this file already contains.
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INT UNSIGNED PRIMARY KEY,
+    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+INSERT IGNORE INTO schema_version (version) VALUES (1);

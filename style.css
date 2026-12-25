@@ -1116,3 +1116,35 @@ video { display: block; width: 100%; background: #000; }
 form button[aria-busy="true"] { cursor: progress; opacity: .85; }
 form button[aria-busy="true"]::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-inline-start: 8px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; vertical-align: -2px; animation: busy-spin .7s linear infinite; }
 @keyframes busy-spin { to { transform: rotate(360deg); } }
+
+/* Wallet */
+.wallet-top { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; align-items: start; }
+.wallet-top .card + .card { margin-top: 0; }
+.wallet-amount { color: var(--navy); font-size: 1.9rem; font-weight: 800; line-height: 1.3; }
+.wallet-balance.in-debt .wallet-amount { color: var(--red); }
+.wallet-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.wallet-warning a { font-weight: 700; text-decoration: underline; }
+.wallet-storage { width: 100%; height: 10px; accent-color: var(--navy); }
+.wallet-storage.full { accent-color: var(--red); }
+.plan-months { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-months label, .plan-card { position: relative; display: block; cursor: pointer; }
+.plan-months input, .plan-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.plan-months span { display: block; padding: 8px 18px; border: 1px solid var(--line-strong); border-radius: 100px; background: #fff; font-weight: 600; }
+.plan-months small { color: var(--green); font-weight: 600; }
+.plan-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.plan-card > span { display: grid; gap: 2px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: #fff; }
+.plan-card > span > small { color: var(--muted); }
+.plan-price { color: var(--navy); font-size: 1.2rem; font-weight: 800; }
+.plan-months input:checked + span, .plan-card input:checked + span { border-color: var(--navy); background: var(--navy-50); box-shadow: 0 0 0 1px var(--navy); }
+.plan-months input:focus-visible + span, .plan-card input:focus-visible + span { outline: 3px solid var(--orange); outline-offset: 2px; }
+.price-list, .wallet-entries { display: grid; margin: 0; padding: 0; list-style: none; }
+.price-list > div, .wallet-entries li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.price-list > div:first-child, .wallet-entries li:first-child { border-top: 0; }
+.price-list dt { font-weight: 600; }
+.price-list dd { margin: 0; color: var(--navy); font-weight: 800; white-space: nowrap; }
+.price-list small, .wallet-entries small { display: block; color: var(--muted); font-size: .82rem; font-weight: 400; }
+.wallet-entries li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.wallet-change { text-align: left; white-space: nowrap; }
+.wallet-change.plus b { color: var(--green); }
+@media (max-width: 860px) { .wallet-top { grid-template-columns: 1fr; } .plan-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 480px) { .plan-grid { grid-template-columns: 1fr; } }

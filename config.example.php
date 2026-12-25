@@ -8,5 +8,6 @@ return [
     'secure_cookies' => false,
     'publisher_signup' => true,
     'key_secret' => null, // Optional 64-character hexadecimal deployment secret.
+    'zarinpal' => null, // Wallet payments: ['merchant_id' => '36 characters', 'sandbox' => false]
     'site_origin' => null, // Optional main site address, e.g. https://videro.ir, when the player has its own host.
 ];

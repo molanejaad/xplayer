@@ -155,6 +155,12 @@ function previewLicenseBatch(int $publisher, array $rows): array
     ];
 }
 
+/** What issuing the whole previewed batch costs. */
+function batchCost(array $preview): int
+{
+    return array_sum(array_map(static fn(array $entry): int => newLicenseCost(array_column($entry['input']['courses'], 'id')), $preview['entries']));
+}
+
 function issueLicenseBatch(int $publisher, array $preview, array $limits): array
 {
     return transaction(function () use ($publisher, $preview, $limits): array {
@@ -186,6 +192,7 @@ function issueLicenseBatch(int $publisher, array $preview, array $limits): array
                 throw new DomainException('یکی از دوره‌های پیش‌نمایش دیگر در دسترس نیست.');
             }
         }
+        requireBalance($publisher, batchCost($preview));
         $results = [];
         foreach ($preview['entries'] as $entry) {
             $entry['input']['device_limits'] = array_intersect_key($limits, PLATFORM_LABELS);
@@ -322,6 +329,7 @@ function grantCourseToLicenses(int $publisher, int $course, array $input): int
     return transaction(function () use ($publisher, $course, $input, $access) {
         row('SELECT id FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher]);
         $ids = courseGrantTargets($publisher, $course, $input)['add'];
+        chargeCourseGrant($publisher, $course, $ids);
         $added = 0;
         foreach (array_chunk($ids, 500) as $chunk) {
             $values = [];
