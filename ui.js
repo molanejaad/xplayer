@@ -1496,7 +1496,17 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
     frame.classList.add('painted');
     const context = canvas.getContext('2d', { alpha: false });
     const set = (name, value) => nativePaint.set[name].call(context, value);
-    let markBox = null;
+    let mark = null; // where the watermark was painted, inside the canvas
+    // Its place on the page right now: the player may have moved or changed size (fullscreen, scrolling) since it was painted.
+    const markPlace = () => {
+        if (mark && (mark.wide !== canvas.clientWidth || mark.high !== canvas.clientHeight)) paint();
+        if (!mark) return null;
+        const { area, wide, high } = mark;
+        const box = canvas.getBoundingClientRect();
+        return Math.abs(box.width - wide) > 2
+            ? { left: box.left + high - area.bottom, right: box.left + high - area.top, top: box.top + area.left, bottom: box.top + area.right }
+            : { left: box.left + area.left, right: box.left + area.right, top: box.top + area.top, bottom: box.top + area.bottom };
+    };
     let shown = false;
 
     const wrap = (text, width) => {
@@ -1516,8 +1526,7 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         if (canvas.height !== height) canvas.height = height;
         nativePaint.draw.call(context, video, 0, 0, width, height);
         if (!shown) { shown = true; canvas.hidden = false; }
-        markBox = null;
-        const box = canvas.getBoundingClientRect();
+        mark = null;
         const wide = canvas.clientWidth; // the canvas's own size: a phone held upright shows the filled player turned by 90°
         const high = canvas.clientHeight;
         const scale = Math.min(wide / width, high / height); // page pixels per video pixel
@@ -1571,9 +1580,7 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         const area = { left: (wide - width * scale) / 2 + from * scale, top: (high - height * scale) / 2 + y * scale };
         area.right = area.left + widest * scale;
         area.bottom = area.top + total * scale;
-        markBox = Math.abs(box.width - wide) > 2
-            ? { left: box.left + high - area.bottom, right: box.left + high - area.top, top: box.top + area.left, bottom: box.top + area.right }
-            : { left: box.left + area.left, right: box.left + area.right, top: box.top + area.top, bottom: box.top + area.bottom };
+        mark = { area, wide, high };
     };
     let lastTime = -1;
     const loop = () => {
@@ -1647,6 +1654,7 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         return css.visibility === 'visible' && css.opacity !== '0' && css.display !== 'contents';
     };
     const coveredBy = () => {
+        const markBox = markPlace();
         if (!markBox) return '';
         const hits = element => { const rect = element.getBoundingClientRect(); return rect.width && rect.height && overlaps(rect, markBox) && visible(element); };
         for (const child of frame.children) if (!children.includes(child) && hits(child)) return 'cover-player';
@@ -1676,6 +1684,10 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
     let tick = 0;
     const check = () => {
         if (locked) { if (!video.paused) video.pause(); return; }
+        if (covered && video.paused && !coveredBy()) { // gone while paused: the message goes too
+            covered = false;
+            stop('');
+        }
         if (video.paused || video.ended || !shown) return;
         const reason = tampered();
         if (reason) return lock(reason);
