@@ -41,6 +41,10 @@ $legacyPlayerHost = $config['legacy_player_host'] ?? '';
 $legacyPlayer = is_string($legacyPlayerHost) && $legacyPlayerHost !== '' &&
     strcasecmp($_SERVER['HTTP_HOST'] ?? '', $legacyPlayerHost) === 0;
 $page = (string) ($_GET['page'] ?? ($playerHost || $legacyPlayer ? 'watch' : 'home'));
+if ($page === 'wallet') {
+    // ZarinPal opens the payment page only for visitors it can see coming from this site. Only the site's address is sent.
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+}
 if (in_array($page, ['media', 'hls-session', 'hls-status'], true) &&
     nativeUpdateRequired($config, viewerPlatform())) {
     http_response_code(426);
