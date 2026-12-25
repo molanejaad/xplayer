@@ -426,6 +426,27 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .mark-locked svg { flex: none; }
 .mini-cta { display: flex; justify-content: center; margin-top: 16px; padding: 14px 20px; font-size: 1rem; }
 .free-grid .playlist .watch-item { margin-top: 6px; }
+.free-grid { grid-template-rows: auto 1fr; }
+.free-grid > .player { grid-row: 1 / span 2; }
+.free-grid > .playlist { position: static; }
+.other-minis { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; padding: 14px 16px; border: 1.5px solid #ffbf96; border-radius: var(--r-lg); background: linear-gradient(135deg, #fff, var(--orange-50)); color: var(--navy); text-align: start; box-shadow: var(--shadow-sm); }
+.other-minis:hover { border-color: var(--orange); background: var(--orange-50); color: var(--navy); }
+.other-minis-covers { display: flex; flex-shrink: 0; }
+.other-minis-covers .course-cover { border: 2px solid #fff; }
+.other-minis-covers .course-cover + .course-cover { margin-inline-start: -16px; }
+.other-minis-text { display: grid; flex: 1; min-width: 0; line-height: 1.6; }
+.other-minis-text b { font-size: .98rem; white-space: normal; text-wrap: balance; }
+.other-minis-text small { color: #b04400; font-weight: 600; }
+.other-minis .icon, .other-minis-list a > .icon { flex-shrink: 0; color: var(--orange); rotate: 180deg; }
+.other-minis-body { padding: 22px 24px; }
+.other-minis-list { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.other-minis-list a { display: flex; align-items: center; gap: 14px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r); color: var(--text); transition: border-color .15s, background .15s; }
+.other-minis-list a:hover { border-color: var(--orange); background: var(--orange-50); }
+.other-minis-list a > span:not(.course-cover) { display: grid; flex: 1; min-width: 0; line-height: 1.7; overflow-wrap: anywhere; }
+.other-minis-list b { color: var(--navy); }
+.other-minis-list small { color: var(--muted); }
+.course-cover.wide { width: 104px; aspect-ratio: 16/9; border-radius: 11px; flex-shrink: 0; }
+.course-cover.wide > span { font-size: 1.4rem; }
 .chapter-title { display: grid; flex: 1; min-width: 0; line-height: 1.5; }
 .chapter-title small { color: var(--muted); }
 .lesson-list { padding: 6px 12px 10px; }
@@ -985,6 +1006,8 @@ video { display: block; width: 100%; background: #000; }
     .playlist-scroll { max-height: min(60vh, 520px); }
     /* Mini course on a narrow screen: the list of lessons first, then the video, then the outline.
        The card under the video only repeats the title shown in the list, so it stays only for a description. */
+    .free-grid { grid-template-rows: none; }
+    .free-grid > .player { grid-row: auto; }
     .free-grid .playlist { order: -1; }
     .free-grid .now-playing > .eyebrow, .free-grid .now-playing > h1 { display: none; }
     .free-grid .now-playing .lesson-about { margin-top: 0; padding-top: 0; border-top: 0; }

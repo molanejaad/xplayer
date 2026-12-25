@@ -252,6 +252,17 @@ function freePlayback(int $id, string $token): ?array
     return row('SELECT l.*,h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE l.id=? AND h.free_token=?', [$id, $token]);
 }
 
+/** The teacher's other mini courses that a visitor can watch now, newest first. The teacher can keep one out of this list. */
+function otherMiniCourses(int $chapter, int $publisher): array
+{
+    if (databaseUpgradeError()) return []; // the page itself still plays
+    return query("SELECT h.title,h.free_token,c.id AS course_id,c.title AS course_title,COUNT(*) AS lessons,COALESCE(SUM(l.duration_seconds),0) AS seconds
+        FROM courses c JOIN chapters h ON h.course_id=c.id JOIN lessons l ON l.chapter_id=h.id
+        WHERE c.publisher_id=? AND h.free_token IS NOT NULL AND h.free_listed=1 AND h.id<>?
+            AND l.kind<>'video' AND (l.kind<>'upload' OR l.video_status IS NULL OR l.video_status='ready')
+        GROUP BY h.id,h.title,h.free_token,c.id,c.title ORDER BY h.id DESC LIMIT 60", [$publisher, $chapter])->fetchAll();
+}
+
 /** A link to the main site, absolute when the main site has its own host (the mini course page runs on the player host). */
 function siteUrl(array $config, string $query): string
 {

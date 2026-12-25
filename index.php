@@ -425,7 +425,8 @@ try {
                     $label = field('button_label', 60);
                     $url = webUrl(field('button_url', 2000));
                 }
-                query('UPDATE chapters SET title=?,free_button_label=?,free_button_url=? WHERE id=?', [$title, $label, $url, $target]);
+                query('UPDATE chapters SET title=?,free_button_label=?,free_button_url=?,free_listed=? WHERE id=?',
+                    [$title, $label, $url, isset($_POST['listed']) ? 1 : 0, $target]);
             }
             header('Location: ?page=courses&course=' . (int) $chapter['course_id'] . '#mini-course', true, 303);
             exit;
@@ -985,7 +986,7 @@ try {
     }
     if ($page === 'free') {
         $freeToken = freeTokenParam();
-        $mini = $freeToken === '' ? null : row('SELECT h.*,c.title AS course_title FROM chapters h JOIN courses c ON c.id=h.course_id
+        $mini = $freeToken === '' ? null : row('SELECT h.*,c.title AS course_title,c.publisher_id FROM chapters h JOIN courses c ON c.id=h.course_id
             WHERE h.free_token=?', [$freeToken]);
         if (!$mini) {
             throw new DomainException('این لینک مینی‌دوره معتبر نیست یا مدرس آن را عوض کرده است.');
@@ -993,6 +994,7 @@ try {
         $miniLessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$mini['id']])->fetchAll();
         $id = $id ?: (int) ($miniLessons[0]['id'] ?? 0);
         $playing = $id ? freePlayback($id, $freeToken) : null;
+        $otherMinis = otherMiniCourses((int) $mini['id'], (int) $mini['publisher_id']);
     }
     if ($page === 'watch') {
         $browser = browserHash();

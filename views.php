@@ -1083,6 +1083,7 @@ if ($page === 'courses') {
                             <label>لینک دکمه<input type="url" name="button_url" dir="ltr" maxlength="2000" value="<?= e($chapter['free_button_url'] ?? '') ?>" placeholder="https://"></label>
                         </div>
                         <small class="muted">اگر خاموش باشد، هیچ دکمه‌ای به بیننده نشان داده نمی‌شود.</small>
+                        <label class="check"><input type="checkbox" name="listed" value="1"<?= checked((bool) ($chapter['free_listed'] ?? true)) ?>> <span>در بقیهٔ مینی‌دوره‌های من هم پیشنهاد شود <small class="muted">· بیننده‌ها از دکمهٔ «مینی‌دوره‌های دیگر این مدرس» به آن می‌رسند</small></span></label>
                         <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
                     </form>
                     <form method="post" class="mini-relink" data-confirm="لینک فعلی دیگر کار نمی‌کند و باید لینک تازه را دوباره بفرستید. ادامه می‌دهید؟">
@@ -1638,7 +1639,32 @@ if ($page === 'courses') {
             <?php endforeach; ?>
             </div>
         </aside>
+        <?php if ($otherMinis): $otherCount = count($otherMinis); ?>
+            <button type="button" class="other-minis" data-dialog-open="other-minis" aria-haspopup="dialog">
+                <span class="other-minis-covers" aria-hidden="true"><?php foreach (array_slice($otherMinis, 0, 3) as $other) echo courseCover($config, ['id' => $other['course_id'], 'title' => $other['course_title']], 'tiny'); ?></span>
+                <span class="other-minis-text"><b>این مدرس <?= $otherCount === 1 ? 'یک' : fa($otherCount) ?> مینی‌دورهٔ دیگر هم دارد</b><small>رایگان ببینید</small></span>
+                <?= icon('chevron', 20) ?>
+            </button>
+        <?php endif; ?>
     </div>
+    <?php if ($otherMinis): ?>
+        <dialog class="modal" id="other-minis-dialog" aria-labelledby="other-minis-title">
+            <div class="other-minis-body">
+                <div class="modal-head"><h2 id="other-minis-title">مینی‌دوره‌های دیگر این مدرس</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+                <ul class="other-minis-list">
+                    <?php foreach ($otherMinis as $other): ?>
+                        <li><a href="?page=free&amp;c=<?= e($other['free_token']) ?>">
+                            <?= courseCover($config, ['id' => $other['course_id'], 'title' => $other['course_title']], 'wide') ?>
+                            <span><b><?= e($other['title']) ?></b>
+                                <?php if (!str_contains($other['title'], $other['course_title'])): ?><small>از دورهٔ «<?= e($other['course_title']) ?>»</small><?php endif; ?>
+                                <small><?= fa((int) $other['lessons']) ?> قسمت رایگان<?php if ($other['seconds'] > 0): ?> · <?= faMinutes((int) $other['seconds']) ?> دقیقه<?php endif; ?></small></span>
+                            <?= icon('chevron', 18) ?>
+                        </a></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        </dialog>
+    <?php endif; ?>
     <?php if ($freeOutline = miniOutline($mini['free_outline'])): ?>
         <section class="card free-outline" aria-labelledby="free-outline-title">
             <div class="free-outline-head"><h2 id="free-outline-title">سرفصل‌های دورهٔ «<?= e($mini['course_title']) ?>»</h2></div>

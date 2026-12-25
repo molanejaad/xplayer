@@ -59,6 +59,7 @@ CREATE TABLE chapters (
     free_button_label VARCHAR(60) DEFAULT NULL,
     free_button_url VARCHAR(2000) DEFAULT NULL,
     free_outline MEDIUMTEXT DEFAULT NULL,
+    free_listed BOOLEAN NOT NULL DEFAULT TRUE,
     UNIQUE INDEX chapters_free_token (free_token),
     FOREIGN KEY (course_id) REFERENCES courses(id)
 ) ENGINE=InnoDB;
@@ -349,4 +350,4 @@ CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3);
