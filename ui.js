@@ -1479,6 +1479,9 @@ for (const [owner, name] of [[HTMLMediaElement.prototype, 'captureStream'], [HTM
 // The watermark changes colour as it moves, starting from the publisher's colour (the same in every player).
 const MARK_COLORS = ['#ffffff', '#ffe14d', '#5cf2ff', '#ff8fb1', '#9dff8a'];
 
+// Players that fill the page because the browser has no real fullscreen for them (see fill() in the player below).
+const filledPlayers = new WeakSet();
+
 function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
     const positions = appearance?.positions?.length ? appearance.positions : ['top-right', 'top-center', 'top-left',
         'middle-right', 'middle-center', 'middle-left', 'bottom-right', 'bottom-center', 'bottom-left'];
@@ -1515,7 +1518,9 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         if (!shown) { shown = true; canvas.hidden = false; }
         markBox = null;
         const box = canvas.getBoundingClientRect();
-        const scale = Math.min(box.width / width, box.height / height); // page pixels per video pixel
+        const wide = canvas.clientWidth; // the canvas's own size: a phone held upright shows the filled player turned by 90°
+        const high = canvas.clientHeight;
+        const scale = Math.min(wide / width, high / height); // page pixels per video pixel
         if (!scale || !texts.length) return;
         const step = Math.floor(video.currentTime / interval);
         const index = step % texts.length;
@@ -1562,10 +1567,13 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         });
         nativePaint.restore.call(context);
         // Where the watermark sits on the page, for the guard below.
-        const originX = box.left + (box.width - width * scale) / 2;
-        const originY = box.top + (box.height - height * scale) / 2;
         const from = left ? x : right ? x - widest : x - widest / 2;
-        markBox = { left: originX + from * scale, right: originX + (from + widest) * scale, top: originY + y * scale, bottom: originY + (y + total) * scale };
+        const area = { left: (wide - width * scale) / 2 + from * scale, top: (high - height * scale) / 2 + y * scale };
+        area.right = area.left + widest * scale;
+        area.bottom = area.top + total * scale;
+        markBox = Math.abs(box.width - wide) > 2
+            ? { left: box.left + high - area.bottom, right: box.left + high - area.top, top: box.top + area.left, bottom: box.top + area.right }
+            : { left: box.left + area.left, right: box.left + area.right, top: box.top + area.top, bottom: box.top + area.bottom };
     };
     let lastTime = -1;
     const loop = () => {
@@ -1601,6 +1609,7 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
     }).join('#');
     const cut = element => { const css = getComputedStyle(element); return css.clipPath + '|' + css.maskImage; };
     const baseline = new Map();
+    const full = () => document.fullscreenElement === frame || filledPlayers.has(frame);
     const remember = () => {
         for (const element of document.querySelectorAll('*')) if (!baseline.has(element)) baseline.set(element, pseudo(element));
         for (const element of [frame, ...ancestors]) baseline.set('cut:' + ancestors.indexOf(element), cut(element));
@@ -1624,9 +1633,8 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         const own = z(canvas);
         if (z(video) >= own) return 'layer';
         if (baseline.size) {
-            const full = document.fullscreenElement === frame;
             for (const element of [frame, ...ancestors]) {
-                if (full && element !== frame) continue;
+                if (full() && element !== frame) continue;
                 if (baseline.get('cut:' + ancestors.indexOf(element)) !== cut(element)) return 'mask';
             }
         }
@@ -1642,7 +1650,7 @@ function paintedVideo({ frame, video, texts, appearance, interval, stop }) {
         if (!markBox) return '';
         const hits = element => { const rect = element.getBoundingClientRect(); return rect.width && rect.height && overlaps(rect, markBox) && visible(element); };
         for (const child of frame.children) if (!children.includes(child) && hits(child)) return 'cover-player';
-        if (!baseline.size || document.fullscreenElement === frame) return '';
+        if (!baseline.size || full()) return '';
         for (const element of document.querySelectorAll('*')) {
             const known = baseline.get(element);
             const now = pseudo(element);
@@ -1744,7 +1752,7 @@ for (const frame of document.querySelectorAll('[data-player]')) {
     };
     const ready = () => {
         play.disabled = center.disabled = mute.disabled = rate.disabled = false;
-        fullscreen.disabled = !frame.requestFullscreen;
+        fullscreen.disabled = false;
         updateTime();
     };
     const reset = () => {
@@ -1807,17 +1815,48 @@ for (const frame of document.querySelectorAll('[data-player]')) {
         mute.setAttribute('aria-label', video.muted ? 'وصل صدا' : 'قطع صدا');
     });
     rate.addEventListener('change', () => { video.playbackRate = Number(rate.value); });
-    fullscreen.addEventListener('click', async () => {
-        try {
-            if (document.fullscreenElement === frame) await document.exitFullscreen();
-            else await frame.requestFullscreen();
-        } catch {
-            setError('تمام‌صفحه در این مرورگر در دسترس نیست.');
+    const isFull = () => document.fullscreenElement === frame || filledPlayers.has(frame);
+    const labelFullscreen = () => fullscreen.setAttribute('aria-label', isFull() ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه');
+    // Safari on iPhone, and the browsers inside apps such as Telegram, have no fullscreen for a page element. Their own
+    // video fullscreen would drop the watermark and these controls, so the player fills the page instead. A wide video is
+    // turned while the phone is upright. As a popover it lies above everything else on the page, like real fullscreen.
+    const fill = on => {
+        if (on === filledPlayers.has(frame)) return;
+        if (on) {
+            filledPlayers.add(frame);
+            frame.classList.toggle('turned', video.videoWidth >= video.videoHeight);
+            frame.classList.add('filled');
+            if (frame.showPopover) {
+                frame.popover = 'manual';
+                frame.showPopover();
+            }
+        } else {
+            if (frame.hasAttribute('popover')) {
+                frame.hidePopover();
+                frame.removeAttribute('popover');
+            }
+            frame.classList.remove('filled', 'turned');
+            filledPlayers.delete(frame);
         }
+        document.documentElement.classList.toggle('player-filled', on);
+        labelFullscreen();
+    };
+    fullscreen.addEventListener('click', async () => {
+        if (filledPlayers.has(frame)) return fill(false);
+        if (document.fullscreenElement === frame) return void document.exitFullscreen().catch(() => {});
+        if (frame.requestFullscreen && document.fullscreenEnabled) {
+            // Some in-app browsers never answer the request.
+            const answer = new Promise(resolve => setTimeout(resolve, 1200));
+            await Promise.race([frame.requestFullscreen().catch(() => {}), answer]);
+        }
+        if (document.fullscreenElement !== frame) fill(true);
+        else if (video.videoWidth >= video.videoHeight) screen.orientation?.lock?.('landscape').catch(() => {}); // phones only; computers refuse
     });
     document.addEventListener('fullscreenchange', () => {
-        fullscreen.setAttribute('aria-label', document.fullscreenElement === frame ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه');
+        if (document.fullscreenElement === frame) fill(false); // a late answer: the real one wins
+        labelFullscreen();
     });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') fill(false); });
     // Controls fade out while the video plays, and come back on mouse move or a tap.
     let idleTimer;
     const showControls = () => {
