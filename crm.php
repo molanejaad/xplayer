@@ -37,7 +37,7 @@ $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 
 const CRM_PAGES = ['overview' => 'نمای کلی', 'teachers' => 'مدرس‌ها', 'teacher' => 'مدرس', 'finance' => 'مالی', 'security' => 'امنیت و گزارش کارها'];
 const CRM_SESSION_SECONDS = 14 * 86400;
-const CRM_PASSWORD_MIN = 10;
+const CRM_PASSWORD_MIN = 6;
 
 $page = is_string($_GET['page'] ?? null) && isset(CRM_PAGES[$_GET['page']]) ? $_GET['page'] : 'overview';
 $error = '';
