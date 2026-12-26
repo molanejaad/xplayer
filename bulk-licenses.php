@@ -44,13 +44,6 @@ function saveLicenseDefaults(int $publisher): void
             json_encode($appearance, JSON_THROW_ON_ERROR), (int) isset($_POST['show_other_courses'])]);
 }
 
-/** Whether new licenses also show the publisher's other courses with a lock; the license form's switch is remembered. */
-function saveShowOtherCourses(int $publisher, bool $show): void
-{
-    query('INSERT INTO publisher_license_defaults (publisher_id,show_other_courses) VALUES (?,?)
-        ON DUPLICATE KEY UPDATE show_other_courses=VALUES(show_other_courses)', [$publisher, (int) $show]);
-}
-
 /** A new license, from the panel, a batch or the shop API, starts with the default offline days and watermark look. */
 function applyLicenseDefaults(int $id, array $defaults): void
 {

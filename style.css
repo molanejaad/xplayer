@@ -157,6 +157,7 @@ legend { padding: 0; font-weight: 700; color: var(--navy); margin-bottom: 8px; }
 .empty p { max-width: 36ch; }
 .empty.big { padding: clamp(40px, 8vw, 72px) 20px; }
 .empty.big h2 { font-size: 1.2rem; }
+.empty.big:has(+ .announce-row) { margin-bottom: 18px; }
 .eyebrow { color: var(--orange); font-weight: 700; font-size: .85rem; }
 
 /* ---------- Collapsibles ---------- */
@@ -665,9 +666,6 @@ a.license-tag { background: color-mix(in srgb, var(--tag-color, var(--navy)) 9%,
 .grant-modes input[value="locked"]:checked + span { border-color: var(--orange); background: var(--orange-50); }
 .grant-modes input[value="full"]:checked + span { border-color: var(--green); background: var(--green-50); }
 .grant-modes input:focus-visible + span { outline: 3px solid #ff5a0066; }
-.show-others { align-items: flex-start; padding: 14px 16px; border: 1px solid #ffbf96; border-radius: 16px; background: var(--orange-50); }
-.show-others b { display: block; color: var(--navy); }
-.show-others small { display: block; color: var(--muted); font-size: .82rem; font-weight: 400; line-height: 1.8; }
 .grant-locked-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 16px 14px; padding: 10px 14px; border-radius: 11px; background: var(--orange-50); color: #8a3a08; font-size: .85rem; line-height: 1.8; }
 .grant-locked-note .icon { flex-shrink: 0; margin-top: 4px; }
 .grant-locked-note a { color: var(--navy); font-weight: 600; text-decoration: underline; }

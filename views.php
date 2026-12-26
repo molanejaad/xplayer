@@ -952,7 +952,7 @@ if ($page === 'courses') {
     <div class="page-head">
         <div class="course-title-head">
             <?= courseCover($config, $course, 'small') ?>
-            <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس</p></div>
+            <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس<?= empty($courseLocked[$courseId]) ? '' : ' با دسترسی · ' . fa((int) $courseLocked[$courseId]) . ' لایسنس فقط نمایش' ?></p></div>
         </div>
         <div class="actions">
             <?php if (count($course['chapters']) > 1): ?><button type="button" class="reorder-start quiet" data-reorder-start="curriculum"><?= icon('move', 18) ?>جابه‌جایی فصل‌ها</button><?php endif; ?>
@@ -1177,7 +1177,7 @@ if ($page === 'courses') {
         <form method="post" class="stack course-grant" data-course-grant>
             <div class="modal-head"><h2>افزودن به لایسنس‌های قبلی</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
             <?php form('course_grant', ['id' => $courseId]); $otherCourses = array_diff_key(array_column($courses, 'title', 'id'), [$courseId => true]); ?>
-            <p class="muted">این دوره به لایسنس‌هایی که از قبل ساخته‌اید اضافه می‌شود. لایسنس‌هایی که این دوره را دارند دست نمی‌خورند.</p>
+            <p class="muted">این دوره به لایسنس‌هایی که از قبل ساخته‌اید اضافه می‌شود. لایسنس‌هایی که این دوره را دارند دست نمی‌خورند. برای لایسنس‌های تازه، «معرفی دوره‌های دیگر» را در <a href="?page=licenses#license-defaults">تنظیمات لایسنس‌ها</a> روشن کنید.</p>
             <fieldset class="grant-choice">
                 <legend>کدام لایسنس‌ها؟</legend>
                 <label class="check"><input type="radio" name="scope" value="all" checked> همهٔ لایسنس‌ها</label>
@@ -1319,10 +1319,14 @@ if ($page === 'courses') {
                 <?php markStyleFields('mark_style', $licenseDefaults['appearance']['style']); ?>
             </fieldset>
             <fieldset class="defaults-group">
+                <legend>معرفی دوره‌های دیگر</legend>
+                <label class="check"><input type="checkbox" name="show_other_courses"<?= checked((bool) $licenseDefaults['show_other_courses']) ?>> <span>دوره‌هایی که خریدار نخریده، با قفل نشان داده شوند</span></label>
+                <p class="muted">خریدار می‌فهمد چه دوره‌های دیگری دارید، ولی نمی‌تواند بازشان کند. برای شما رایگان است. این گزینه فقط برای لایسنس‌های تازه است؛ برای لایسنس‌های قبلی، در صفحهٔ هر دوره «افزودن به لایسنس‌های قبلی» را بزنید.</p>
+            </fieldset>
+            <fieldset class="defaults-group">
                 <legend>تنظیمات بیشتر</legend>
                 <label>پخش آفلاین در اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required value="<?= (int) $licenseDefaults['offline_days'] ?>"><small>۰ یعنی پخش همیشه به اینترنت نیاز دارد.</small></label>
                 <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $licenseDefaults['enabled']) ?>> لایسنس‌های دسته‌ای از همان اول فعال باشند</label>
-                <label class="check"><input type="checkbox" name="show_other_courses"<?= checked((bool) $licenseDefaults['show_other_courses']) ?>> <span>بقیهٔ دوره‌هایم را قفل‌شده نشان بده <small class="muted">· رایگان؛ برای هر لایسنس تازه، حتی از فروشگاه</small></span></label>
             </fieldset>
             <div class="modal-actions"><button class="accent">ذخیرهٔ پیش‌فرض‌ها</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
@@ -1426,10 +1430,6 @@ if ($page === 'courses') {
                 <section class="card form-section">
                     <h2><span class="step">۲</span>دسترسی به دوره‌ها</h2>
                     <p class="muted">برای هر دوره مشخص کنید خریدار چه می‌بیند. یک لایسنس می‌تواند چند دوره را باز کند.</p>
-                    <?php if (!$license && count($courses) > 1): ?>
-                        <label class="switch show-others"><input type="hidden" name="other_courses_choice" value="1"><input type="checkbox" name="show_other_courses" data-show-others<?= checked((bool) $licenseDefaults['show_other_courses']) ?>><span class="switch-ui"></span>
-                            <span><b>بقیهٔ دوره‌هایم را قفل‌شده نشان بده</b><small>رایگان است و خریدار می‌فهمد چه دوره‌های دیگری دارید. این انتخاب برای لایسنس‌های بعدی، صدور دسته‌ای و فروشگاه هم می‌ماند.</small></span></label>
-                    <?php endif; ?>
                     <?php foreach ($courses as $course):
                         $courseId = (int) $course['id'];
                         $policy = $courseGrants[$courseId] ?? null;
@@ -1439,7 +1439,7 @@ if ($page === 'courses') {
                         $lessonCount = array_sum(array_map(fn ($chapter) => count($chapter['lessons']), $course['chapters']));
                         $defaultVisibility = $policy['locked_visibility'] ?? 'show';
                     ?>
-                        <fieldset class="grant" data-grant data-title="<?= e($course['title']) ?>"<?= $lessonCount ? '' : ' data-empty' ?>>
+                        <fieldset class="grant" data-grant data-title="<?= e($course['title']) ?>">
                             <legend class="visually-hidden"><?= e($course['title']) ?></legend>
                             <div class="grant-head">
                                 <?= courseCover($config, $course, 'tiny') ?>

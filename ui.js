@@ -1288,16 +1288,6 @@ if (licenseForm) {
             describe();
         });
     }
-    // The switch shows every other course with a lock, or takes those back; courses without lessons are left to the teacher.
-    licenseForm.querySelector('[data-show-others]')?.addEventListener('change', (event) => {
-        const [from, to] = event.target.checked ? ['none', 'locked'] : ['locked', 'none'];
-        for (const group of licenseForm.querySelectorAll('[data-grant]')) {
-            if (modeOf(group) !== from || (to === 'locked' && 'empty' in group.dataset)) continue;
-            group.querySelector(`[data-grant-mode] input[value="${to}"]`).checked = true;
-            updateGrant(group);
-        }
-        describe();
-    });
     describe();
 }
 

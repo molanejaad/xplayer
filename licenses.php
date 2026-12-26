@@ -288,11 +288,11 @@ function writeLicense(int $publisher, int $id, array $input, bool $form = false)
     return ['id' => $id, 'public_id' => $reference, 'key' => $key];
 }
 
-/** The publisher's other courses as grants that open nothing. A course without any lesson yet is left out. */
+/** The publisher's other courses as grants that open nothing. A course with no lesson yet, not even in a mini course, is left out. */
 function lockedCourses(int $publisher, array $open): array
 {
     $courses = query('SELECT c.id FROM courses c WHERE c.publisher_id=? AND EXISTS (SELECT 1 FROM lessons l JOIN chapters h ON h.id=l.chapter_id
-        WHERE h.course_id=c.id AND h.free_token IS NULL) ORDER BY c.id', [$publisher])->fetchAll(PDO::FETCH_COLUMN);
+        WHERE h.course_id=c.id) ORDER BY c.id', [$publisher])->fetchAll(PDO::FETCH_COLUMN);
     return array_map(static fn($course): array => ['id' => (int) $course, 'mode' => 'selected', 'locked_visibility' => 'show',
         'chapters' => [], 'lessons' => [], 'excluded_lessons' => []], array_values(array_diff($courses, $open)));
 }

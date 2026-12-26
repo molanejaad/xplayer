@@ -324,7 +324,7 @@ try {
         if ($action === 'course_grant') {
             $added = grantCourseToLicenses($publisher, $target, $_POST);
             $_SESSION['course_grant_notice'] = $added
-                ? 'این دوره به ' . fa($added) . ' لایسنس اضافه شد.' . (($_POST['access'] ?? '') === 'full' ? '' : ' دانشجوها قسمت‌ها را با قفل و پیام شما می‌بینند.')
+                ? 'این دوره به ' . fa($added) . ' لایسنس اضافه شد.' . (($_POST['access'] ?? '') === 'full' ? '' : ' خریدارها این دوره را با قفل و پیام شما می‌بینند؛ دسترسی به آن ندارند.')
                 : 'لایسنس تازه‌ای پیدا نشد؛ همهٔ لایسنس‌های این گروه از قبل این دوره را داشتند.';
             backToCourse($target);
         }
@@ -700,7 +700,6 @@ try {
                 $result = writeLicense($publisher, $target, $input, true);
                 if ($settings !== null) saveLicenseOptions($publisher, $result['id'], $settings);
                 settleLicense($publisher, (int) $result['id']);
-                if (isset($_POST['other_courses_choice'])) saveShowOtherCourses($publisher, isset($_POST['show_other_courses']));
                 return $result;
             });
             if ($licenseResult['key'] !== null) {
@@ -913,6 +912,7 @@ try {
     }
     if ($page === 'courses') {
         $courseLicenses = query('SELECT lc.course_id, COUNT(*) FROM license_courses lc JOIN licenses n ON n.id=lc.license_id WHERE n.publisher_id=? AND ' . courseOpens('lc') . ' GROUP BY lc.course_id', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
+        $courseLocked = query('SELECT lc.course_id, COUNT(*) FROM license_courses lc JOIN licenses n ON n.id=lc.license_id WHERE n.publisher_id=? AND NOT ' . courseOpens('lc') . ' GROUP BY lc.course_id', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
         $uploadResult = $_SESSION['upload_result'] ?? null;
         unset($_SESSION['upload_result']);
         $courseGrantNotice = (string) ($_SESSION['course_grant_notice'] ?? '');
