@@ -16,7 +16,7 @@ $suggested = $need > 0 ? max(WALLET_MIN_CHARGE, $need) : 200000;
             <p>بدهی معمولاً از دستگاه‌های اضافه‌ای است که خریدارها فعال می‌کنند. خریدارها بدون مشکل تماشا می‌کنند؛ ولی برای ساخت لایسنس یا تمدید پلن، اول باید کیف پول را شارژ کنید. بدهی از همان شارژ کم می‌شود.</p>
         <?php endif; ?>
         <form method="post" class="stack" data-wallet-charge action="?page=wallet"><?php form('wallet_charge'); ?>
-            <label>مبلغ شارژ (تومان)<input name="amount" inputmode="numeric" autocomplete="off" maxlength="20" required dir="ltr" value="<?= persianDigits(number_format($suggested, 0, '', '٬')) ?>" data-wallet-amount></label>
+            <label>مبلغ شارژ (تومان) <small>حداقل <?= toman(WALLET_MIN_CHARGE) ?></small><input name="amount" inputmode="numeric" autocomplete="off" maxlength="20" required dir="ltr" value="<?= persianDigits(number_format($suggested, 0, '', '٬')) ?>" data-wallet-amount></label>
             <div class="wallet-quick">
                 <?php foreach (array_unique([...($need > 0 ? [$suggested] : []), 100000, 200000, 500000, 1000000]) as $amount): ?>
                     <button type="button" class="secondary small" data-wallet-quick="<?= $amount ?>"><?= toman($amount) ?></button>

@@ -12,7 +12,7 @@ const STORAGE_PLANS = [20 => 69000, 50 => 139000, 125 => 319000, 250 => 589000, 
 const PLAN_MONTHS = [3 => 0, 6 => 8, 12 => 17]; // months => percent off
 const STORAGE_HOLD_SECONDS = 30 * 86400; // a deleted video still counts for this long, so one small plan can't be refilled endlessly
 const PLAN_KEEP_DAYS = 30; // videos stay this long after a plan ends; then the owner may delete them, by hand, in the CRM
-const WALLET_MIN_CHARGE = 10000;
+const WALLET_MIN_CHARGE = 100000;
 const WALLET_MAX_CHARGE = 50000000;
 const GIGABYTE = 1073741824;
 
