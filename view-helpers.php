@@ -128,6 +128,19 @@ function faDay(int $time): string
     return '<time datetime="' . gmdate('c', $time) . '" data-fa-day>' . gmdate('Y-m-d', $time) . '</time>';
 }
 
+/** What a plan that ended means for the publisher's videos. */
+function planEndedText(array $wallet, bool $videos): string
+{
+    if ($videos) {
+        return 'آپلود و ساخت لایسنس تا تمدید بسته است. ' . (planKeepUntil($wallet) > time()
+            ? 'ویدئوها و دسترسی خریدارهای قبلی تا ' . faDay(planKeepUntil($wallet)) . ' می‌مانند؛ بعد از آن ممکن است ویدئوها حذف شوند.'
+            : 'مهلت نگهداری ویدئوها هم گذشته است و هر زمان ممکن است حذف شوند. برای نگه داشتنشان همین حالا تمدید کنید.');
+    }
+    return (int) ($wallet['videos_deleted_at'] ?? 0) > (int) $wallet['plan_expires']
+        ? 'ویدئوهای شما در ' . faDay((int) $wallet['videos_deleted_at']) . ' به‌خاطر تمدید نشدن پلن حذف شدند. دوره‌ها و لایسنس‌ها سر جایشان هستند؛ بعد از خرید پلن می‌توانید ویدئوها را دوباره آپلود کنید.'
+        : 'آپلود تا تمدید بسته است.';
+}
+
 /** The publisher's plan: size, time left and how full it is. $used comes from storageUsed(). */
 function storageMeter(array $wallet, array $used): void
 {
@@ -140,7 +153,7 @@ function storageMeter(array $wallet, array $used): void
     $expires = (int) $wallet['plan_expires'];
     echo '<div class="row"><b>', fa((int) $wallet['plan_gb']), ' گیگابایت</b><span class="badge ', $active ? 'live' : 'warn', '">', $active ? 'فعال' : 'تمام شده', '</span></div>';
     echo '<p>', $active ? fa(daysLeft($expires)) . ' روز مانده · تا ' . faDay($expires)
-        : 'در ' . faDay($expires) . ' تمام شد. آپلود و ساخت لایسنس تا تمدید بسته است؛ دسترسی خریدارهای قبلی باز می‌ماند.', '</p>';
+        : 'در ' . faDay($expires) . ' تمام شد. ' . planEndedText($wallet, $used['videos'] > 0), '</p>';
     storageBar($total, (int) $wallet['plan_gb']);
     echo '<p class="muted">', gigabytes($total), ' از ', fa((int) $wallet['plan_gb']), ' گیگابایت',
         $used['held'] > 0 ? '؛ ' . gigabytes($used['held']) . ' آن مال ویدئوهای حذف‌شده است و ۳۰ روز بعد از حذف آزاد می‌شود' : '', '</p>';

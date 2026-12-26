@@ -10,6 +10,7 @@ const DATABASE_UPGRADES = [
     3 => 'upgrade-mini-list.sql',
     4 => 'upgrade-announcements.sql',
     5 => 'upgrade-locked-courses.sql',
+    6 => 'upgrade-terms.sql',
 ];
 
 /** The last upgrade this database has. */

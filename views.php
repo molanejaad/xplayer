@@ -445,7 +445,7 @@ $titles = [
     'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول', 'plan' => 'پلن فضا',
-    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'missing' => 'صفحه یافت نشد',
+    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'terms' => 'قوانین', 'missing' => 'صفحه یافت نشد',
 ];
 if ($page === 'free' && !empty($mini)) {
     $titles['free'] = $mini['title'];
@@ -543,7 +543,7 @@ if ($page === 'courses') {
             <?php if (!empty($wallet) && !$wallet['exempt'] && $page !== 'wallet' && !isset($walletShortage)):
                 $walletPage = (int) $wallet['balance'] < 0 ? 'wallet' : 'plan';
                 $walletWarning = $walletPage === 'wallet' ? 'کیف پول شما ' . toman((int) $wallet['balance']) . ' بدهی دارد. برای ساخت لایسنس یا تمدید پلن، اول شارژش کنید.'
-                    : ($wallet['plan_gb'] !== null && !planActive($wallet) ? 'مهلت پلن فضای شما تمام شده است. آپلود و ساخت لایسنس تا تمدید بسته است؛ دسترسی خریدارهای قبلی باز می‌ماند.'
+                    : ($wallet['plan_gb'] !== null && !planActive($wallet) ? 'مهلت پلن فضای شما تمام شده است. ' . planEndedText($wallet, storageUsed($publisher)['videos'] > 0)
                     : (planActive($wallet) && (int) $wallet['plan_expires'] < time() + 7 * 86400 && (!$wallet['auto_renew'] || (int) $wallet['balance'] < (planRenewPrice($wallet) ?? PHP_INT_MAX))
                         ? 'پلن فضای شما تا چند روز دیگر تمام می‌شود. برای قطع نشدن آپلود و ساخت لایسنس تمدیدش کنید.' : ''));
                 if ($walletWarning !== '' && $walletPage !== $page): ?><p class="notice wallet-warning"><?= $walletWarning ?> <a href="?page=<?= $walletPage ?>"><?= $walletPage === 'wallet' ? 'کیف پول' : 'پلن فضا' ?></a></p><?php endif; endif; ?>
@@ -1728,6 +1728,13 @@ if ($page === 'courses') {
 <?php elseif ($page === 'api-guide'): ?>
     <?php require __DIR__ . '/api-guide-view.php'; ?>
 
+<?php elseif ($page === 'terms'): ?>
+    <div class="shell terms-page">
+        <h1>قوانین استفاده از ویدرو</h1>
+        <p class="muted">برای مدرس‌ها و آموزشگاه‌هایی که از ویدرو استفاده می‌کنند. نسخهٔ <?= TERMS_DATE ?></p>
+        <section class="card terms-text"><?php termsText(); ?></section>
+    </div>
+
 <?php elseif ($page === 'setup'): ?>
     <?php if (databaseUpgradeError()): ?>
     <section class="shell"><div class="card status-card"><h1>به‌روزرسانی دیتابیس کامل نشد</h1><p>سایت برای نسخهٔ جدید باید دیتابیس را تغییر دهد و نتوانست. داده‌ای پاک نشده است. این کد را برای پشتیبانی فنی بفرستید: <bdi dir="ltr"><?= e(databaseUpgradeError()) ?></bdi></p></div></section>
@@ -1750,7 +1757,7 @@ if ($page === 'courses') {
 <footer class="site-footer">
     <div class="shell site-footer-inner">
         <a class="brand" href="<?= e(siteUrl($config, '?page=home')) ?>"><?= brandLogo() ?></a>
-        <nav aria-label="پیوندهای پایین صفحه"><a href="<?= e(siteUrl($config, '?page=watch')) ?>">پلیر وب</a><a href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a><a href="<?= e(siteUrl($config, '?page=home#downloads')) ?>">دانلود اپ‌ها</a></nav>
+        <nav aria-label="پیوندهای پایین صفحه"><a href="<?= e(siteUrl($config, '?page=watch')) ?>">پلیر وب</a><a href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a><a href="<?= e(siteUrl($config, '?page=home#downloads')) ?>">دانلود اپ‌ها</a><a href="<?= e(siteUrl($config, '?page=terms')) ?>">قوانین</a></nav>
         <small>© <?= fa(1405) ?> ویدرو · پلتفرم محافظت از فایل‌های ویدئویی</small>
         <?php if ($page === 'home'): ?><a class="enamad-seal" referrerpolicy="origin" target="_blank" href="https://trustseal.enamad.ir/?id=9215783&amp;Code=PcfzgZB9KVk68KUZUh116hNUitk7D28E"><img referrerpolicy="origin" src="https://trustseal.enamad.ir/logo.aspx?id=9215783&amp;Code=PcfzgZB9KVk68KUZUh116hNUitk7D28E" alt="نماد اعتماد الکترونیکی" style="cursor:pointer" code="PcfzgZB9KVk68KUZUh116hNUitk7D28E"></a><?php endif; ?>
     </div>

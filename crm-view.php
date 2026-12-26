@@ -92,7 +92,7 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
         <a class="sidebar-brand" href="?page=overview"><?= brandLogo(true) ?></a>
         <nav class="sidebar-nav" aria-label="منوی CRM">
             <?php foreach ([['overview', 'grid', ['overview']], ['teachers', 'users', ['teachers', 'teacher']], ['finance', 'wallet', ['finance']], ['security', 'shield', ['security']]] as [$target, $iconName, $active]): ?>
-                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= CRM_PAGES[$target] ?></span></a>
+                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= CRM_PAGES[$target] ?></span><?php if ($target === 'overview' && $purgeDue): ?><b class="crm-count" title="مهلت ویدئوها تمام شده"><?= fa(count($purgeDue)) ?></b><?php endif; ?></a>
             <?php endforeach; ?>
             <span class="sidebar-sep"></span>
             <a href="./?page=dashboard" target="_blank" rel="noopener"><?= icon('book') ?><span>پنل مدرس</span></a>
@@ -115,6 +115,13 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
 <?php if ($page === 'overview'): $totals = array_map('intval', $data['totals']); $kpi = $data['kpi']; ?>
     <div class="page-head"><div><h1>نمای کلی</h1><p>۳۰ روز اخیر، در مقایسه با ۳۰ روز قبلش.</p></div>
         <button type="button" class="accent" data-dialog-open="new-teacher"><?= icon('plus', 18) ?>مدرس جدید</button></div>
+    <?php if ($purgeDue): ?><section class="card crm-purge" role="status">
+        <h2><?= icon('alert', 20) ?>مهلت ویدئوهای <?= fa(count($purgeDue)) ?> مدرس تمام شده است</h2>
+        <p class="muted">بیشتر از <?= fa(PLAN_KEEP_DAYS) ?> روز از پایان پلنشان گذشته و تمدید نکرده‌اند. چیزی خودکار حذف نمی‌شود؛ برای حذف، مدرس را باز کنید.</p>
+        <ul class="wallet-entries"><?php foreach ($purgeDue as $item): ?>
+            <li><span><b><?= e($item['name']) ?></b><small><?= fa((int) $item['videos']) ?> ویدئو · <?= gigabytes((int) $item['bytes']) ?> · پلن <?= fa(intdiv(time() - (int) $item['plan_expires'], 86400)) ?> روز پیش تمام شد</small></span><a class="button secondary small" href="?page=teacher&amp;id=<?= (int) $item['id'] ?>#videos">بررسی و حذف</a></li>
+        <?php endforeach; ?></ul>
+    </section><?php endif; ?>
     <div class="kpi-grid">
         <?php foreach ([
             ['income', 'activations', 'wallet', 'دریافتی', toman($kpi['income']['now']), 'از اول تا امروز ' . toman($totals['income'])],
@@ -196,7 +203,7 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
 <?php elseif ($page === 'teacher'): $teacher = $data['teacher']; $wallet = $data['wallet']; $id = (int) $teacher['id']; $stats = array_map('intval', $data['stats']); $active = planActive($wallet); ?>
     <p><a href="?page=teachers">مدرس‌ها</a></p>
     <div class="page-head"><div><h1><?= e($teacher['name']) ?><?php if ($teacher['blocked']): ?> <span class="badge warn">غیرفعال</span><?php endif; ?></h1>
-        <p><?= fa($teacher['mobile']) ?><?php if ($teacher['created_at']): ?> · عضو از <?= crmTime($teacher['created_at'], false) ?><?php endif; ?></p></div>
+        <p><?= fa($teacher['mobile']) ?><?php if ($teacher['created_at']): ?> · عضو از <?= crmTime($teacher['created_at'], false) ?><?php endif; ?> · <?= $data['terms'] ? 'قوانین را در ' . crmTime($data['terms'], false) . ' قبول کرده' : 'هنوز قوانین را قبول نکرده' ?></p></div>
         <button type="button" class="secondary" data-dialog-open="profile"><?= icon('edit', 18) ?>نام و شماره</button></div>
     <?php if ($wallet['exempt']): ?><div class="notice"><b><?= icon('gift', 16) ?>این حساب رایگان است</b><p>چیزی از کیف پولش کم نمی‌شود. برای عادی کردنش اول پلن بدهید و کیف پول را شارژ کنید، بعد از پایین صفحه «عادی شود» را بزنید.</p></div>
     <?php elseif ($stats['shop'] && (!$active || ($wallet['balance'] < LICENSE_FEE && !$wallet['free_licenses']))): ?><p class="notice error">این مدرس فروشگاه وصل‌شده دارد و موجودی یا پلنش کافی نیست؛ سفارش‌های تازهٔ فروشگاهش لایسنس نمی‌گیرند.</p><?php endif; ?>
@@ -207,6 +214,22 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
             <small><?= gigabytes(array_sum($data['used'])) ?> مصرف شده<?php if ($wallet['plan_gb'] !== null): ?> · <?= $active ? fa(daysLeft((int) $wallet['plan_expires'])) . ' روز مانده، تا ' : 'تمام‌شده در ' ?><?= crmTime($wallet['plan_expires'], false) ?><?php endif; ?></small></div>
         <div class="card account-card"><span class="account-label"><?= icon('key', 18) ?>لایسنس‌ها</span><b><?= fa($stats['licenses']) ?></b><small><?= fa($stats['new_licenses']) ?> در ۳۰ روز اخیر · <?= fa($stats['devices']) ?> دستگاه · <?= fa((int) $wallet['free_licenses']) ?> رایگان مانده</small></div>
     </div>
+    <?php if (!$wallet['exempt'] && $wallet['plan_gb'] !== null && !$active && ($data['purge'] || $data['used']['videos'] > 0)): ?><section class="card crm-purge" id="videos">
+        <?php if ($purge = $data['purge']): ?>
+            <h2><?= icon('alert', 20) ?>مهلت ویدئوهای این مدرس تمام شده است</h2>
+            <p>پلنش <?= fa(intdiv(time() - (int) $wallet['plan_expires'], 86400)) ?> روز پیش تمام شده و <?= fa((int) $purge['videos']) ?> ویدئو (<?= gigabytes((int) $purge['bytes']) ?>) روی سرور دارد. اگر هنوز می‌خواهد بماند، پلنش را تمدید کند یا از پایین به او پلن بدهید.</p>
+            <div class="actions"><button type="button" class="danger" data-dialog-open="purge"><?= icon('trash', 18) ?>حذف ویدئوها</button></div>
+            <dialog class="modal" id="purge-dialog"><form method="post" class="stack"><?php form('teacher_purge', ['id' => $id]); ?>
+                <div class="modal-head"><h2>حذف ویدئوهای <?= e($teacher['name']) ?></h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
+                <p><b><?= fa((int) $purge['videos']) ?> ویدئو (<?= gigabytes((int) $purge['bytes']) ?>) برای همیشه حذف می‌شود و برنمی‌گردد.</b></p>
+                <p>خریدارهای این مدرس (<?= fa($stats['licenses']) ?> لایسنس) دیگر ویدئوها را نمی‌بینند. نام دوره‌ها، فصل‌ها، متن‌ها، آزمون‌ها و لایسنس‌ها می‌مانند تا اگر مدرس برگشت، فقط ویدئوها را دوباره آپلود کند.</p>
+                <label>برای تأیید بنویسید: حذف<input name="confirm" autocomplete="off" maxlength="20" pattern="\s*حذف\s*" required></label>
+                <div class="modal-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger"><?= icon('trash', 18) ?>حذف برای همیشه</button></div></form></dialog>
+        <?php else: ?>
+            <h2>پلن این مدرس تمام شده است</h2>
+            <p>ویدئوهایش تا <?= crmTime(planKeepUntil($wallet), false) ?> نگه داشته می‌شوند. اگر تا آن روز تمدید نکند، در «نمای کلی» به شما اعلام می‌شود تا خودتان دربارهٔ حذف تصمیم بگیرید.</p>
+        <?php endif; ?>
+    </section><?php endif; ?>
     <div class="crm-forms">
         <section class="card stack"><h2>شارژ کیف پول</h2>
             <form method="post" class="stack" data-confirm="موجودی کیف پول این مدرس عوض شود؟"><?php form('teacher_charge', ['id' => $id]); ?>

@@ -19,6 +19,7 @@ $balance = (int) $wallet['balance'];
     <?php endif; ?>
 </section>
 <?php if (!$exempt): ?>
+<p class="muted">اگر پلن تمام شود و تمدید نشود، ویدئوها و دسترسی خریدارها تا <?= fa(PLAN_KEEP_DAYS) ?> روز می‌مانند و بعد ممکن است ویدئوها حذف شوند. <a href="?page=terms" target="_blank" rel="noopener">قوانین ویدرو</a></p>
 <section class="card stack">
     <h2><?= $active ? 'تمدید یا تغییر پلن' : 'خرید پلن' ?></h2>
     <form method="post" class="stack" action="?page=plan" data-plan-form data-confirm="هزینهٔ این پلن از کیف پول پرداخت شود؟"><?php form('wallet_plan'); ?>

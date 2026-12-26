@@ -23,7 +23,12 @@ $suggested = $need > 0 ? max(WALLET_MIN_CHARGE, $need) : 200000;
                 <?php endforeach; ?>
             </div>
             <?php if (empty($config['zarinpal']['merchant_id'])): ?><p class="muted">درگاه پرداخت هنوز وصل نشده است.</p>
-            <?php else: ?><button class="accent">پرداخت و شارژ کیف پول</button><p class="muted small-text">پرداخت با همهٔ کارت‌های بانکی، از درگاه زرین‌پال.</p><?php endif; ?>
+            <?php else: ?>
+                <?php if ($termsAccepted === null): ?>
+                    <label class="check"><input type="checkbox" name="terms" value="<?= TERMS_VERSION ?>" required> <span>قوانین ویدرو را خواندم و قبول دارم.</span></label>
+                    <div class="terms-text terms-box" tabindex="0" role="region" aria-label="قوانین ویدرو"><?php termsText(); ?></div>
+                <?php endif; ?>
+                <button class="accent">پرداخت و شارژ کیف پول</button><p class="muted small-text">پرداخت با همهٔ کارت‌های بانکی، از درگاه زرین‌پال.<?php if ($termsAccepted !== null): ?> · <a href="?page=terms" target="_blank" rel="noopener">قوانین ویدرو</a> را در <?= faDay($termsAccepted) ?> قبول کرده‌اید.<?php endif; ?></p><?php endif; ?>
         </form>
     </section>
     <section class="card stack">

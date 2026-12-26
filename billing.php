@@ -11,6 +11,7 @@ const COURSE_GB_FEE = 340; // for each GB of a course above that, on each licens
 const STORAGE_PLANS = [20 => 69000, 50 => 139000, 125 => 319000, 250 => 589000, 500 => 1090000, 1000 => 1890000]; // GB => a month
 const PLAN_MONTHS = [3 => 0, 6 => 8, 12 => 17]; // months => percent off
 const STORAGE_HOLD_SECONDS = 30 * 86400; // a deleted video still counts for this long, so one small plan can't be refilled endlessly
+const PLAN_KEEP_DAYS = 30; // videos stay this long after a plan ends; then the owner may delete them, by hand, in the CRM
 const WALLET_MIN_CHARGE = 10000;
 const WALLET_MAX_CHARGE = 50000000;
 const GIGABYTE = 1073741824;
@@ -201,6 +202,12 @@ function planActive(array $wallet): bool
     return $wallet['plan_gb'] !== null && (int) $wallet['plan_expires'] > time();
 }
 
+/** Until when the videos of a plan that ended are kept for sure. */
+function planKeepUntil(array $wallet): int
+{
+    return (int) $wallet['plan_expires'] + PLAN_KEEP_DAYS * 86400;
+}
+
 /** Bytes counted against the plan: ['videos' => now stored, 'held' => deleted lately]. */
 function storageUsed(int $publisher): array
 {
@@ -230,14 +237,14 @@ function requireStorage(int $publisher, int $bytes): void
     }
 }
 
-/** New licenses and mini courses need a running plan once the publisher keeps videos here. Buyers' access is never cut by this. */
+/** New licenses and mini courses need a running plan once the publisher keeps videos here. Buyers keep watching until the owner deletes the videos. */
 function requirePlan(int $publisher, bool $always = false): void
 {
     $wallet = wallet($publisher);
     if ($wallet['exempt'] || planActive($wallet) || (!$always && storageUsed($publisher)['videos'] === 0)) return;
     throw new WalletException($wallet['plan_gb'] === null
         ? 'برای این کار یک پلن فضای فعال لازم است. از صفحهٔ «پلن فضا» انتخابش کنید.'
-        : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «پلن فضا» تمدیدش کنید؛ دسترسی خریدارهای قبلی باز می‌ماند.');
+        : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «پلن فضا» تمدیدش کنید تا ویدئوها هم حذف نشوند.');
 }
 
 /** What is left of the running plan's price, returned to the wallet when another plan replaces it. */

@@ -264,7 +264,17 @@ CREATE TABLE wallets (
     plan_expires BIGINT UNSIGNED DEFAULT NULL,
     auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
     free_licenses INT UNSIGNED NOT NULL DEFAULT 0,
+    videos_deleted_at BIGINT UNSIGNED DEFAULT NULL,
     INDEX (plan_expires),
+    FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS terms_acceptances (
+    publisher_id INT UNSIGNED NOT NULL,
+    version SMALLINT UNSIGNED NOT NULL,
+    accepted_at BIGINT UNSIGNED NOT NULL,
+    ip VARCHAR(45) CHARACTER SET ascii NOT NULL,
+    PRIMARY KEY (publisher_id, version),
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -374,4 +384,4 @@ CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6);

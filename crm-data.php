@@ -114,6 +114,58 @@ function crmOverview(): array
     ];
 }
 
+/** Teachers whose plan ended more than PLAN_KEEP_DAYS ago and whose videos are still here, longest first. $publisher asks about one. */
+function crmPurgeDue(?int $publisher = null): array
+{
+    return query("SELECT p.id,p.name,p.mobile,w.plan_gb,w.plan_expires,COUNT(*) videos,COALESCE(SUM(l.size_bytes),0) bytes
+        FROM wallets w JOIN publishers p ON p.id=w.publisher_id JOIN courses c ON c.publisher_id=p.id
+        JOIN chapters h ON h.course_id=c.id JOIN lessons l ON l.chapter_id=h.id AND l.kind='upload'
+        WHERE w.exempt=0 AND w.plan_expires<=?" . ($publisher ? ' AND p.id=?' : '') . '
+        GROUP BY p.id,p.name,p.mobile,w.plan_gb,w.plan_expires ORDER BY w.plan_expires',
+        [time() - PLAN_KEEP_DAYS * 86400, ...($publisher ? [$publisher] : [])])->fetchAll();
+}
+
+/**
+ * Deletes every uploaded video of a teacher whose time is over. Courses, chapters, texts, exams and licenses stay, so a teacher
+ * who comes back only uploads again. Returns the sources to remove from storage. The caller owns the transaction and the wallet lock.
+ */
+function purgeVideos(int $publisher): array
+{
+    $wallet = wallet($publisher, true);
+    if ($wallet['exempt'] || $wallet['plan_expires'] === null || planKeepUntil($wallet) > time()) {
+        throw new DomainException('مهلت این مدرس هنوز تمام نشده یا پلنش تمدید شده است. چیزی حذف نشد.');
+    }
+    $lessons = query("SELECT l.id,l.source,l.size_bytes FROM lessons l JOIN chapters h ON h.id=l.chapter_id JOIN courses c ON c.id=h.course_id
+        WHERE c.publisher_id=? AND l.kind='upload' FOR UPDATE", [$publisher])->fetchAll();
+    if (!$lessons) throw new DomainException('این مدرس ویدئویی روی سرور ندارد.');
+    foreach (array_chunk(array_column($lessons, 'id'), 500) as $chunk) {
+        $marks = implode(',', array_fill(0, count($chunk), '?'));
+        query("DELETE FROM license_lessons WHERE lesson_id IN ($marks)", $chunk);
+        query("DELETE FROM lessons WHERE id IN ($marks)", $chunk);
+    }
+    foreach ($lessons as $lesson) {
+        if ($asset = hlsAsset($lesson['source'])) queueHlsDeletion($asset);
+    }
+    query('UPDATE wallets SET videos_deleted_at=? WHERE publisher_id=?', [time(), $publisher]);
+    return $lessons;
+}
+
+/** Removes the files of videos already deleted above. What the video server doesn't confirm in time is left to hls-cleanup.php. */
+function removePurgedFiles(array $config, array $sources): void
+{
+    ignore_user_abort(true);
+    set_time_limit(120);
+    $started = microtime(true);
+    foreach ($sources as $source) {
+        if (!hlsAsset($source)) removeVideo($source, $config);
+    }
+    foreach (array_filter(array_map('hlsAsset', $sources)) as $asset) {
+        if (microtime(true) - $started > 15) return;
+        finishHlsDeletion($config, $asset);
+        if (row('SELECT 1 FROM hls_deletions WHERE asset=?', [$asset])) return; // the video server is not answering now
+    }
+}
+
 const CRM_FILTERS = ['' => 'همه', 'plan' => 'پلن فعال', 'expiring' => 'پلن رو به پایان', 'expired' => 'پلن تمام‌شده', 'noplan' => 'بدون پلن',
     'debt' => 'بدهکار', 'exempt' => 'حساب رایگان', 'blocked' => 'غیرفعال'];
 
@@ -153,6 +205,8 @@ function crmTeacher(int $id): ?array
     $number = max(1, min(100000, (int) ($_GET['p'] ?? 1)));
     $entries = query('SELECT * FROM wallet_entries WHERE publisher_id=? ORDER BY id DESC LIMIT ' . (CRM_ROWS + 1) . ' OFFSET ' . ($number - 1) * CRM_ROWS, [$id])->fetchAll();
     return [
+        'purge' => crmPurgeDue($id)[0] ?? null,
+        'terms' => query('SELECT MAX(accepted_at) FROM terms_acceptances WHERE publisher_id=?', [$id])->fetchColumn(),
         'teacher' => $teacher, 'wallet' => wallet($id), 'used' => storageUsed($id), 'number' => $number,
         'entries' => array_slice($entries, 0, CRM_ROWS), 'more' => count($entries) > CRM_ROWS,
         'stats' => row("SELECT

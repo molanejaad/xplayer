@@ -9,6 +9,8 @@ require __DIR__ . '/view-helpers.php';
 require __DIR__ . '/otp.php';
 require __DIR__ . '/access.php';
 require __DIR__ . '/bulk-licenses.php';
+require __DIR__ . '/media-ftps.php';
+require __DIR__ . '/media-hls.php';
 require __DIR__ . '/crm-data.php';
 
 $local = __DIR__ . '/config.local.php';
@@ -246,6 +248,18 @@ function crmAction(array $config, array $user, string $action, int $id): never
     }
     $teacher = row('SELECT id,name,mobile,blocked FROM publishers WHERE id=?', [$id]);
     if (!$teacher) throw new DomainException('این مدرس پیدا نشد.');
+    if ($action === 'teacher_purge') {
+        if (trim((string) ($_POST['confirm'] ?? '')) !== 'حذف') throw new DomainException('برای تأیید، کلمهٔ «حذف» را بنویسید. چیزی حذف نشد.');
+        renewPlan($id); // a teacher who asked for automatic renewal and has the money keeps the videos
+        [$sources, $notice] = transaction(function () use ($id): array {
+            $lessons = purgeVideos($id);
+            $notice = fa(count($lessons)) . ' ویدئو (' . gigabytes((int) array_sum(array_column($lessons, 'size_bytes'))) . ') بعد از پایان مهلت پلن حذف شد.';
+            crmLog($id, $notice);
+            return [array_column($lessons, 'source'), $notice];
+        });
+        removePurgedFiles($config, $sources);
+        crmGo("teacher&id=$id", $notice);
+    }
     $notice = transaction(function () use ($action, $id, $teacher): string {
         $wallet = wallet($id, true);
         switch ($action) {
@@ -307,6 +321,7 @@ if ($broken === null && $user) {
             'overview' => crmOverview(), 'teachers' => crmTeachers(), 'teacher' => crmTeacher(max(0, (int) ($_GET['id'] ?? 0))),
             'finance' => crmFinance(), 'security' => crmSecurity($user),
         };
+        $purgeDue = crmPurgeDue();
         if ($data === null) {
             $page = 'teachers';
             $error = 'این مدرس پیدا نشد.';

@@ -13,6 +13,7 @@ require_once __DIR__ . '/license-options.php';
 require __DIR__ . '/app-releases.php';
 require __DIR__ . '/announcements.php';
 require __DIR__ . '/announcement-view.php';
+require __DIR__ . '/terms.php';
 
 $local = __DIR__ . '/config.local.php';
 $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only
@@ -282,6 +283,7 @@ try {
             go('publisher-api');
         }
         if ($page === 'wallet' && $action === 'wallet_charge') {
+            requireTerms($publisher);
             $amount = preg_replace('/[^0-9]/', '', strtr(field('amount', 60), array_combine(
                 ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹', '٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'],
                 [...range(0, 9), ...range(0, 9)])));
@@ -852,6 +854,7 @@ try {
         $walletUsed = storageUsed($publisher);
     }
     if ($page === 'wallet') {
+        $termsAccepted = termsAccepted($publisher);
         $entryPage = max(1, min(100000, (int) ($_GET['p'] ?? 1)));
         $walletEntries = query('SELECT * FROM wallet_entries WHERE publisher_id=? ORDER BY id DESC LIMIT 31 OFFSET ' . ($entryPage - 1) * 30, [$publisher])->fetchAll();
     }
