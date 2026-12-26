@@ -728,6 +728,49 @@ a.license-tag { background: color-mix(in srgb, var(--tag-color, var(--navy)) 9%,
 .narrow-card { max-width: 640px; }
 .api-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .api-status code { padding: 2px 10px; border-radius: 8px; background: #f3f5f9; color: var(--muted); }
+.api-guide-link { display: grid; gap: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
+.api-guide-link b { color: var(--navy); }
+.api-guide-link .copy-field { flex-wrap: wrap; }
+.api-guide-link input { flex: 1; min-width: 180px; }
+.api-guide { display: grid; grid-template-columns: minmax(0, 860px); justify-content: center; gap: 18px; padding-block: 40px 64px; }
+.api-guide header h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); }
+.api-guide header > p:not(.eyebrow) { margin-top: 8px; color: var(--muted); }
+.api-guide header nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.api-guide header nav a { padding: 5px 13px; border: 1px solid var(--line); border-radius: 100px; background: #fff; color: var(--navy); font-size: .85rem; font-weight: 600; }
+.api-guide header nav a:hover { border-color: var(--orange); }
+.api-guide section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; scroll-margin-top: 84px; line-height: 2; }
+.api-guide section h2 { font-size: 1.2rem; }
+.api-guide section > p, .api-guide ol, .api-guide ul { margin: 0; }
+.api-guide ol, .api-guide ul { padding-inline-start: 22px; list-style: persian; }
+.api-guide ul { list-style: disc; }
+.api-guide li + li { margin-top: 6px; }
+.api-guide :not(pre) > code { padding: 1px 7px; border-radius: 6px; background: #eef0f6; color: var(--navy); unicode-bidi: isolate; overflow-wrap: anywhere; }
+.code-box { overflow: hidden; border-radius: 13px; background: var(--navy-900); color: #e8ecff; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 14px; border-bottom: 1px solid #ffffff1f; color: #b7c0e6; font-size: .8rem; line-height: 1.8; }
+.code-head button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 10px; border: 0; border-radius: 8px; background: #ffffff17; color: #fff; font-size: .8rem; box-shadow: none; }
+.code-head button:hover { background: #ffffff2b; }
+.code-box pre { margin: 0; padding: 14px 16px; overflow-x: auto; text-align: left; line-height: 1.75; font-size: .92rem; }
+.table-scroll { overflow-x: auto; }
+.table-scroll table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.table-scroll th { text-align: start; color: var(--muted); font-size: .82rem; }
+.table-scroll th, .table-scroll td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table-scroll td:first-child { width: 1%; white-space: nowrap; }
+.table-scroll td:first-child small { margin-inline-start: 6px; color: #a83f00; }
+.table-scroll td:first-child b { display: block; color: var(--navy); text-align: right; }
+@media (max-width: 640px) {
+    .table-scroll thead { display: none; }
+    .table-scroll tr { display: block; padding-block: 10px; border-bottom: 1px solid var(--line); }
+    .table-scroll td, .table-scroll td:first-child { display: block; width: auto; padding: 3px 0; border: 0; white-space: normal; }
+}
+.shop-buyer { margin-top: 18px; }
+.shop-buyer h2 { font-size: 1.05rem; }
+.shop-buyer ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.shop-buyer li { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.shop-buyer li > .icon { flex-shrink: 0; margin-top: 4px; color: var(--navy); }
+.shop-buyer li > span:not(.badge) { flex: 1; min-width: 0; }
+.shop-buyer li b { display: block; color: var(--navy); }
+.shop-buyer li small { color: var(--muted); font-size: .85rem; line-height: 1.8; }
+.shop-buyer .button { justify-self: start; }
 .api-endpoints { display: grid; gap: 8px; }
 .api-endpoints div { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 11px; background: var(--navy-900); }
 .api-endpoints small { color: #8f99c8; }

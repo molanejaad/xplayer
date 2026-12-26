@@ -971,7 +971,7 @@ for (const button of document.querySelectorAll('[data-copy-license-id]')) {
 for (const button of document.querySelectorAll('[data-copy]')) {
     button.addEventListener('click', async () => {
         const key = document.getElementById(button.dataset.copy);
-        const status = document.getElementById('copy-status');
+        const status = button.closest('section')?.querySelector('#copy-status');
         key.select();
         try {
             await navigator.clipboard.writeText(key.value);
@@ -986,6 +986,21 @@ for (const button of document.querySelectorAll('[data-copy]')) {
         } catch {
             if (status) status.textContent = 'کلید انتخاب شد. برای کپی Ctrl+C بزنید.';
         }
+    });
+}
+
+for (const button of document.querySelectorAll('[data-copy-code]')) {
+    button.addEventListener('click', async () => {
+        const code = button.closest('.code-box').querySelector('code');
+        const label = button.querySelector('span');
+        try {
+            await navigator.clipboard.writeText(code.textContent);
+            label.textContent = 'کپی شد';
+        } catch {
+            window.getSelection().selectAllChildren(code);
+            label.textContent = 'Ctrl+C بزنید';
+        }
+        setTimeout(() => { label.textContent = 'کپی'; }, 1600);
     });
 }
 

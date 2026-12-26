@@ -299,6 +299,10 @@ curl.exe -fL https://cdn.jsdelivr.net/npm/hls.js@1.6.19/LICENSE -o assets/hls.LI
 
 ### مسیرها
 
+راهنمای برنامه‌نویس فروشگاه در خود سایت است: `https://videro.ir/?page=api-guide` (`api-guide-view.php`). هر تغییر `api.php` را آنجا هم بنویسید.
+
+سقف دستگاهی که در درخواست نباشد، هنگام صدور از تنظیمات پیش‌فرض مدرس می‌آید و در ویرایش دست نمی‌خورد.
+
 درخواست‌ها را به `https://videro.ir/api.php` بفرستید. هدر `Authorization: Bearer YOUR_API_KEY` یا `X-Videro-Key: YOUR_API_KEY` لازم است. درخواست‌های دارای بدنه باید `Content-Type: application/json` داشته باشند.
 
 | روش | پارامتر مسیر | نتیجه |

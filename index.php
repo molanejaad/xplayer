@@ -926,6 +926,7 @@ try {
     }
     if ($page === 'publisher-api') {
         $apiKey = row('SELECT prefix,created_at FROM publisher_api_keys WHERE publisher_id=?', [$publisher]);
+        $showOtherCourses = (bool) batchDefaults($publisher)['show_other_courses'];
         $newApiKey = $_SESSION['new_api_key'] ?? null;
         unset($_SESSION['new_api_key']);
     }

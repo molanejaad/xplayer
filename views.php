@@ -445,7 +445,7 @@ $titles = [
     'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول', 'plan' => 'پلن فضا',
-    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'missing' => 'صفحه یافت نشد',
+    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'missing' => 'صفحه یافت نشد',
 ];
 if ($page === 'free' && !empty($mini)) {
     $titles['free'] = $mini['title'];
@@ -1254,7 +1254,23 @@ if ($page === 'courses') {
             <div><small>فهرست دوره‌ها</small><code dir="ltr">GET /api.php?resource=courses</code></div>
             <div><small>صدور لایسنس</small><code dir="ltr">POST /api.php?resource=licenses</code></div>
         </div>
-        <p class="muted">راهنمای کامل در فایل README پروژه است؛ آن را به برنامه‌نویس فروشگاه بدهید.</p>
+        <div class="api-guide-link">
+            <b>راهنما برای برنامه‌نویس فروشگاه</b>
+            <p class="muted">این لینک را برایش بفرستید. کلید API را جدا و خصوصی بدهید؛ داخل راهنما نیست.</p>
+            <div class="copy-field"><input id="api-guide-url" dir="ltr" readonly value="<?= e((($config['site_origin'] ?? null) ?: 'https://videro.ir') . '/?page=api-guide') ?>" aria-label="لینک راهنما"><button type="button" class="secondary" data-copy="api-guide-url"><?= icon('copy', 16) ?>کپی لینک</button><a class="button plain" href="?page=api-guide" target="_blank" rel="noopener">دیدن</a></div>
+        </div>
+    </section>
+    <section class="card stack narrow-card shop-buyer" aria-labelledby="shop-buyer-title">
+        <h2 id="shop-buyer-title">خریدار فروشگاه چه می‌بیند؟</h2>
+        <ul>
+            <li><?= icon('check', 18) ?><span><b>دوره‌ای که خریده</b><small>کامل باز است.</small></span></li>
+            <li><?= icon($showOtherCourses ? 'lock' : 'eye-off', 18) ?><span><b>دوره‌های دیگر شما</b><small><?= $showOtherCourses
+                ? 'با قفل و پیام شما برای خرید نشان داده می‌شوند. هزینه‌ای برای شما ندارد.'
+                : 'خریدار آن‌ها را نمی‌بیند. اگر روشن کنید، با قفل نشان داده می‌شوند و هزینه‌ای هم ندارد.' ?></small></span>
+                <span class="badge<?= $showOtherCourses ? ' live' : '' ?>"><?= $showOtherCourses ? 'روشن' : 'خاموش' ?></span></li>
+        </ul>
+        <a class="button secondary" href="?page=licenses#license-defaults"><?= icon('settings', 16) ?>تغییر در تنظیمات لایسنس‌ها</a>
+        <p class="muted">این تنظیم برای خریدهای بعدی است و لازم نیست در کد فروشگاه چیزی عوض شود.</p>
     </section>
 
 <?php elseif ($page === 'license-test'): ?>
@@ -1708,6 +1724,9 @@ if ($page === 'courses') {
         <div><h2>دوره‌هاتو با کلی قابلیت جذاب در ویدرو منتشر کن</h2></div>
         <a class="button accent big" href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a>
     </div>
+
+<?php elseif ($page === 'api-guide'): ?>
+    <?php require __DIR__ . '/api-guide-view.php'; ?>
 
 <?php elseif ($page === 'setup'): ?>
     <?php if (databaseUpgradeError()): ?>

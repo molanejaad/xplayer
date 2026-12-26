@@ -189,6 +189,12 @@ try {
     $watermark = apiWatermark($payload);
     // A sent watermark is part of the order; shops that send none keep the fingerprints their old orders had.
     $fingerprint = hash('sha256', json_encode($watermark === null ? $input : $input + ['watermark' => $watermark], JSON_THROW_ON_ERROR));
+    // Device limits the shop left out come from the publisher's default settings, or stay as they are on an edit.
+    if (array_key_exists('device_limits', $payload)) {
+        $input['device_limits'] = array_intersect_key($input['device_limits'], $payload['device_limits']);
+    } elseif (!array_key_exists('device_limit', $payload)) {
+        $input['device_limits'] = [];
+    }
     $result = transaction(function () use ($publisher, $hash, $id, $order, $fingerprint, $input, $watermark) {
         if (!row('SELECT publisher_id FROM publisher_api_keys WHERE publisher_id=? AND token_hash=? FOR UPDATE', [$publisher, $hash])) {
             return ['status' => 401, 'body' => ['error' => 'invalid_api_key']];
