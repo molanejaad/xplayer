@@ -222,7 +222,7 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
             <dialog class="modal" id="purge-dialog"><form method="post" class="stack"><?php form('teacher_purge', ['id' => $id]); ?>
                 <div class="modal-head"><h2>حذف ویدئوهای <?= e($teacher['name']) ?></h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
                 <p><b><?= fa((int) $purge['videos']) ?> ویدئو (<?= gigabytes((int) $purge['bytes']) ?>) برای همیشه حذف می‌شود و برنمی‌گردد.</b></p>
-                <p>خریدارهای این مدرس (<?= fa($stats['licenses']) ?> لایسنس) دیگر ویدئوها را نمی‌بینند. نام دوره‌ها، فصل‌ها، متن‌ها، آزمون‌ها و لایسنس‌ها می‌مانند تا اگر مدرس برگشت، فقط ویدئوها را دوباره آپلود کند.</p>
+                <p>خریدارهای این مدرس (<?= fa($stats['licenses']) ?> لایسنس) دیگر ویدئوها را نمی‌بینند. نام دوره‌ها، فصل‌ها، متن‌ها، آزمون‌ها و لایسنس‌ها می‌مانند تا اگر مدرس برگشت، فقط ویدئوها را دوباره آپلود کند. سؤال و جواب‌های زیر همین ویدئوها هم حذف می‌شوند.</p>
                 <label>برای تأیید بنویسید: حذف<input name="confirm" autocomplete="off" maxlength="20" pattern="\s*حذف\s*" required></label>
                 <div class="modal-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger"><?= icon('trash', 18) ?>حذف برای همیشه</button></div></form></dialog>
         <?php else: ?>

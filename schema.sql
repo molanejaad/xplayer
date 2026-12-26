@@ -76,6 +76,7 @@ CREATE TABLE lessons (
     video_status ENUM('processing','ready','failed') DEFAULT NULL,
     duration_seconds INT UNSIGNED DEFAULT NULL,
     size_bytes BIGINT UNSIGNED DEFAULT NULL,
+    questions BOOLEAN NOT NULL DEFAULT FALSE,
     FOREIGN KEY (chapter_id) REFERENCES chapters(id)
 ) ENGINE=InnoDB;
 
@@ -379,9 +380,24 @@ CREATE TABLE IF NOT EXISTS announcement_licenses (
     FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS lesson_questions (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    lesson_id INT UNSIGNED NOT NULL,
+    license_id INT UNSIGNED DEFAULT NULL,
+    question VARCHAR(1000) NOT NULL,
+    answer TEXT DEFAULT NULL,
+    asked_at BIGINT UNSIGNED NOT NULL,
+    answered_at BIGINT UNSIGNED DEFAULT NULL,
+    seen_at BIGINT UNSIGNED DEFAULT NULL,
+    INDEX question_lesson (lesson_id, answered_at),
+    INDEX question_license (license_id, seen_at),
+    FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE,
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 -- The last upgrade in database-upgrades.php that this file already contains.
 CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7);

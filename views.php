@@ -384,7 +384,7 @@ function lockedCourseOffer(array $course): void
     <?php
 }
 
-function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error, array $bar): void
+function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error, array $bar, array $fresh): void
 {
     global $config;
     ?>
@@ -395,18 +395,19 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
         <div class="playlist-scroll" data-playlist-scroll>
         <?php foreach ($watchCourses as $course): ?>
             <details class="watch-course<?= $course['locked'] ? ' locked' : '' ?>" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
-                <summary><?php if ($course['locked']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>هنوز ندارید</small><?php else: ?><?= e($course['title']) ?><?php endif; ?></summary>
+                <summary><?php if ($course['locked']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>هنوز ندارید</small><?php else: ?><?= e($course['title']) ?><?php if (array_intersect_key($fresh, array_flip(array_map('intval', array_merge(...array_map(static fn (array $chapter): array => array_column($chapter['lessons'], 'id'), array_values($course['chapters']))))))): ?><b class="answer-tag">جواب تازه</b><?php endif; ?><?php endif; ?></summary>
                 <?php if ($course['locked']) lockedCourseOffer($course); ?>
                 <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره</a>
                 <?php foreach ($course['chapters'] as $chapterIndex => $chapter): ?>
                     <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
-                        <summary><?= e($chapter['title']) ?></summary>
+                        <summary><?= e($chapter['title']) ?><?php if (array_intersect_key($fresh, array_flip(array_map('intval', array_column($chapter['lessons'], 'id'))))): ?><b class="answer-tag">جواب تازه</b><?php endif; ?></summary>
                         <?php $number = 0; foreach ($chapter['lessons'] as $lesson): $lessonId = (int) $lesson['id']; $number++; ?>
                             <?php if (isset($allowed[$lessonId])): ?>
                                 <a class="watch-item" href="<?= $lesson['kind'] === 'link' ? "?page=media&amp;id=$lessonId" : "?page=watch&amp;id=$lessonId#lesson" ?>"
                                     <?= $lesson['kind'] === 'link' ? 'target="_blank" rel="noopener noreferrer"' : '' ?><?= $id === $lessonId ? ' aria-current="page"' : '' ?>>
                                     <span class="watch-num"><?= $id === $lessonId ? icon('play', 12) : fa($number) ?></span>
                                     <span class="watch-title"><?= e($lesson['title']) ?></span>
+                                    <?php if (isset($fresh[$lessonId])): ?><b class="answer-tag">جواب تازه</b><?php endif; ?>
                                     <small><?= ['link' => 'لینک ↗', 'text' => 'متن', 'exam' => 'آزمون'][$lesson['kind']] ?? 'ویدئو' ?></small>
                                 </a>
                             <?php else: ?>
@@ -437,7 +438,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
 }
 
 if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar']);
+    watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar'], $freshAnswers);
     return;
 }
 
@@ -445,13 +446,13 @@ $titles = [
     'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول', 'plan' => 'پلن فضا',
-    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'terms' => 'قوانین', 'missing' => 'صفحه یافت نشد',
+    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'terms' => 'قوانین', 'questions' => 'سؤال‌ها', 'missing' => 'صفحه یافت نشد',
 ];
 if ($page === 'free' && !empty($mini)) {
     $titles['free'] = $mini['title'];
 }
 $playerOnly = $playerHost && $page === 'watch';
-$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet', 'plan'];
+$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet', 'plan', 'questions'];
 $layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free'], true) ? 'player' : 'site');
 $publisherName = $publisherName ?? '';
 
@@ -514,6 +515,7 @@ if ($page === 'courses') {
             $menu = [
                 ['dashboard', 'grid', 'داشبورد', ['dashboard']],
                 ['courses', 'book', 'دوره‌ها', ['courses']],
+                ['questions', 'question', 'سؤال‌ها', ['questions']],
                 ['licenses', 'key', 'لایسنس‌ها', ['licenses', 'license']],
                 ['license-bulk', 'layers', 'صدور دسته‌ای', ['license-bulk']],
                 ['wallet', 'wallet', 'کیف پول', ['wallet']],
@@ -521,7 +523,7 @@ if ($page === 'courses') {
                 ['publisher-api', 'plug', 'اتصال به فروشگاه', ['publisher-api', 'license-test']],
             ];
             foreach ($menu as [$target, $iconName, $label, $active]): ?>
-                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= $label ?></span></a>
+                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= $label ?></span><?php if ($target === 'questions' && !empty($questionsWaiting)): ?><b class="crm-count" title="سؤال بدون جواب"><?= fa($questionsWaiting) ?></b><?php endif; ?></a>
             <?php endforeach; ?>
             <span class="sidebar-sep"></span>
             <a href="?page=watch" target="_blank" rel="noopener"><?= icon('play') ?><span>پلیر وب</span></a>
@@ -1049,13 +1051,14 @@ if ($page === 'courses') {
                     <li class="lesson-row" id="lesson-<?= $lessonId ?>" data-reorder-item="<?= $lessonId ?>"<?= $isMini ? '' : ' data-ticked="' . (int) $lesson['ticked'] . '"' ?>>
                         <span class="lesson-kind kind-<?= e($lesson['kind']) ?>"><?= lessonIcon($lesson['kind']) ?></span>
                         <span class="lesson-name"><?= e($lesson['title']) ?>
-                            <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن', 'exam' => 'آزمون · ' . fa(count(examData($lesson['body'])['questions'])) . ' سؤال'][$lesson['kind']] ?? '' ?></small></span>
+                            <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن', 'exam' => 'آزمون · ' . fa(count(examData($lesson['body'])['questions'])) . ' سؤال'][$lesson['kind']] ?? '' ?><?= $lesson['questions'] ? ' · سؤال و جواب' : '' ?></small></span>
                         <?php if ($lesson['is_hls'] && $lesson['video_status'] !== 'ready'): ?><span class="badge" role="status" data-hls-status="<?= $lessonId ?>"></span><?php endif; ?>
                         <button type="button" class="icon-button" data-dialog-open="lesson-<?= $lessonId ?>" title="ویرایش" aria-label="ویرایش <?= e($lesson['title']) ?>"><?= icon('edit', 18) ?></button>
                         <dialog class="modal<?= in_array($lesson['kind'], ['text', 'exam'], true) ? ' wide' : '' ?>" id="lesson-<?= $lessonId ?>-dialog">
                             <form method="post" class="stack"<?= in_array($lesson['kind'], ['video', 'exam'], true) ? ' enctype="multipart/form-data"' : '' ?>>
                                 <div class="modal-head"><h2>ویرایش قسمت</h2><button type="button" class="icon-button" data-dialog-close aria-label="بستن">✕</button></div>
-                                <?php form('lesson', ['id' => $lessonId, 'return_course' => $courseId]); titleInput($lesson['title']); descriptionInput($lesson['description'], true); ?>
+                                <?php form('lesson', ['id' => $lessonId, 'return_course' => $courseId]); titleInput($lesson['title']); descriptionInput($lesson['description'], true);
+                                if (!$isMini && in_array($lesson['kind'], QUESTION_KINDS, true)) lessonQuestionsField((bool) $lesson['questions'], (int) $lesson['asked']); ?>
                                 <?php if (!$isMini && count($course['chapters']) > 1): ?>
                                     <label>فصل
                                         <select name="move_to">
@@ -1084,7 +1087,7 @@ if ($page === 'courses') {
                                 <?php endif; ?>
                                 <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
                             </form>
-                            <?php deleteForm('lesson', $lessonId, 'حذف این قسمت', 'این قسمت حذف شود؟', $courseId); ?>
+                            <?php deleteForm('lesson', $lessonId, 'حذف این قسمت', (int) $lesson['asked'] > 0 ? 'این قسمت و ' . fa((int) $lesson['asked']) . ' سؤال خریدارها زیر آن حذف شود؟' : 'این قسمت حذف شود؟', $courseId); ?>
                         </dialog>
                     </li>
                 <?php endforeach; ?>
@@ -1155,6 +1158,7 @@ if ($page === 'courses') {
                         <summary>توضیحات</summary>
                         <div class="stack"><?php descriptionInput('', true); ?></div>
                     </details>
+                    <?php if (!$isMini) lessonQuestionsField(); ?>
                     <div class="lesson-progress" data-lesson-progress hidden>
                         <div class="row"><span role="status" data-lesson-status></span><bdi data-lesson-percent aria-hidden="true"></bdi></div>
                         <progress max="100" aria-label="پیشرفت آپلود"></progress>
@@ -1624,6 +1628,7 @@ if ($page === 'courses') {
                     <p><?= $watchCourses ? 'از فهرست کنار صفحه، فصل و قسمت مورد نظر را باز کنید.' : 'کلید لایسنسی را که از مدرس گرفته‌اید در کادر «فعال‌سازی کلید» وارد کنید.' ?></p>
                 </div>
             <?php endif; ?>
+            <?php if ($lessonQuestions !== null) questionsPanel($id, $lessonQuestions, $error); ?>
             <?php if (!empty($activeCourse['support'])): $contact = $activeCourse['support']; ?>
                 <div class="publisher-contact">
                     <strong>پشتیبانی دوره</strong>
@@ -1633,7 +1638,7 @@ if ($page === 'courses') {
                 </div>
             <?php endif; ?>
         </section>
-        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar']); ?>
+        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar'], $freshAnswers); ?>
     </div>
     <?php if ($announcements['window'] && ($playing['kind'] ?? '') !== 'exam') announcementDialog($config, $announcements['window'], 'announcement'); ?>
 
@@ -1727,6 +1732,9 @@ if ($page === 'courses') {
 
 <?php elseif ($page === 'api-guide'): ?>
     <?php require __DIR__ . '/api-guide-view.php'; ?>
+
+<?php elseif ($page === 'questions'): ?>
+    <?php require __DIR__ . '/questions-view.php'; ?>
 
 <?php elseif ($page === 'terms'): ?>
     <div class="shell terms-page">

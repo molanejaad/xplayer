@@ -14,6 +14,7 @@ require __DIR__ . '/app-releases.php';
 require __DIR__ . '/announcements.php';
 require __DIR__ . '/announcement-view.php';
 require __DIR__ . '/terms.php';
+require __DIR__ . '/questions.php';
 
 $local = __DIR__ . '/config.local.php';
 $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only
@@ -187,6 +188,34 @@ try {
                     [(int) $media['grant_license_id'], $target, viewerPlatform(), $plays, $seconds]);
             }
             http_response_code(204);
+            exit;
+        }
+        if ($action === 'question_seen') {
+            session_write_close();
+            markAnswersSeen($target, browserHash());
+            http_response_code(204);
+            exit;
+        }
+        if ($action === 'question_ask') {
+            // The page script sends this in the background, so the video keeps playing; without it, the page opens again.
+            $inPage = ($_SERVER['HTTP_X_VIDERO_QUESTION'] ?? '') === '1';
+            try {
+                askQuestion($target, browserHash());
+            } catch (DomainException $exception) {
+                if (!$inPage) throw $exception;
+                // Status 200 on purpose: IIS replaces an error status's body with its own HTML page.
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['error' => $exception->getMessage()], JSON_THROW_ON_ERROR);
+                exit;
+            }
+            if ($inPage) {
+                ob_start();
+                questionsList(lessonQuestions($target, browserHash()));
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['list' => ob_get_clean()], JSON_THROW_ON_ERROR);
+                exit;
+            }
+            header('Location: ?page=watch&id=' . $target . '&asked=1#lesson', true, 303);
             exit;
         }
         if ($action === 'announcement_seen' || $action === 'announcement_opened') {
@@ -533,6 +562,18 @@ try {
             }
             backToCourse((int) ($_POST['return_course'] ?? 0));
         }
+        if ($page === 'questions' && ($action === 'question_answer' || $action === 'question_delete')) {
+            if ($action === 'question_answer') {
+                $_SESSION['question_notice'] = saveAnswer($target, $publisher);
+            } else {
+                ownedQuestion($target, $publisher);
+                query('DELETE FROM lesson_questions WHERE id=?', [$target]);
+                $_SESSION['question_notice'] = 'سؤال حذف شد.';
+            }
+            header('Location: ?' . http_build_query(array_filter(['page' => 'questions', 'state' => ($_GET['state'] ?? '') === 'answered' ? 'answered' : '',
+                'course' => (int) ($_GET['course'] ?? 0), 'p' => (int) ($_GET['p'] ?? 0)])), true, 303);
+            exit;
+        }
         if ($action === 'upload_permit') {
             header('Content-Type: application/json; charset=utf-8');
             try {
@@ -576,6 +617,7 @@ try {
                 } else {
                     query('UPDATE lessons SET title=?,description=? WHERE id=?', [$title, $description, $target]);
                 }
+                saveLessonQuestions($target, $lesson['kind'], owned('chapter', (int) $lesson['chapter_id'], $publisher)['free_token'] !== null);
             } else {
                 $chapter = $replaceVideo ? (int) $lesson['chapter_id'] : (int) ($_POST['chapter'] ?? 0);
                 $parent = owned('chapter', $chapter, $publisher);
@@ -657,6 +699,7 @@ try {
                     }
                     throw $exception;
                 }
+                saveLessonQuestions($lessonId, (string) $kind, $parent['free_token'] !== null);
                 if ($kind === 'upload' && $duration !== null) {
                     query('UPDATE lessons SET duration_seconds=? WHERE id=?', [$duration, $lessonId]);
                 }
@@ -830,7 +873,7 @@ try {
     $page = 'setup';
 }
 
-if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk', 'wallet', 'plan'], true) && !$publisher) {
+if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk', 'wallet', 'plan', 'questions'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
@@ -843,6 +886,16 @@ try {
     }
     if ($publisher && !in_array($page, ['home', 'watch', 'free'], true)) {
         $wallet = wallet($publisher);
+    }
+    $questionsWaiting = $publisher && !in_array($page, ['home', 'watch', 'free'], true) ? waitingQuestions($publisher) : 0;
+    if ($page === 'questions') {
+        $questions = teacherQuestions($publisher);
+        if (!$questions['rows'] && $questions['number'] > 1) { // the last one on this page was just answered
+            $_GET['p'] = $questions['number'] - 1;
+            $questions = teacherQuestions($publisher);
+        }
+        $questionNotice = (string) ($_SESSION['question_notice'] ?? '');
+        unset($_SESSION['question_notice']);
     }
     if ($page === 'wallet' || $page === 'plan') {
         $walletNotice = $_SESSION['wallet_notice'] ?? null;
@@ -1055,6 +1108,8 @@ try {
             }
         }
         $announcements = viewerAnnouncements($browser);
+        $freshAnswers = array_intersect_key(freshAnswers($browser), $allowed);
+        $lessonQuestions = $playing && lessonTakesQuestions($playing) ? lessonQuestions($id, $browser) : null;
     }
 } catch (DomainException $exception) {
     http_response_code(404);

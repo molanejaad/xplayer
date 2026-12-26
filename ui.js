@@ -10,6 +10,8 @@ for (const form of document.querySelectorAll('.lesson-form')) {
         url.hidden = !['link', 'video'].includes(type);
         text.hidden = type !== 'text';
         if (exam) exam.hidden = type !== 'exam';
+        const questions = form.querySelector('[data-questions-field]');
+        if (questions) questions.hidden = !['upload', 'text'].includes(type);
         file.querySelector('input').required = !file.hidden;
         url.querySelector('input').required = !url.hidden;
     };
@@ -1061,6 +1063,58 @@ for (const form of document.querySelectorAll('[data-course-grant]')) {
         const full = form.querySelector('[name="access"]:checked').value === 'full';
         if (!window.confirm('این دوره ' + (full ? 'با دسترسی کامل ' : 'به‌صورت قفل ') + 'به ' + count.toLocaleString('fa-IR') + ' لایسنس اضافه شود؟')) event.preventDefault();
         else submit.disabled = true;
+    });
+}
+
+// Questions under a lesson: sent in the background so the video keeps playing; opening the list marks the viewer's new answers as seen.
+for (const panel of document.querySelectorAll('[data-questions]')) {
+    const form = panel.querySelector('[data-question-form]');
+    const status = panel.querySelector('[data-question-status]');
+    const button = form.querySelector('button');
+    const seen = () => {
+        if (!panel.open || !('new' in panel.dataset)) return;
+        delete panel.dataset.new;
+        const body = new FormData();
+        body.append('csrf', form.elements.csrf.value);
+        body.append('action', 'question_seen');
+        body.append('id', panel.dataset.questions);
+        fetch('?page=watch', { method: 'POST', body, credentials: 'same-origin', keepalive: true }).then((response) => {
+            if (!response.ok) return;
+            panel.querySelector('summary .answer-tag')?.remove();
+            const item = document.querySelector('.watch-item[aria-current]');
+            const chapter = item?.closest('.watch-chapter');
+            const course = item?.closest('.watch-course');
+            item?.querySelector('.answer-tag')?.remove();
+            // The chapter and course keep their tag while another lesson inside still has a new answer.
+            if (chapter && !chapter.querySelector('.watch-item .answer-tag')) chapter.querySelector(':scope > summary .answer-tag')?.remove();
+            if (course && !course.querySelector('.watch-item .answer-tag')) course.querySelector(':scope > summary .answer-tag')?.remove();
+        }).catch(() => {});
+    };
+    panel.addEventListener('toggle', seen);
+    seen();
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (button.disabled) return;
+        button.disabled = true;
+        status.className = '';
+        status.textContent = 'در حال فرستادن…';
+        try {
+            const response = await fetch('?page=watch', { method: 'POST', body: new FormData(form), headers: { 'X-Videro-Question': '1' } });
+            const result = await response.json();
+            if (result.error) {
+                status.className = 'danger-text';
+                status.textContent = result.error;
+            } else {
+                panel.querySelector('[data-question-list]').innerHTML = result.list;
+                form.elements.question.value = '';
+                status.textContent = 'سؤالتان ثبت شد. جواب مدرس همین‌جا نمایش داده می‌شود.';
+            }
+        } catch {
+            status.className = 'danger-text';
+            status.textContent = 'سؤال فرستاده نشد. اینترنت را بررسی کنید و دوباره بزنید، یا صفحه را تازه کنید.';
+        } finally {
+            button.disabled = false;
+        }
     });
 }
 
