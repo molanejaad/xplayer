@@ -77,14 +77,17 @@ public final class PlayerActivity extends Activity {
     static final int FAINT = 0xff9aa0b6;
     static final int ORANGE = 0xffff5a00;
     static final int RED = 0xffcf2e3e;
+    static final int GREEN = 0xff0c8a5c;
     private static final float[] SPEEDS = {1f, 1.25f, 1.5f, 1.75f, 2f, 0.75f};
     private static final String INSTALL_STATUS = "ir.xplayer.android.INSTALL_STATUS";
     private static final String DOWNLOAD_PAGE = "https://videro.ir/?page=home#downloads";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService pings = Executors.newSingleThreadExecutor();
+    // Questions, messages and pictures, so they never wait for a lesson that is opening.
+    private final ExecutorService talks = Executors.newFixedThreadPool(3);
     private final Handler timer = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private NativeApi api;
+    NativeApi api;
     private VideoCache cache;
     private LinearLayout shell;
     // Chapter drawers the viewer opened; everything starts closed.
@@ -94,6 +97,13 @@ public final class PlayerActivity extends Activity {
     private JSONObject currentCourse;
     private JSONObject currentLesson;
     private JSONArray courses = new JSONArray();
+    // New courses the viewer's teachers announced: one window at most, and small lines above the course list.
+    private JSONArray announced = new JSONArray();
+    // The course page a mini course was opened from, to go back to it.
+    private JSONObject miniFrom;
+    private Sheet sheet;
+    private android.app.Dialog window;
+    private ChatSheet chat;
     private MediaPlayer player;
     private HlsCacheStream stream;
     private SurfaceView surface;
@@ -186,7 +196,7 @@ public final class PlayerActivity extends Activity {
         }
     }
 
-    private static int lightBars() {
+    static int lightBars() {
         int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
         if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         return flags;
@@ -224,7 +234,7 @@ public final class PlayerActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private GradientDrawable rounded(int color, float radius, int stroke) {
+    GradientDrawable rounded(int color, float radius, int stroke) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
         shape.setCornerRadius(dp(radius));
@@ -232,27 +242,27 @@ public final class PlayerActivity extends Activity {
         return shape;
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         return box;
     }
 
-    private LinearLayout row() {
+    LinearLayout row() {
         LinearLayout box = new LinearLayout(this);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setOrientation(LinearLayout.HORIZONTAL);
         return box;
     }
 
-    private LinearLayout card() {
+    LinearLayout card() {
         LinearLayout box = column();
         box.setBackground(rounded(SURFACE, 16, LINE));
         box.setPadding(dp(16), dp(14), dp(16), dp(14));
         return box;
     }
 
-    private TextView text(String value, float size, int color, boolean bold) {
+    TextView text(String value, float size, int color, boolean bold) {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
@@ -340,7 +350,7 @@ public final class PlayerActivity extends Activity {
         return column;
     }
 
-    private TextView button(String label, boolean primary, Runnable action) {
+    TextView button(String label, boolean primary, Runnable action) {
         TextView view = text(label, 15, primary ? Color.WHITE : NAVY, true);
         view.setGravity(Gravity.CENTER);
         view.setBackground(rounded(primary ? ORANGE : NAVY50, 12, 0));
@@ -352,23 +362,23 @@ public final class PlayerActivity extends Activity {
         return view;
     }
 
-    private void enable(View view, boolean enabled) {
+    void enable(View view, boolean enabled) {
         view.setEnabled(enabled);
         view.setAlpha(enabled ? 1f : 0.55f);
     }
 
-    private void add(LinearLayout container, View view) {
+    void add(LinearLayout container, View view) {
         add(container, view, 10);
     }
 
-    private void add(LinearLayout container, View view, int gap) {
+    void add(LinearLayout container, View view, int gap) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(gap);
         container.addView(view, params);
     }
 
-    private void addRow(LinearLayout container, View view, float weight) {
+    void addRow(LinearLayout container, View view, float weight) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             weight > 0 ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
         params.setMarginEnd(dp(8));
@@ -384,7 +394,7 @@ public final class PlayerActivity extends Activity {
         return image;
     }
 
-    private static String persian(long value) {
+    static String persian(long value) {
         char[] digits = Long.toString(value).toCharArray();
         for (int i = 0; i < digits.length; i++) if (digits[i] >= '0' && digits[i] <= '9') digits[i] = (char) ('۰' + digits[i] - '0');
         return new String(digits);
@@ -443,12 +453,17 @@ public final class PlayerActivity extends Activity {
         final int request = generation;
         io.execute(() -> {
             try {
-                JSONArray loaded = api.catalog().getJSONArray("courses");
+                JSONObject catalog = api.catalog();
+                JSONArray loaded = catalog.getJSONArray("courses");
                 cache.save(0, "offline", "catalog", loaded.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 runOnUiThread(() -> {
                     if (!visible(request)) return;
                     courses = loaded;
+                    JSONObject news = catalog.optJSONObject("announcements");
+                    JSONObject window = news == null ? null : news.optJSONObject("window");
+                    announced = news == null || news.optJSONArray("bar") == null ? new JSONArray() : news.optJSONArray("bar");
                     showCourses(null);
+                    if (window != null) announce(window);
                 });
             } catch (Exception error) {
                 JSONArray saved = null;
@@ -462,6 +477,7 @@ public final class PlayerActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!visible(request) || requireUpdate(error)) return;
                     if (offline != null) courses = offline;
+                    announced = new JSONArray();
                     showCourses(offline == null ? message(error) : "آفلاین · فقط قسمت‌های ذخیره‌شده با مجوز معتبر پخش می‌شوند.");
                 });
             }
@@ -477,6 +493,7 @@ public final class PlayerActivity extends Activity {
         addRow(actions, button("همگام‌سازی", false, this::loadCatalog), 0);
         add(body, actions, 14);
         if (error != null) add(body, text(error, 14, RED, false));
+        for (int i = 0; i < announced.length(); i++) if (announced.optJSONObject(i) != null) add(body, announcedRow(announced.optJSONObject(i)));
         if (courses.length() == 0) {
             LinearLayout empty = card();
             add(empty, text("هنوز دوره‌ای اضافه نشده", 16, NAVY, true), 4);
@@ -489,11 +506,13 @@ public final class PlayerActivity extends Activity {
             LinearLayout panel = card();
             LinearLayout line = row();
             LinearLayout texts = column();
-            TextView title = text(course.optString("title"), 17, NAVY, true);
+            boolean locked = course.optBoolean("locked");
+            TextView title = text((locked ? "🔒 " : "") + course.optString("title"), 17, locked ? MUTED : NAVY, true);
             add(texts, title, 2);
             long stored = cache.bytes(course.optLong("id"));
-            add(texts, text(stored > 0 ? "ذخیره روی دستگاه: " + bytes(stored) : countLessons(course), 13, FAINT, false), 0);
+            add(texts, text(locked ? "هنوز ندارید" : stored > 0 ? "ذخیره روی دستگاه: " + bytes(stored) : countLessons(course), 13, FAINT, false), 0);
             line.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (freshCourse(course)) line.addView(freshTag(), tagSpace());
             line.addView(text("‹", 26, FAINT, false));
             panel.addView(line);
             panel.setClickable(true);
@@ -547,6 +566,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void showCourse(JSONObject course) {
+        if (course.has("mini_token")) { showMini(course); return; }
         closePlayback();
         currentCourse = course;
         currentLesson = null;
@@ -554,8 +574,9 @@ public final class PlayerActivity extends Activity {
         long id = course.optLong("id");
         String description = course.optString("description");
         String contact = course.optString("contact");
-        View support = supportLine(course);
+        View support = courseContact(course);
         long stored = cache.bytes(id);
+        if (course.optBoolean("locked")) add(body, lockedOffer(course), 14);
         if (!description.isEmpty() || support != null || stored > 0) {
             LinearLayout about = card();
             if (!description.isEmpty()) add(about, text(description, 14, MUTED, false), 6);
@@ -599,6 +620,7 @@ public final class PlayerActivity extends Activity {
             add(names, text(chapter.optString("title"), 15, NAVY, true), 2);
             add(names, text(persian(lessons.length()) + " قسمت", 12, FAINT, false), 0);
             heading.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (freshChapter(chapter)) heading.addView(freshTag(), tagSpace());
             TextView chevron = text(openChapters.contains(chapterId) ? "⌃" : "⌄", 20, NAVY, true);
             heading.addView(chevron);
             heading.setClickable(true);
@@ -634,16 +656,21 @@ public final class PlayerActivity extends Activity {
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         // A lesson with a description says so in the list, so the buyer knows before opening it.
-        if (allowed && !descriptionParts(lesson.optString("description")).isEmpty()) {
+        boolean described = allowed && !descriptionParts(lesson.optString("description")).isEmpty();
+        boolean fresh = lesson.optBoolean("fresh");
+        if (described || fresh) {
             LinearLayout titles = column();
             titles.addView(title);
-            TextView tag = text("دارای توضیحات", 11, 0xffc44a00, true);
-            tag.setBackground(rounded(0xfffff1e8, 6, 0));
-            tag.setPadding(dp(8), dp(1), dp(8), dp(2));
-            LinearLayout.LayoutParams tagParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tagParams.setMarginStart(dp(12));
-            tagParams.topMargin = dp(4);
-            titles.addView(tag, tagParams);
+            LinearLayout tags = row();
+            tags.setPaddingRelative(dp(12), dp(4), 0, 0);
+            if (fresh) tags.addView(freshTag(), tagSpace());
+            if (described) {
+                TextView tag = text("دارای توضیحات", 11, 0xffc44a00, true);
+                tag.setBackground(rounded(0xfffff1e8, 6, 0));
+                tag.setPadding(dp(8), dp(1), dp(8), dp(2));
+                tags.addView(tag);
+            }
+            titles.addView(tags);
             line.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         } else {
             line.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -654,11 +681,345 @@ public final class PlayerActivity extends Activity {
             if (allowed) { openLesson(course, lesson); return; }
             // The publisher's own message for locked lessons, written in the course settings.
             String reason = descriptionPlain(lesson.optString("description"));
-            new AlertDialog.Builder(this).setTitle("این قسمت برای کلید تو باز نیست")
-                .setMessage((reason.isEmpty() ? "" : reason + "\n\n") + contact)
-                .setPositiveButton("باشه", null).show();
+            AlertDialog.Builder message = new AlertDialog.Builder(this).setTitle("این قسمت برای کلید تو باز نیست")
+                .setMessage((reason.isEmpty() ? "" : reason + "\n\n") + contact).setPositiveButton("باشه", null);
+            String mini = course.isNull("mini") ? "" : course.optString("mini");
+            if (!mini.isEmpty()) message.setNeutralButton("تماشای رایگان مینی‌دوره", (dialog, which) -> openMini(mini, course.optString("title"), course));
+            message.show();
         });
         return line;
+    }
+
+    // ---------- Announcements and free mini courses ----------
+
+    /** The window of a new course. The site is told at once, so it never opens a second time. */
+    private void announce(JSONObject item) {
+        long course = item.optLong("course");
+        tell(course, false);
+        JSONArray bar = new JSONArray();
+        bar.put(item);
+        for (int i = 0; i < announced.length() && i < 2; i++) bar.put(announced.optJSONObject(i));
+        window = AnnouncementWindow.show(this, item);
+        window.setOnDismissListener(dialog -> {
+            window = null;
+            announced = bar;
+            if (currentCourse == null && update == null && !isDestroyed()) showCourses(null);
+        });
+    }
+
+    void openAnnounced(JSONObject item) {
+        tell(item.optLong("course"), true);
+        openMini(item.optString("token"), item.optString("mini"), null);
+    }
+
+    private void tell(long course, boolean opened) {
+        talk(() -> { api.announcement(course, opened); return null; }, () -> false, done -> { }, error -> { });
+    }
+
+    private View announcedRow(JSONObject item) {
+        LinearLayout line = row();
+        line.setBackground(rounded(0xfffff3eb, 14, 0xffffd9c2));
+        line.setPadding(dp(10), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(72), dp(44));
+        size.setMarginEnd(dp(12));
+        line.addView(cover(item.optString("cover"), 8), size);
+        LinearLayout names = column();
+        add(names, text(item.optString("title"), 15, NAVY, true), 1);
+        add(names, text("دورهٔ جدید " + item.optString("teacher") + " · مینی‌دورهٔ رایگان", 12, MUTED, false), 0);
+        line.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        line.addView(text("‹", 24, ORANGE, true));
+        line.setClickable(true);
+        line.setFocusable(true);
+        line.setOnClickListener(v -> openAnnounced(item));
+        return line;
+    }
+
+    /** What a course that is only shown with a lock offers: the teacher's message and its free mini course. */
+    private View lockedOffer(JSONObject course) {
+        LinearLayout box = card();
+        TextView words = text(course.optString("contact"), 14, 0xff8a3a08, false);
+        words.setLineSpacing(dp(3), 1f);
+        words.setTextIsSelectable(true);
+        words.setBackground(rounded(0xfffff3eb, 10, 0));
+        words.setPadding(dp(14), dp(10), dp(14), dp(10));
+        String token = course.isNull("mini") ? "" : course.optString("mini");
+        add(box, words, token.isEmpty() ? 0 : 10);
+        if (!token.isEmpty()) add(box, button("تماشای رایگان مینی‌دوره", true, () -> openMini(token, course.optString("title"), course)), 0);
+        return box;
+    }
+
+    /** Opens a mini course inside the app. {@code from} is the course page to go back to, or null for the course list. */
+    private void openMini(String token, String title, JSONObject from) {
+        closePlayback();
+        miniFrom = from;
+        currentLesson = null;
+        currentCourse = new JSONObject();
+        try { currentCourse.put("mini_token", token).put("title", title); } catch (org.json.JSONException ignored) { }
+        screen(title, true, this::leaveCourse);
+        add(body, text("در حال دریافت مینی‌دوره…", 15, MUTED, false));
+        final int request = generation;
+        talk(() -> api.mini(token), () -> visible(request), mini -> {
+            try { mini.put("mini_token", token).put("id", mini.optLong("course")); } catch (org.json.JSONException ignored) { }
+            showMini(mini);
+        }, error -> {
+            body.removeAllViews();
+            add(body, text(error, 15, RED, false));
+            add(body, button("تلاش دوباره", true, () -> openMini(token, title, from)));
+        });
+    }
+
+    private void leaveCourse() {
+        JSONObject from = currentCourse != null && currentCourse.has("mini_token") ? miniFrom : null;
+        miniFrom = null;
+        if (from != null) showCourse(from);
+        else showCourses(null);
+    }
+
+    private void showMini(JSONObject mini) {
+        if (!mini.has("lessons")) { openMini(mini.optString("mini_token"), mini.optString("title"), miniFrom); return; }
+        closePlayback();
+        currentCourse = mini;
+        currentLesson = null;
+        screen(mini.optString("title"), true, this::leaveCourse);
+        add(body, text("مینی‌دورهٔ رایگان «" + mini.optString("course_title") + "» از " + mini.optString("teacher"), 14, MUTED, false), 12);
+        JSONArray lessons = mini.optJSONArray("lessons");
+        LinearLayout list = card();
+        list.setPadding(dp(8), dp(8), dp(8), dp(8));
+        int count = lessons == null ? 0 : lessons.length();
+        for (int i = 0; i < count; i++) {
+            JSONObject lesson = lessons.optJSONObject(i);
+            if (lesson != null) add(list, lessonRow(mini, lesson, i + 1, ""), 4);
+        }
+        if (count == 0) add(list, text("این مینی‌دوره هنوز قسمتی ندارد.", 14, MUTED, false), 0);
+        add(body, list, 12);
+        View offer = miniButton(mini);
+        if (offer != null) add(body, offer, 14);
+        JSONArray outline = mini.optJSONArray("outline");
+        if (outline != null && outline.length() > 0) {
+            LinearLayout box = card();
+            add(box, text("سرفصل‌های دورهٔ «" + mini.optString("course_title") + "»", 16, NAVY, true), 10);
+            add(box, outline(outline, true), 0);
+            add(body, box, 14);
+        }
+        JSONArray others = mini.optJSONArray("others");
+        if (others == null || others.length() == 0) return;
+        add(body, text("مینی‌دوره‌های دیگر این مدرس", 16, NAVY, true), 8);
+        for (int i = 0; i < others.length(); i++) {
+            JSONObject other = others.optJSONObject(i);
+            if (other == null) continue;
+            LinearLayout line = row();
+            line.setBackground(rounded(SURFACE, 14, LINE));
+            line.setPadding(dp(10), dp(10), dp(12), dp(10));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(72), dp(44));
+            size.setMarginEnd(dp(12));
+            line.addView(cover(other.optString("cover"), 8), size);
+            LinearLayout names = column();
+            add(names, text(other.optString("title"), 15, NAVY, true), 1);
+            add(names, text(lessonsText(other).replace("قسمت", "قسمت رایگان"), 12, MUTED, false), 0);
+            line.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            line.addView(text("‹", 24, FAINT, false));
+            line.setClickable(true);
+            line.setOnClickListener(v -> openMini(other.optString("token"), other.optString("title"), miniFrom));
+            add(body, line, 8);
+        }
+    }
+
+    /** The teacher's own button of a mini course, for example «خرید دورهٔ کامل». */
+    private View miniButton(JSONObject course) {
+        JSONObject button = course.has("mini_token") ? course.optJSONObject("button") : null;
+        return button == null ? null : button(button.optString("label"), true, () -> openLink(button.optString("url")));
+    }
+
+    /** "۳ قسمت · ۱۲ دقیقه" of a mini course. */
+    static String lessonsText(JSONObject item) {
+        long seconds = item.optLong("seconds");
+        return persian(item.optLong("lessons")) + " قسمت" + (seconds > 0 ? " · " + persian((seconds + 59) / 60) + " دقیقه" : "");
+    }
+
+    /** The outline of a course: numbered sections that open to their lines. */
+    LinearLayout outline(JSONArray sections, boolean firstOpen) {
+        LinearLayout list = column();
+        for (int i = 0; i < sections.length(); i++) {
+            JSONObject section = sections.optJSONObject(i);
+            if (section == null) continue;
+            JSONArray items = section.optJSONArray("items");
+            int count = items == null ? 0 : items.length();
+            LinearLayout head = row();
+            head.setBackground(rounded(BG, 12, 0));
+            head.setPadding(dp(10), dp(8), dp(12), dp(8));
+            head.setMinimumHeight(dp(46));
+            TextView number = text(persian(i + 1), 13, NAVY, true);
+            number.setGravity(Gravity.CENTER);
+            number.setBackground(rounded(SURFACE, 8, 0));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(28), dp(28));
+            size.setMarginEnd(dp(10));
+            head.addView(number, size);
+            head.addView(text(section.optString("title"), 14, NAVY, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            add(list, head, 6);
+            if (count == 0) continue;
+            LinearLayout lines = column();
+            lines.setPaddingRelative(dp(48), 0, dp(8), dp(6));
+            for (int n = 0; n < count; n++) add(lines, text(items.optString(n), 14, MUTED, false), 6);
+            lines.setVisibility(firstOpen && i == 0 ? View.VISIBLE : View.GONE);
+            TextView chevron = text(lines.getVisibility() == View.VISIBLE ? "⌃" : "⌄", 18, NAVY, true);
+            head.addView(chevron);
+            head.setClickable(true);
+            head.setOnClickListener(v -> {
+                boolean opening = lines.getVisibility() != View.VISIBLE;
+                lines.setVisibility(opening ? View.VISIBLE : View.GONE);
+                chevron.setText(opening ? "⌃" : "⌄");
+            });
+            add(list, lines, 0);
+        }
+        return list;
+    }
+
+    /** A course cover with rounded corners; navy until the picture comes, or when the course has none. */
+    ImageView cover(String address, int radius) {
+        ImageView picture = new ImageView(this);
+        picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        picture.setBackground(rounded(NAVY, radius, 0));
+        picture.setClipToOutline(true);
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (address.startsWith("?page=cover")) {
+            talk(() -> Pictures.decode(api.cover(address), 800), () -> !isDestroyed(), picture::setImageBitmap, error -> { });
+        }
+        return picture;
+    }
+
+    // ---------- Questions and messages ----------
+
+    interface Job<T> { T run() throws Exception; }
+
+    /** Runs a request away from the screen, then one of the two answers on it, if the page that asked is still there. */
+    <T> void talk(Job<T> job, java.util.function.BooleanSupplier wanted, java.util.function.Consumer<T> done, java.util.function.Consumer<String> failed) {
+        try {
+            talks.execute(() -> {
+                try {
+                    T result = job.run();
+                    runOnUiThread(() -> { if (!isDestroyed() && wanted.getAsBoolean()) done.accept(result); });
+                } catch (Exception error) {
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || !wanted.getAsBoolean() || requireUpdate(error)) return;
+                        failed.accept(message(error));
+                    });
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closing) { }
+    }
+
+    void pauseForSheet(Sheet opened) {
+        sheet = opened;
+        if (prepared && player != null && player.isPlaying()) togglePlay();
+    }
+
+    void sheetClosed(Sheet closed) {
+        if (sheet == closed) sheet = null;
+        if (chat == closed) chat = null;
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == ChatSheet.PICK && result == RESULT_OK && chat != null) chat.picked(data);
+    }
+
+    TextView freshTag() {
+        TextView tag = text("جواب تازه", 11, GREEN, true);
+        tag.setBackground(rounded(0xffe8f6ef, 100, 0));
+        tag.setPadding(dp(8), dp(1), dp(8), dp(2));
+        return tag;
+    }
+
+    private LinearLayout.LayoutParams tagSpace() {
+        LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        space.setMarginEnd(dp(8));
+        return space;
+    }
+
+    private static boolean freshChapter(JSONObject chapter) {
+        JSONArray lessons = chapter.optJSONArray("lessons");
+        for (int i = 0; lessons != null && i < lessons.length(); i++) {
+            JSONObject lesson = lessons.optJSONObject(i);
+            if (lesson != null && lesson.optBoolean("fresh")) return true;
+        }
+        return false;
+    }
+
+    private static boolean freshCourse(JSONObject course) {
+        JSONObject messages = course.optJSONObject("messages");
+        if (messages != null && messages.optBoolean("fresh")) return true;
+        JSONArray chapters = course.optJSONArray("chapters");
+        for (int i = 0; chapters != null && i < chapters.length(); i++)
+            if (chapters.optJSONObject(i) != null && freshChapter(chapters.optJSONObject(i))) return true;
+        return false;
+    }
+
+    private static void read(JSONObject item) {
+        try { if (item != null) item.put("fresh", false); } catch (org.json.JSONException ignored) { }
+    }
+
+    /** A button with room for the «جواب تازه» tag beside its text. */
+    private LinearLayout talkButton(TextView label, int color, int line, TextView tag, Runnable action) {
+        LinearLayout button = row();
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(rounded(color, 12, line));
+        button.setMinimumHeight(dp(48));
+        button.setPadding(dp(16), dp(6), dp(16), dp(6));
+        button.addView(label);
+        LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        space.setMarginStart(dp(10));
+        button.addView(tag, space);
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(v -> { if (sheet == null) action.run(); });
+        return button;
+    }
+
+    /** Under a course: its support text, and the button that writes to the teacher when the teacher allows it. */
+    private View courseContact(JSONObject course) {
+        View support = supportLine(course);
+        JSONObject messages = course.optJSONObject("messages");
+        if (messages == null) return support;
+        LinearLayout box = column();
+        if (support != null) add(box, support, 8);
+        boolean on = messages.optBoolean("on");
+        TextView tag = freshTag();
+        tag.setVisibility(messages.optBoolean("fresh") ? View.VISIBLE : View.GONE);
+        add(box, talkButton(text(on ? "ارسال پیام به مدرس" : "پیام‌های شما و مدرس", 15, on ? Color.WHITE : NAVY, true), on ? ORANGE : NAVY50, 0, tag, () ->
+            chat = new ChatSheet(this, course.optLong("id"), course.optString("title"), on, () -> {
+                read(messages);
+                tag.setVisibility(View.GONE);
+            })), 0);
+        return box;
+    }
+
+    /** Under a lesson the teacher answers questions for; null for the other lessons. */
+    private View questionsButton(JSONObject course, JSONObject lesson) {
+        if (!lesson.optBoolean("questions")) return null;
+        long id = lesson.optLong("id");
+        TextView label = text("سؤال‌های شما", 15, NAVY, true);
+        TextView tag = freshTag();
+        tag.setVisibility(lesson.optBoolean("fresh") ? View.VISIBLE : View.GONE);
+        JSONObject[] loaded = new JSONObject[1];
+        final int request = generation;
+        talk(() -> api.questions(id), () -> visible(request), found -> {
+            loaded[0] = found;
+            JSONArray answered = found.optJSONArray("answered");
+            if (answered != null && answered.length() > 0) label.setText("سؤال‌های شما (" + persian(answered.length()) + ")");
+        }, error -> { });
+        return talkButton(label, NAVY50, 0, tag, () -> {
+            JSONObject found = loaded[0];
+            loaded[0] = null; // the next time it is asked again
+            new QuestionsSheet(this, id, lesson.optString("title"), found, () -> {
+                read(lesson);
+                tag.setVisibility(View.GONE);
+            });
+        });
+    }
+
+    /** "۵ دی ۱۴۰۵" for a moment in seconds. */
+    static String day(long at) {
+        return new android.icu.text.SimpleDateFormat("d MMMM yyyy", new android.icu.util.ULocale("fa_IR@calendar=persian")).format(new java.util.Date(at * 1000));
     }
 
     // ---------- Lessons ----------
@@ -671,16 +1032,18 @@ public final class PlayerActivity extends Activity {
         add(body, text("در حال آماده‌سازی قسمت…", 15, MUTED, false));
         int request = generation;
         long id = lesson.optLong("id");
+        String token = course.optString("mini_token");
         io.execute(() -> {
             HlsCacheStream opened = null;
             try {
                 boolean offline = false;
                 JSONObject payload;
                 try {
-                    payload = api.lesson(id);
+                    payload = api.lesson(id, token);
                 } catch (NativeApi.HttpFailure denied) {
                     throw denied;
                 } catch (IOException unavailable) {
+                    if (!token.isEmpty()) throw unavailable;
                     byte[] saved = cache.load(0, "offline", "lesson-" + id);
                     if (saved == null) throw unavailable;
                     payload = new JSONObject(new String(saved, java.nio.charset.StandardCharsets.UTF_8));
@@ -695,7 +1058,7 @@ public final class PlayerActivity extends Activity {
                     throw new IOException(content.optString("state").equals("processing")
                         ? "ویدئو هنوز در حال آماده‌سازی است. چند دقیقهٔ دیگر دوباره امتحان کن." : "آماده‌سازی این ویدئو ناموفق بود.");
                 }
-                if (kind.equals("hls")) opened = new HlsCacheStream(api, cache, course.optLong("id"), id, content, offline);
+                if (kind.equals("hls")) opened = new HlsCacheStream(api, cache, course.optLong("id"), id, token, content, offline);
                 final HlsCacheStream result = opened;
                 runOnUiThread(() -> {
                     if (!visible(request)) { if (result != null) result.close(); return; }
@@ -732,12 +1095,16 @@ public final class PlayerActivity extends Activity {
             add(page, button("باز کردن لینک", true, () -> openLink(content.optString("url"))), 0);
         }
         add(body, page, 12);
-        View support = supportLine(course);
+        View questions = questionsButton(course, lesson);
+        if (questions != null) add(body, questions, 12);
+        View support = courseContact(course);
         if (support != null) {
             LinearLayout box = card();
             box.addView(support);
             add(body, box);
         }
+        View offer = miniButton(course);
+        if (offer != null) add(body, offer);
     }
 
     // ---------- Exams ----------
@@ -815,7 +1182,7 @@ public final class PlayerActivity extends Activity {
         }
         add(page, error, 0);
         add(body, page, 12);
-        View support = supportLine(course);
+        View support = courseContact(course);
         if (support != null) {
             LinearLayout box = card();
             box.addView(support);
@@ -1022,8 +1389,9 @@ public final class PlayerActivity extends Activity {
 
     private void showPlayer(JSONObject course, JSONObject lesson, JSONObject content) {
         screen(null, false, () -> showCourse(course));
-        lessonId = lesson.optLong("id");
-        progressKey = "watched:" + lessonId;
+        long playing = lesson.optLong("id");
+        lessonId = course.has("mini_token") ? 0 : playing; // watch time is counted for a license, and a mini course has none
+        progressKey = "watched:" + playing;
         lastPosition = prefs.getInt(progressKey + ":resume", 0);
         boolean allowRecording = content.optBoolean("allow_recording");
         if (allowRecording) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -1106,6 +1474,11 @@ public final class PlayerActivity extends Activity {
         add(about, title, 4);
         playbackStatus = text("در حال دریافت ویدئو…", 13, MUTED, false);
         add(about, playbackStatus, 0);
+        View questions = questionsButton(course, lesson);
+        if (questions != null) {
+            about.addView(new View(this), new LinearLayout.LayoutParams(1, dp(12)));
+            add(about, questions, 0);
+        }
         LinearLayout description = description(lesson.optString("description"));
         if (description != null) {
             View rule = new View(this);
@@ -1116,8 +1489,13 @@ public final class PlayerActivity extends Activity {
             about.addView(rule, ruleParams);
             add(about, description, 0);
         }
-        View support = supportLine(course);
+        View support = courseContact(course);
         if (support != null) add(about, support, 0);
+        View offer = miniButton(course);
+        if (offer != null) {
+            about.addView(new View(this), new LinearLayout.LayoutParams(1, dp(12)));
+            add(about, offer, 0);
+        }
         // The video screen itself does not scroll, so the card under the video scrolls on its own:
         // a long description with boxes is read to the end without moving the video.
         ScrollView aboutScroll = new ScrollView(this);
@@ -1511,6 +1889,8 @@ public final class PlayerActivity extends Activity {
         NativeApi.HttpFailure failure = (NativeApi.HttpFailure) error;
         update = failure.body == null ? null : failure.body.optJSONObject("update");
         if (update == null) update = new JSONObject();
+        if (sheet != null) sheet.dialog.dismiss();
+        if (window != null) window.dismiss();
         closePlayback();
         courses = new JSONArray();
         currentCourse = currentLesson = null;
@@ -1727,7 +2107,7 @@ public final class PlayerActivity extends Activity {
         if (update != null) { super.onBackPressed(); return; }
         if (full) toggleFullscreen();
         else if (currentLesson != null) showCourse(currentCourse);
-        else if (currentCourse != null) showCourses(null);
+        else if (currentCourse != null) leaveCourse();
         else super.onBackPressed();
     }
 
@@ -1745,7 +2125,10 @@ public final class PlayerActivity extends Activity {
 
     @Override protected void onDestroy() {
         closePlayback();
+        if (sheet != null) sheet.dialog.dismiss();
+        if (window != null) window.dismiss();
         io.shutdownNow();
+        talks.shutdownNow();
         pings.shutdown();
         super.onDestroy();
     }

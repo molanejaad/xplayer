@@ -1,10 +1,16 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/app.php';
+require __DIR__ . '/view-helpers.php';
 require __DIR__ . '/licenses.php';
 require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/media-hls.php';
 require __DIR__ . '/app-releases.php';
+require __DIR__ . '/announcements.php';
+require __DIR__ . '/questions.php';
+require __DIR__ . '/tickets.php';
+require __DIR__ . '/chats.php';
+require __DIR__ . '/app-features.php';
 
 function androidResponse(array $data, int $status = 200): never
 {
@@ -66,6 +72,7 @@ try {
         if (!$lesson || $lesson['kind'] !== 'exam') androidResponse(['error' => 'دسترسی این آزمون فعال نیست.'], 403);
         androidResponse(examPayload($lesson, browserHash()));
     }
+    appFeatures($config, $method, is_string($action) ? $action : '');
     if ($method !== 'GET') {
         androidResponse(['error' => 'روش درخواست پشتیبانی نمی‌شود.'], 405);
     }
@@ -77,6 +84,8 @@ try {
     if ($action === 'catalog') {
         $courses = [];
         $allowed = viewerLessonAccess($browser);
+        $fresh = freshAnswers($browser);
+        $chats = freshChats($browser);
         foreach (viewerCourses($browser, $allowed) as $course) {
             $chapters = [];
             foreach ($course['chapters'] as $chapter) {
@@ -86,28 +95,30 @@ try {
                     $lessons[] = [
                         'id' => (int) $lesson['id'], 'title' => $lesson['title'],
                         'description' => !empty($lesson['exam_lock']) ? 'این قسمت بعد از قبولی در آزمون «' . $lesson['exam_lock'] . '» باز می‌شود.' : $lesson['description'],
-                        'kind' => $lesson['kind'], 'allowed' => !empty($allowed[$lesson['id']]['can_play']),
+                        'kind' => $lesson['kind'], 'allowed' => $open = !empty($allowed[$lesson['id']]['can_play']),
+                        'questions' => $open && !databaseUpgradeError() && lessonTakesQuestions($lesson), 'fresh' => $open && isset($fresh[(int) $lesson['id']]),
                     ];
                 }
                 $chapters[] = ['id' => (int) $chapter['id'], 'title' => $chapter['title'], 'lessons' => $lessons];
             }
             $courses[] = [
                 'id' => (int) $course['id'], 'title' => $course['title'], 'description' => $course['description'],
-                'contact' => $course['contact'], 'support' => $course['support'] ?? '', 'cover' => coverUrl($config, (int) $course['id']), 'chapters' => $chapters,
-            ];
+                'support' => $course['support'] ?? '', 'cover' => coverUrl($config, (int) $course['id']), 'chapters' => $chapters,
+            ] + appCourseExtras($course, $browser, $chats);
         }
-        androidResponse(['courses' => $courses]);
+        androidResponse(['courses' => $courses, 'announcements' => appAnnouncements($config, $browser)]);
     }
     if ($action !== 'lesson') androidResponse(['error' => 'درخواست پیدا نشد.'], 404);
     $lessonId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    $lesson = $lessonId ? playback($lessonId) : null;
-    if (!$lesson) androidResponse(['error' => 'دسترسی این جلسه فعال نیست.'], 403);
+    $free = freeTokenParam(); // a lesson of a free mini course needs its link, not a license
+    $lesson = $lessonId ? ($free !== '' ? freePlayback($lessonId, $free) : playback($lessonId)) : null;
+    if (!$lesson) androidResponse(['error' => $free !== '' ? 'این مینی‌دوره دیگر در دسترس نیست.' : 'دسترسی این جلسه فعال نیست.'], 403);
     $type = $lesson['kind'];
     if ($type === 'exam') androidResponse(examPayload($lesson, $browser));
     if ($type === 'text') androidResponse(['kind' => 'text', 'body' => lessonText($lesson['source'])]);
     if ($type === 'link') androidResponse(['kind' => 'link', 'url' => $lesson['source']]);
     if ($type === 'video') androidResponse(['error' => 'ناشر باید این ویدئو را برای پخش محافظت‌شده دوباره آپلود کند.'], 422);
-    $mark = lessonWatermark($lessonId);
+    $mark = $free !== '' ? null : lessonWatermark($lessonId);
     // The apps still read allow_recording. No license may allow it any more, whatever an old one has saved.
     if ($type === 'upload' && ($asset = hlsAsset($lesson['source']))) {
         $state = hlsRequest($config, 'GET', $asset)['state'] ?? 'failed';
@@ -123,7 +134,7 @@ try {
         }
         androidResponse($response);
     }
-    androidResponse(['kind' => 'video', 'url' => '/?page=media&id=' . $lessonId,
+    androidResponse(['kind' => 'video', 'url' => '/?page=media&id=' . $lessonId . ($free !== '' ? '&c=' . $free : ''),
         'watermark' => $mark, 'allow_recording' => false]);
 } catch (DomainException $error) {
     androidResponse(['error' => $error->getMessage()], 422);

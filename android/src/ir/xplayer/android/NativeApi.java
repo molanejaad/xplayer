@@ -31,7 +31,9 @@ final class NativeApi {
         return request("catalog", null);
     }
 
-    JSONObject lesson(long id) throws Exception {
+    /** A lesson to play. With a mini course's token it needs no license, and nothing of it is kept for offline. */
+    JSONObject lesson(long id, String token) throws Exception {
+        if (!token.isEmpty()) return request("lesson&id=" + id + "&c=" + token, null);
         try {
             JSONObject lesson = request("lesson&id=" + id, null);
             if (lesson.optLong("offline_until") > lesson.optLong("offline_checked_at")) {
@@ -63,17 +65,73 @@ final class NativeApi {
 
     /** The picture of one exam question; only a viewer who may take the exam gets it. */
     byte[] examImage(long id, int question) throws Exception {
-        HttpURLConnection conn = connect(new URL(ORIGIN + "/android-api.php?action=exam_image&id=" + id + "&q=" + question));
+        return picture("/android-api.php?action=exam_image&id=" + id + "&q=" + question, 4 * 1024 * 1024);
+    }
+
+    /** A picture of the viewer's own conversation with a teacher. */
+    byte[] chatImage(long message, int index) throws Exception {
+        return picture("/android-api.php?action=chat_image&id=" + message + "&n=" + index, 12 * 1024 * 1024);
+    }
+
+    /** A course cover; the address comes from the server and is a public picture. */
+    byte[] cover(String address) throws Exception {
+        if (!address.startsWith("?page=cover&id=")) throw new IOException();
+        return picture("/" + address, 12 * 1024 * 1024);
+    }
+
+    private byte[] picture(String address, int limit) throws Exception {
+        HttpURLConnection conn = connect(new URL(ORIGIN + address));
         try {
             conn.setRequestProperty("X-Videro-Device", device);
             conn.setRequestProperty("X-Videro-Build", build);
             conn.setRequestProperty("User-Agent", agent);
             int status = conn.getResponseCode();
-            if (status < 200 || status >= 300) throw new HttpFailure(status, "تصویر سؤال دریافت نشد.");
-            return read(conn.getInputStream(), 4 * 1024 * 1024);
+            if (status < 200 || status >= 300) throw new HttpFailure(status, "تصویر دریافت نشد.");
+            return read(conn.getInputStream(), limit);
         } finally {
             conn.disconnect();
         }
+    }
+
+    /** A free mini course: its lessons, outline and the teacher's other ones. */
+    JSONObject mini(String token) throws Exception {
+        return request("mini&c=" + token, null);
+    }
+
+    JSONObject questions(long lesson) throws Exception {
+        return request("questions&id=" + lesson, null);
+    }
+
+    JSONObject ask(long lesson, String question) throws Exception {
+        return request("question_ask", new JSONObject().put("id", lesson).put("question", question));
+    }
+
+    void questionsSeen(long lesson) throws Exception {
+        request("questions_seen", new JSONObject().put("id", lesson));
+    }
+
+    /** The viewer saw the window of an announcement, or opened its mini course. */
+    void announcement(long course, boolean opened) throws Exception {
+        request("announcement", new JSONObject().put("id", course).put("opened", opened));
+    }
+
+    JSONObject chat(long course) throws Exception {
+        return request("chat&id=" + course, null);
+    }
+
+    /** Sends a message to the teacher with its pictures (JPG, PNG or WebP files). */
+    JSONObject sendMessage(long course, String message, java.util.List<byte[]> pictures) throws Exception {
+        String boundary = "videro" + Long.toHexString(System.nanoTime()) + "x" + Long.toHexString(Double.doubleToLongBits(Math.random()));
+        ByteArrayOutputStream form = new ByteArrayOutputStream();
+        form.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n" + message + "\r\n").getBytes(StandardCharsets.UTF_8));
+        for (int i = 0; i < pictures.size(); i++) {
+            form.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"images[]\"; filename=\"" + (i + 1) +
+                "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            form.write(pictures.get(i));
+            form.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        form.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        return request("chat_send&id=" + course, "multipart/form-data; boundary=" + boundary, form.toByteArray());
     }
 
     void activate(String key) throws Exception {
@@ -85,6 +143,10 @@ final class NativeApi {
     }
 
     private JSONObject request(String action, JSONObject payload) throws Exception {
+        return request(action, "application/json", payload == null ? null : payload.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private JSONObject request(String action, String mime, byte[] payload) throws Exception {
         HttpURLConnection conn = connect(new URL(ORIGIN + "/android-api.php?action=" + action));
         try {
             conn.setRequestProperty("X-Videro-Device", device);
@@ -92,7 +154,8 @@ final class NativeApi {
             conn.setRequestProperty("User-Agent", agent);
             conn.setRequestProperty("Accept", "application/json");
             if (payload != null) {
-                writeBody(conn, "application/json", payload.toString());
+                if (payload.length > 65536) conn.setReadTimeout(60000); // pictures on a slow line
+                writeBody(conn, mime, payload);
             }
             int status = conn.getResponseCode();
             if (status < 200 || status >= 300) {
@@ -124,8 +187,7 @@ final class NativeApi {
         return conn;
     }
 
-    static void writeBody(HttpURLConnection conn, String mime, String value) throws IOException {
-        byte[] body = value.getBytes(StandardCharsets.UTF_8);
+    static void writeBody(HttpURLConnection conn, String mime, byte[] body) throws IOException {
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", mime);
         conn.setFixedLengthStreamingMode(body.length);

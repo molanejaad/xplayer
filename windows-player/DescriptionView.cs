@@ -78,10 +78,16 @@ namespace Videro.Windows
 
         private RichTextBox TextBlock(string value, Color background)
         {
+            return Block(value, background, Theme.Font(10.5f), Theme.Text, ScrollBy, LayoutBlocks);
+        }
+
+        /// <summary>Read-only text as tall as it needs, that can be selected. It never scrolls by itself: the wheel goes to <paramref name="scroll"/>.</summary>
+        public static RichTextBox Block(string value, Color background, Font font, Color ink, Action<int> scroll, Action resized)
+        {
             var box = new RichTextBox
             {
                 ReadOnly = true, DetectUrls = false, BorderStyle = BorderStyle.None, ScrollBars = RichTextBoxScrollBars.None,
-                WordWrap = true, BackColor = background, ForeColor = Theme.Text, Font = Theme.Font(10.5f),
+                WordWrap = true, BackColor = background, ForeColor = ink, Font = font,
                 RightToLeft = RightToLeft.Yes, Cursor = Cursors.IBeam, TabStop = false, Height = 24,
                 AccessibleName = "توضیحات قسمت"
             };
@@ -90,10 +96,9 @@ namespace Videro.Windows
             box.ContentsResized += (sender, args) =>
             {
                 int height = args.NewRectangle.Height + 4;
-                if (box.Height != height) { box.Height = height; LayoutBlocks(); }
+                if (box.Height != height) { box.Height = height; resized(); }
             };
-            // The text never scrolls by itself; the wheel scrolls the whole description.
-            box.MouseWheel += (sender, args) => ScrollBy(args.Delta);
+            box.MouseWheel += (sender, args) => scroll(args.Delta);
             return box;
         }
 

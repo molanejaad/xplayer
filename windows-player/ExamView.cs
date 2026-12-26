@@ -307,7 +307,7 @@ namespace Videro.Windows
                     int token = generation;
                     try
                     {
-                        var payload = await service.Lesson(lessonId, CancellationToken.None);
+                        var payload = await service.Lesson(lessonId, "", CancellationToken.None);
                         if (token == generation && !IsDisposed) Render(payload);
                     }
                     catch (Exception) { }

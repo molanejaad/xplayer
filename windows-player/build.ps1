@@ -63,6 +63,6 @@ $logoLight = Join-Path $PSScriptRoot '../assets/videro-logo-light.png'
 $fontRegular = Join-Path $PSScriptRoot '../assets/fonts/Vazirmatn-Regular.ttf'
 $fontBold = Join-Path $PSScriptRoot '../assets/fonts/Vazirmatn-Bold.ttf'
 $defines = if ($Local) { '/define:VIDERO_LOCAL' } else { '/define:VIDERO_RELEASE' }
-& $compiler /nologo $defines /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.Net.Http.dll "/resource:$logo,Videro.logo.png" "/resource:$logoLight,Videro.logo-light.png" "/resource:$fontRegular,Videro.Vazirmatn-Regular.ttf" "/resource:$fontBold,Videro.Vazirmatn-Bold.ttf" "/win32icon:$icon" "/out:$exe" $sources
+& $compiler /nologo $defines /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.Net.Http.dll "/lib:$(Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\WPF')" /reference:PresentationCore.dll /reference:WindowsBase.dll /reference:System.Xaml.dll "/resource:$logo,Videro.logo.png" "/resource:$logoLight,Videro.logo-light.png" "/resource:$fontRegular,Videro.Vazirmatn-Regular.ttf" "/resource:$fontBold,Videro.Vazirmatn-Bold.ttf" "/win32icon:$icon" "/out:$exe" $sources
 if ($LASTEXITCODE -ne 0) { throw 'Videro build failed.' }
 Write-Output $exe

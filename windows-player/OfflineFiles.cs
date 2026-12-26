@@ -9,8 +9,7 @@ namespace Videro.Windows
 {
     internal sealed class OfflineFiles
     {
-        private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "XPlayer", "Player", "offline");
+        private readonly string root = Path.Combine(PlayerService.Home, "offline");
         private readonly object gate = new object();
         private const long Limit = 1024L * 1024 * 1024;
         private long bytes = -1;

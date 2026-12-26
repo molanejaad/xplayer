@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -42,8 +43,25 @@ namespace Videro.Windows
         // Once opened it stays open for the next lessons, until the viewer closes it.
         private readonly DescriptionView about = new DescriptionView();
         private readonly Card aboutCard = new Card();
-        private readonly Panel aboutSlot = new Panel();
-        private readonly FlatButton aboutToggle = FlatButton.Primary("توضیحات");
+        private readonly Label panelHeading = new Label();
+        // Under the title: description, questions and the teacher's inbox. The row is there only when one of them is.
+        private readonly FlowLayoutPanel actions = new FlowLayoutPanel();
+        private readonly FlatButton questionsToggle = FlatButton.Quiet("سؤال‌های شما");
+        private readonly FlatButton messageTeacher = FlatButton.Primary("ارسال پیام به مدرس");
+        private readonly QuestionsView questions;
+        private bool questionsOpen;
+        private int questionCount;
+        private long questionLesson;
+        // The lesson whose title stands under the video; a locked one is shown there too, without being open.
+        private Dictionary<string, object> shown;
+        private readonly MiniView mini = new MiniView();
+        private TableLayoutPanel courseList;
+        private int miniRequest;
+        private List<Dictionary<string, object>> announced = new List<Dictionary<string, object>>();
+        private AnnouncementView announcement;
+        private ChatForm chat;
+        private long chatCourse;
+        private readonly FlatButton aboutToggle = FlatButton.Quiet("توضیحات");
         private TableLayoutPanel mainGrid;
         private string aboutText = "";
         // Open from the start, so the buyer sees the publisher's notes; closing it keeps it closed for the next lessons.
@@ -104,6 +122,7 @@ namespace Videro.Windows
 
         private MainForm()
         {
+            questions = new QuestionsView(Problem);
             Text = "ویدرو";
             Icon = Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location);
             StartPosition = FormStartPosition.CenterScreen;
@@ -173,7 +192,7 @@ namespace Videro.Windows
             var refreshBox = new Panel { Dock = DockStyle.Left, Width = 130, Padding = new Padding(0, 13, 0, 13) };
             refreshBox.Controls.Add(refresh);
             refresh.Dock = DockStyle.Fill;
-            var version = new Label { Text = "نسخهٔ " + Persian(PlayerService.Version), ForeColor = Theme.Faint, Dock = DockStyle.Left,
+            var version = new Label { Text = "نسخهٔ " + Theme.Fa(PlayerService.Version), ForeColor = Theme.Faint, Dock = DockStyle.Left,
                 Width = 90, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Font(8.5f) };
             header.Controls.Add(version);
             header.Controls.Add(refreshBox);
@@ -236,6 +255,16 @@ namespace Videro.Windows
             catalog.Margin = Padding.Empty;
             catalog.Opened += async item => await OpenNode(item);
             grid.Controls.Add(catalog, 0, 3);
+            catalog.Message += OpenChat;
+            catalog.Mini += token => { var _ = OpenMini(token); };
+            catalog.Announced += OpenAnnounced;
+            courseList = grid;
+
+            mini.Back += LeaveMini;
+            mini.Opened += async item => await OpenLesson(item);
+            mini.Other += token => { var _ = OpenMini(token); };
+            mini.Link += OpenLink;
+            sidebar.Controls.Add(mini);
         }
 
         private Control BuildMain()
@@ -243,7 +272,7 @@ namespace Videro.Windows
             var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, BackColor = Theme.Background };
             mainGrid = main;
             main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            main.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, InfoHeight));
             main.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
 
             videoBox.Dock = DockStyle.Fill;
@@ -284,6 +313,8 @@ namespace Videro.Windows
             right.Controls.AddRange(new Control[] { speed, fullscreen });
             row.Controls.Add(left);
             row.Controls.Add(right);
+            // In a narrow window the volume bar gives its place to the speed button; the mute button stays.
+            row.Resize += (sender, args) => volume.Visible = row.Width >= 550;
             controls.Controls.Add(row);
             controls.Controls.Add(seek);
 
@@ -363,19 +394,45 @@ namespace Videro.Windows
             support.AutoEllipsis = true;
             support.Cursor = Cursors.Hand;
             support.Click += (sender, args) => UseSupport();
-            aboutSlot.Dock = DockStyle.Left;
-            aboutSlot.Width = 150;
-            aboutSlot.BackColor = Theme.Surface;
-            aboutSlot.Visible = false;
-            aboutToggle.Size = new Size(140, 36);
-            aboutToggle.AccessibleName = "نمایش توضیحات قسمت";
-            aboutToggle.Click += (sender, args) => { aboutOpen = !aboutOpen; LayoutAbout(); };
-            aboutSlot.Controls.Add(aboutToggle);
-            aboutSlot.Resize += (sender, args) => aboutToggle.Location = new Point((aboutSlot.Width - aboutToggle.Width) / 2, (aboutSlot.Height - aboutToggle.Height) / 2);
+            actions.Dock = DockStyle.Bottom;
+            actions.Height = 44;
+            actions.Padding = new Padding(0, 8, 0, 0);
+            actions.WrapContents = false;
+            actions.BackColor = Theme.Surface;
+            actions.Visible = false;
+            actions.Resize += (sender, args) => FitActions();
+            foreach (var button in new[] { aboutToggle, questionsToggle, messageTeacher })
+            {
+                button.Height = 36;
+                button.Margin = new Padding(8, 0, 0, 0);
+                button.Visible = false;
+                actions.Controls.Add(button);
+            }
+            // One panel at a time: opening the questions covers the description, closing them brings it back.
+            aboutToggle.Click += (sender, args) =>
+            {
+                aboutOpen = questionsOpen || !aboutOpen;
+                questionsOpen = false;
+                LayoutAbout();
+            };
+            questionsToggle.Click += (sender, args) => { questionsOpen = !questionsOpen; LayoutAbout(); };
+            messageTeacher.Click += (sender, args) => { if (shown != null) OpenChat(Course(shown)); };
+            questions.Loaded += count =>
+            {
+                questionCount = count;
+                LayoutAbout();
+            };
+            questions.Seen += () =>
+            {
+                if (shown == null) return;
+                shown["fresh"] = false;
+                catalog.ShowFresh();
+                LayoutAbout();
+            };
             info.Controls.Add(heading);
             info.Controls.Add(eyebrow);
-            info.Controls.Add(aboutSlot);
             info.Controls.Add(support);
+            info.Controls.Add(actions);
             main.Controls.Add(info, 0, 1);
             aboutCard.Dock = DockStyle.Fill;
             aboutCard.Margin = new Padding(0, 12, 0, 0);
@@ -383,20 +440,25 @@ namespace Videro.Windows
             aboutCard.Visible = false;
             about.Dock = DockStyle.Fill;
             aboutCard.Controls.Add(about);
+            questions.Dock = DockStyle.Fill;
+            questions.Visible = false;
+            aboutCard.Controls.Add(questions);
             // The heading of the panel, with a short orange line under it.
-            var aboutHeading = new Label
+            panelHeading.Dock = DockStyle.Top;
+            panelHeading.Height = 40;
+            panelHeading.BackColor = Theme.Surface;
+            panelHeading.ForeColor = Theme.Navy;
+            panelHeading.Font = Theme.Font(11, FontStyle.Bold);
+            panelHeading.TextAlign = ContentAlignment.MiddleRight;
+            panelHeading.RightToLeft = RightToLeft.No;
+            panelHeading.Padding = new Padding(0, 6, 18, 0);
+            panelHeading.Paint += (sender, args) =>
             {
-                Text = "توضیحات این قسمت", Dock = DockStyle.Top, Height = 40, BackColor = Theme.Surface, ForeColor = Theme.Navy,
-                Font = Theme.Font(11, FontStyle.Bold), TextAlign = ContentAlignment.MiddleRight, RightToLeft = RightToLeft.No,
-                Padding = new Padding(0, 6, 18, 0)
-            };
-            aboutHeading.Paint += (sender, args) =>
-            {
-                int width = TextRenderer.MeasureText(aboutHeading.Text, aboutHeading.Font).Width;
+                int width = TextRenderer.MeasureText(panelHeading.Text, panelHeading.Font).Width;
                 using (var brush = new SolidBrush(Theme.Orange))
-                    args.Graphics.FillRectangle(brush, aboutHeading.Width - 18 - Math.Min(width, 60), aboutHeading.Height - 4, Math.Min(width, 60), 3);
+                    args.Graphics.FillRectangle(brush, panelHeading.Width - 18 - Math.Min(width, 60), panelHeading.Height - 4, Math.Min(width, 60), 3);
             };
-            aboutCard.Controls.Add(aboutHeading);
+            aboutCard.Controls.Add(panelHeading);
             main.Controls.Add(aboutCard, 0, 2);
             ShowLesson(null);
             ShowMessage("یک قسمت را از فهرست دوره‌ها انتخاب کن.", false);
@@ -421,8 +483,13 @@ namespace Videro.Windows
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            // Player shortcuts, except while typing the license key.
-            if (!activation.Focused && !updateRequired && !about.ContainsFocus)
+            if (announcement != null)
+            {
+                if (keyData == Keys.Escape) { CloseAnnouncement(); return true; }
+                return base.ProcessCmdKey(ref msg, keyData);
+            }
+            // Player shortcuts, except while typing the license key or a question.
+            if (!activation.Focused && !updateRequired && !about.ContainsFocus && !questions.ContainsFocus)
             {
                 switch (keyData)
                 {
@@ -495,11 +562,18 @@ namespace Videro.Windows
             {
                 var response = await service.Catalog(CancellationToken.None);
                 if (shuttingDown || updateRequired) return;
-                catalog.Show(response);
+                bool offline = PlayerService.Yes(response, "offline_catalog");
+                var news = offline ? null : PlayerService.Part(response, "announcements");
+                announced = PlayerService.List(news, "bar").ToList();
+                catalog.Show(response, announced, service);
+                if (lesson != null && !IsMini(lesson)) lesson = catalog.Find(lesson) ?? lesson;
+                if (shown != null && !IsMini(shown)) { shown = catalog.Find(shown) ?? shown; LayoutAbout(); }
                 catalog.Mark(lesson);
-                catalogStatus.Text = PlayerService.Text(response, "offline_catalog") == "True"
+                catalogStatus.Text = offline
                     ? "آفلاین · فقط فایل‌های ذخیره‌شده با مجوز معتبر"
                     : catalog.LessonCount == 0 ? "کلید لایسنس را وارد کن." : "برای دیدن هر قسمت رویش کلیک کن.";
+                var window = PlayerService.Part(news, "window");
+                if (window != null) Announce(window, response);
             }
             catch (Exception error)
             {
@@ -513,6 +587,8 @@ namespace Videro.Windows
             if (failure == null || failure.Status != 426) return false;
             if (updateRequired) return true;
             updateRequired = true;
+            CloseAnnouncement();
+            if (chat != null) chat.Close();
             StopPlayback();
             if (full) ToggleFullscreen();
             root.Visible = false;
@@ -551,8 +627,10 @@ namespace Videro.Windows
                 // The publisher's own message for locked lessons, written in the course settings.
                 string contact = PlayerService.Text(item, "course_contact");
                 string reason = DescriptionView.Plain(PlayerService.Text(item, "description"));
-                ShowMessage((reason.Length == 0 ? "" : reason + "\n\n") +
-                    (contact.Length == 0 ? "این قسمت برای کلید تو باز نیست." : contact), false);
+                string free = PlayerService.Text(Course(item), "mini");
+                string words = (reason.Length == 0 ? "" : reason + "\n\n") + (contact.Length == 0 ? "این قسمت برای کلید تو باز نیست." : contact);
+                if (free.Length == 0) ShowMessage(words, false);
+                else ShowMessage(words, false, "تماشای رایگان مینی‌دوره", () => { var _ = OpenMini(free); });
                 return;
             }
             await OpenLesson(item);
@@ -560,6 +638,7 @@ namespace Videro.Windows
 
         private void ShowLesson(Dictionary<string, object> item)
         {
+            shown = item;
             eyebrow.Text = item == null ? "ویدرو" : PlayerService.Text(item, "course_title");
             heading.Text = item == null ? "یک قسمت را انتخاب کن" : PlayerService.Text(item, "title");
             supportText = item == null ? "" : PlayerService.Text(item, "course_support").Trim();
@@ -571,25 +650,215 @@ namespace Videro.Windows
                 aboutText = description;
                 about.ShowText(aboutText);
             }
+            long asked = HasQuestions ? PlayerService.Number(item, "id") : 0;
+            if (asked != questionLesson)
+            {
+                questionLesson = asked;
+                questionsOpen = false;
+                questionCount = 0;
+                if (asked > 0) questions.Open(service, asked); else questions.Close();
+            }
             LayoutAbout();
         }
+
+        private static bool IsMini(Dictionary<string, object> item) { return PlayerService.Text(item, "mini_token").Length > 0; }
+        private static Dictionary<string, object> Course(Dictionary<string, object> item) { return PlayerService.Part(item, "course"); }
+
+        private bool HasQuestions
+        {
+            get { return shown != null && PlayerService.Yes(shown, "allowed") && PlayerService.Yes(shown, "questions") && !IsMini(shown); }
+        }
+
+        private int InfoHeight { get { return HasActions ? 140 : 96; } }
+        private bool HasActions { get { return aboutText.Length > 0 || HasQuestions || Messages != null; } }
+        private Dictionary<string, object> Messages { get { return shown == null ? null : PlayerService.Part(Course(shown), "messages"); } }
 
         // The video gives up part of its height to the description only while the panel is open.
         private void LayoutAbout()
         {
             if (mainGrid == null) return;
             bool has = aboutText.Length > 0;
-            bool show = has && aboutOpen && !full;
-            aboutSlot.Visible = has && !full;
-            aboutToggle.Text = aboutOpen ? "بستن توضیحات" : "توضیحات";
-            aboutToggle.AccessibleName = aboutOpen ? "بستن توضیحات قسمت" : "نمایش توضیحات قسمت";
+            bool asking = HasQuestions && questionsOpen;
+            bool reading = has && aboutOpen && !asking;
+            bool show = (asking || reading) && !full;
+            aboutToggle.Text = reading ? "بستن توضیحات" : "توضیحات";
+            aboutToggle.AccessibleName = reading ? "بستن توضیحات قسمت" : "نمایش توضیحات قسمت";
+            questionsToggle.Text = asking ? "بستن سؤال‌ها" : questionCount > 0 ? "سؤال‌های شما (" + Theme.Fa(questionCount) + ")" : "سؤال‌های شما";
+            questionsToggle.Fresh = HasQuestions && PlayerService.Yes(shown, "fresh");
+            var messages = Messages;
+            bool closed = messages != null && !PlayerService.Yes(messages, "on");
+            messageTeacher.Text = closed ? "پیام‌های شما و مدرس" : "ارسال پیام به مدرس";
+            messageTeacher.Fill = closed ? Theme.Navy50 : Theme.Orange;
+            messageTeacher.HoverFill = closed ? Theme.Line : Theme.Orange600;
+            messageTeacher.Ink = closed ? Theme.Navy : Color.White;
+            messageTeacher.Fresh = PlayerService.Yes(messages, "fresh");
+            aboutToggle.Visible = has;
+            questionsToggle.Visible = HasQuestions;
+            messageTeacher.Visible = messages != null;
+            FitActions();
+            actions.Visible = HasActions;
             mainGrid.SuspendLayout();
-            mainGrid.RowStyles[0].Height = show ? 64 : 100;
+            // Asking needs more room than reading a note.
+            int share = asking ? 48 : 36;
+            mainGrid.RowStyles[0].Height = show ? 100 - share : 100;
+            mainGrid.RowStyles[1].Height = full ? 0 : InfoHeight;
             mainGrid.RowStyles[2].SizeType = show ? SizeType.Percent : SizeType.Absolute;
-            mainGrid.RowStyles[2].Height = show ? 36 : 0;
+            mainGrid.RowStyles[2].Height = show ? share : 0;
+            panelHeading.Text = asking ? "سؤالتان دربارهٔ این قسمت" : "توضیحات این قسمت";
+            about.Visible = !asking;
+            questions.Visible = asking;
             aboutCard.Visible = show;
             mainGrid.ResumeLayout();
             RoundVideo();
+            if (asking && show) questions.MarkSeen();
+        }
+
+        // The buttons under the title: with their tags when there is room, otherwise tighter and with a dot.
+        private void FitActions()
+        {
+            var buttons = new[] { aboutToggle, questionsToggle, messageTeacher };
+            var needed = new[] { aboutText.Length > 0, HasQuestions, Messages != null };
+            foreach (bool compact in new[] { false, true })
+            {
+                int width = 0;
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    buttons[i].Compact = compact;
+                    buttons[i].Fit();
+                    if (needed[i]) width += buttons[i].Width + buttons[i].Margin.Horizontal;
+                }
+                if (width <= actions.ClientSize.Width) break;
+            }
+            foreach (var button in buttons) button.Invalidate();
+        }
+
+        // ---------- Announcements, mini courses and messages ----------
+
+        /// <summary>A failure as text for the viewer, or null when the update screen has taken over.</summary>
+        private string Problem(Exception error)
+        {
+            return shuttingDown || RequireUpdate(error) ? null : ErrorText(error);
+        }
+
+        /// <summary>The window of a new course, only while nothing plays. The site is told at once, so it never opens a second time.</summary>
+        private void Announce(Dictionary<string, object> item, Dictionary<string, object> response)
+        {
+            if (lesson != null || mini.Visible || full || announcement != null || chat != null || WindowState == FormWindowState.Minimized) return;
+            var _ = service.Announcement(PlayerService.Number(item, "course"), false);
+            Image backdrop = null;
+            try
+            {
+                backdrop = new Bitmap(ClientSize.Width, ClientSize.Height);
+                root.DrawToBitmap((Bitmap) backdrop, new Rectangle(Point.Empty, ClientSize));
+            }
+            catch (Exception) { }
+            announcement = new AnnouncementView(service, item, backdrop, watch =>
+            {
+                CloseAnnouncement();
+                // From now on it stays in the list above the courses.
+                announced.Insert(0, item);
+                if (announced.Count > 3) announced.RemoveRange(3, announced.Count - 3);
+                catalog.Show(response, announced, service);
+                catalog.Mark(lesson);
+                if (watch) OpenAnnounced(item);
+            });
+            Controls.Add(announcement);
+            announcement.BringToFront();
+            announcement.LayoutCard();
+            root.Enabled = false;
+            announcement.Focus();
+        }
+
+        private void CloseAnnouncement()
+        {
+            if (announcement == null) return;
+            var view = announcement;
+            announcement = null;
+            root.Enabled = true;
+            Controls.Remove(view);
+            // Its own button may still be handling the click.
+            BeginInvoke(new Action(view.Dispose));
+        }
+
+        private void OpenAnnounced(Dictionary<string, object> item)
+        {
+            var told = service.Announcement(PlayerService.Number(item, "course"), true);
+            var _ = OpenMini(PlayerService.Text(item, "token"));
+        }
+
+        /// <summary>Shows a free mini course in place of the course list, and opens its first lesson.</summary>
+        private async Task OpenMini(string token)
+        {
+            if (service == null || updateRequired) return;
+            int request = ++miniRequest;
+            StopPlayback();
+            lesson = null;
+            catalog.Mark(null);
+            ShowLesson(null);
+            SetPlayerButtons(false);
+            ShowMessage("در حال دریافت مینی‌دوره…", false);
+            mini.Say("در حال دریافت مینی‌دوره…", false, null);
+            courseList.Visible = false;
+            mini.Visible = true;
+            try
+            {
+                var found = await service.Mini(token);
+                if (request != miniRequest || shuttingDown || updateRequired) return;
+                var first = mini.Show(service, found);
+                if (first != null) await OpenLesson(first);
+                else ShowMessage("این مینی‌دوره هنوز قسمتی ندارد.", false);
+            }
+            catch (Exception error)
+            {
+                if (request != miniRequest) return;
+                string reason = Problem(error);
+                if (reason == null) return;
+                mini.Say(reason, true, () => { var _ = OpenMini(token); });
+                ShowMessage(reason, true);
+            }
+        }
+
+        private void LeaveMini()
+        {
+            miniRequest++;
+            StopPlayback();
+            lesson = null;
+            ShowLesson(null);
+            SetPlayerButtons(false);
+            ShowMessage("یک قسمت را از فهرست دوره‌ها انتخاب کن.", false);
+            mini.Visible = false;
+            courseList.Visible = true;
+        }
+
+        private void OpenChat(Dictionary<string, object> course)
+        {
+            var messages = PlayerService.Part(course, "messages");
+            if (messages == null || service == null || updateRequired) return;
+            long id = PlayerService.Number(course, "id");
+            if (chat != null && chatCourse == id) { chat.Activate(); return; }
+            if (chat != null) chat.Close();
+            var window = new ChatForm(service, id, PlayerService.Text(course, "title"), PlayerService.Yes(messages, "on"), Problem, () =>
+            {
+                messages["fresh"] = false;
+                // The list may have been refreshed since the window opened.
+                if (shown != null && PlayerService.Number(Course(shown), "id") == id && Messages != null) Messages["fresh"] = false;
+                catalog.ShowFresh();
+                LayoutAbout();
+            }) { Icon = Icon };
+            chat = window;
+            chatCourse = id;
+            window.FormClosed += (sender, args) => { if (chat == window) chat = null; };
+            var area = Screen.FromControl(this).WorkingArea;
+            window.Location = new Point(Math.Max(area.X, Math.Min(area.Right - window.Width, Left + (Width - window.Width) / 2)),
+                Math.Max(area.Y, Math.Min(area.Bottom - window.Height, Top + (Height - window.Height) / 2)));
+            window.Show(this);
+        }
+
+        private void OpenLink(string address)
+        {
+            Uri link;
+            if (Uri.TryCreate(address, UriKind.Absolute, out link) && (link.Scheme == Uri.UriSchemeHttps || link.Scheme == Uri.UriSchemeHttp))
+                OpenBrowser(link.AbsoluteUri);
         }
 
         // Keeps "@id", phone numbers and links in their own left-to-right order inside the Persian label.
@@ -622,7 +891,8 @@ namespace Videro.Windows
             if (updateRequired) return;
             StopPlayback();
             lesson = item;
-            catalog.Mark(item);
+            catalog.Mark(IsMini(item) ? null : item);
+            mini.Mark(item);
             ShowLesson(item);
             SetPlayerButtons(false);
             ShowMessage("در حال دریافت قسمت…", false);
@@ -634,7 +904,8 @@ namespace Videro.Windows
             try
             {
                 long id = long.Parse(PlayerService.Text(item, "id"), CultureInfo.InvariantCulture);
-                var response = await service.Lesson(id, cancellation, true);
+                string token = PlayerService.Text(item, "mini_token");
+                var response = await service.Lesson(id, token, cancellation, true);
                 if (playback != current || shuttingDown) return;
                 string kind = PlayerService.Text(response, "kind");
                 if (kind == "text")
@@ -669,7 +940,7 @@ namespace Videro.Windows
                     if (state != "ready") throw new IOException(state == "processing" ?
                         "ویدئو هنوز در حال آماده‌سازی است. چند دقیقهٔ دیگر دوباره امتحان کن." : "آماده‌سازی این ویدئو ناموفق بود.");
                     stage = "اتصال به سرور ویدئو";
-                    newRelay = await HlsRelay.Start(service, id, response, cancellation);
+                    newRelay = await HlsRelay.Start(service, id, token, response, cancellation);
                     source = newRelay.Url;
                 }
                 else
@@ -697,7 +968,8 @@ namespace Videro.Windows
                 ApplyAudio();
                 ApplySpeed();
                 if (!player.Run("loadfile", source, "replace")) throw new IOException("موتور پخش نتوانست فایل را باز کند.");
-                lessonId = id;
+                // Watching a mini course needs no license, so it has no watch time either.
+                lessonId = token.Length > 0 ? 0 : id;
                 startedAt = DateTime.UtcNow;
                 play.Enabled = true;
                 ShowMessage("در حال شروع پخش…", false);
@@ -832,7 +1104,7 @@ namespace Videro.Windows
             if (!pingStarted)
             {
                 pingStarted = true;
-                if (service != null) { var _ = service.Ping(lessonId, 0, true); }
+                if (service != null && lessonId != 0) { var _ = service.Ping(lessonId, 0, true); }
             }
             if (watched >= 60) SendWatchTime();
         }
@@ -868,7 +1140,6 @@ namespace Videro.Windows
             sidebar.Visible = !full;
             body.ColumnStyles[0].Width = full ? 0 : 340;
             body.Padding = full ? Padding.Empty : new Padding(12);
-            ((TableLayoutPanel) videoBox.Parent).RowStyles[1].Height = full ? 0 : 96;
             info.Visible = !full;
             LayoutAbout();
             FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
@@ -989,13 +1260,6 @@ namespace Videro.Windows
             if (value <= 0 || double.IsNaN(value) || value > 86400 * 10) return "0:00";
             var time = TimeSpan.FromSeconds(value);
             return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
-        }
-
-        private static string Persian(int value)
-        {
-            char[] digits = value.ToString(CultureInfo.InvariantCulture).ToCharArray();
-            for (int i = 0; i < digits.Length; i++) digits[i] = (char) ('۰' + (digits[i] - '0'));
-            return new string(digits);
         }
 
         private static string ErrorText(Exception error, string stage = "اتصال به سرور")

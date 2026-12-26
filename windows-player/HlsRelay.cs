@@ -19,6 +19,7 @@ namespace Videro.Windows
         private static readonly Regex Segment = new Regex(@"\Asegment-[0-9]+[.]ts\z");
         private readonly PlayerService service;
         private readonly long lesson;
+        private readonly string token; // the mini course it plays from, or empty for a lesson opened by a license
         private readonly Uri playlist;
         private readonly string asset;
         private readonly long offlineUntil;
@@ -36,10 +37,11 @@ namespace Videro.Windows
         public string LastFailure { get { return Volatile.Read(ref lastFailure); } }
         public ApiError UpdateFailure { get { return Volatile.Read(ref updateFailure); } }
 
-        private HlsRelay(PlayerService service, long lesson, Dictionary<string, object> grant)
+        private HlsRelay(PlayerService service, long lesson, string token, Dictionary<string, object> grant)
         {
             this.service = service;
             this.lesson = lesson;
+            this.token = token;
             playlist = VideoUri(PlayerService.Text(grant, "playlist"));
             Match match = PlaylistPath.Match(playlist.AbsolutePath);
             if (!match.Success || match.Index != 0) throw new IOException("مسیر فهرست پخش معتبر نیست.");
@@ -49,10 +51,10 @@ namespace Videro.Windows
                 ? PlayerService.Number(grant, "offline_until") : 0;
         }
 
-        public static async Task<HlsRelay> Start(PlayerService service, long lesson, Dictionary<string, object> grant,
+        public static async Task<HlsRelay> Start(PlayerService service, long lesson, string token, Dictionary<string, object> grant,
             CancellationToken cancellation)
         {
-            var relay = new HlsRelay(service, lesson, grant);
+            var relay = new HlsRelay(service, lesson, token, grant);
             try
             {
                 if (relay.offlineUntil > 0)
@@ -118,7 +120,7 @@ namespace Videro.Windows
             try
             {
                 if (force || clock.ElapsedMilliseconds >= Interlocked.Read(ref renewAt))
-                    await Authorize(await service.Lesson(lesson, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
+                    await Authorize(await service.Lesson(lesson, token, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
             }
             finally { authorizing.Release(); }
         }

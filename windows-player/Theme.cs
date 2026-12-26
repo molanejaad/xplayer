@@ -25,6 +25,9 @@ namespace Videro.Windows
         public static readonly Color Muted = ColorTranslator.FromHtml("#646b85");
         public static readonly Color Faint = ColorTranslator.FromHtml("#9aa0b6");
         public static readonly Color Red = ColorTranslator.FromHtml("#cf2e3e");
+        public static readonly Color Green = ColorTranslator.FromHtml("#0c8a5c");
+        public static readonly Color Green50 = ColorTranslator.FromHtml("#e8f6ef");
+        public static readonly Color Amber50 = ColorTranslator.FromHtml("#fff6e0");
 
         // Vazirmatn, the site's font, is built into the program (assets/fonts, SIL Open Font License).
         // Tahoma, which every Windows has, is the fallback.
@@ -99,6 +102,45 @@ namespace Videro.Windows
             return path;
         }
 
+        /// <summary>Persian digits for display.</summary>
+        public static string Fa(long value) { return Fa(value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+
+        public static string Fa(string value)
+        {
+            var text = value.ToCharArray();
+            for (int i = 0; i < text.Length; i++) if (text[i] >= '0' && text[i] <= '9') text[i] = (char) ('۰' + text[i] - '0');
+            return new string(text);
+        }
+
+        private static readonly string[] Months = { "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند" };
+
+        /// <summary>"۵ دی ۱۴۰۵" for a moment in Unix seconds.</summary>
+        public static string Day(long seconds)
+        {
+            var day = DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime;
+            var calendar = new System.Globalization.PersianCalendar();
+            return Fa(calendar.GetDayOfMonth(day)) + " " + Months[calendar.GetMonth(day) - 1] + " " + Fa(calendar.GetYear(day));
+        }
+
+        /// <summary>The green «جواب تازه» tag, with its right edge at <paramref name="right"/>. Returns its left edge.</summary>
+        public static int FreshTag(Graphics g, int right, int middle)
+        {
+            const string label = "جواب تازه";
+            using (var font = Font(7.5f, FontStyle.Bold))
+            {
+                int width = TextRenderer.MeasureText(label, font).Width + 12;
+                var tag = new RectangleF(right - width, middle - 10, width, 20);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = Rounded(tag, 10))
+                using (var brush = new SolidBrush(Green50)) g.FillPath(brush, path);
+                TextRenderer.DrawText(g, label, font, Rectangle.Round(tag), Green, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.RightToLeft | TextFormatFlags.SingleLine);
+                return right - width;
+            }
+        }
+
+        public const int FreshTagWidth = 74;
+
         /// <summary>The Videro logo, built into the program.</summary>
         public static Image Logo(bool light)
         {
@@ -171,6 +213,7 @@ namespace Videro.Windows
         public Color Edge = Color.Empty;
         public int Radius = 10;
         public Glyph Icon;
+        private bool fresh;
         private bool hover;
         private bool down;
 
@@ -200,6 +243,22 @@ namespace Videro.Windows
             return new FlatButton { Icon = icon, Text = text, AccessibleName = name, Fill = Color.FromArgb(22, 255, 255, 255),
                 HoverFill = Color.FromArgb(46, 255, 255, 255), Edge = Color.FromArgb(31, 255, 255, 255), Radius = 9,
                 Size = new Size(text.Length == 0 ? 38 : 58, 34), Font = Theme.Font(8.5f, FontStyle.Bold) };
+        }
+
+        /// <summary>Shows the «جواب تازه» tag beside the text.</summary>
+        public bool Fresh
+        {
+            get { return fresh; }
+            set { fresh = value; Invalidate(); }
+        }
+
+        /// <summary>A green dot in place of the tag, where the row has no room for it.</summary>
+        public bool Compact;
+
+        /// <summary>Makes the button as wide as its text and tag.</summary>
+        public void Fit()
+        {
+            Width = TextRenderer.MeasureText(Text, Font).Width + (Compact ? 20 : 30) + (!fresh ? 0 : Compact ? 12 : Theme.FreshTagWidth + 8);
         }
 
         protected override AccessibleObject CreateAccessibilityInstance()
@@ -250,6 +309,21 @@ namespace Videro.Windows
             }
             if (Text.Length > 0)
             {
+                if (fresh)
+                {
+                    // The text on the right, the tag on its left, both together in the middle.
+                    int words = TextRenderer.MeasureText(Text, Font).Width;
+                    int start = (Width + words + (Compact ? 12 : Theme.FreshTagWidth + 8)) / 2;
+                    if (!Compact) Theme.FreshTag(g, start - words - 8, Height / 2);
+                    else
+                    {
+                        using (var ring = new SolidBrush(Color.White)) g.FillEllipse(ring, start - words - 12, Height / 2 - 6, 12, 12);
+                        using (var dot = new SolidBrush(Theme.Green)) g.FillEllipse(dot, start - words - 10, Height / 2 - 4, 8, 8);
+                    }
+                    TextRenderer.DrawText(g, Text, Font, new Rectangle(start - words, 0, words, Height), ink, TextFormatFlags.HorizontalCenter |
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.RightToLeft);
+                    return;
+                }
                 var area = new Rectangle((int) textLeft, 0, Width - (int) textLeft, Height);
                 TextRenderer.DrawText(g, Text, Font, area, ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.SingleLine | (RightToLeft == RightToLeft.Yes ? TextFormatFlags.RightToLeft : 0));

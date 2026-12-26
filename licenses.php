@@ -397,7 +397,7 @@ function viewerCourses(string $browser, array $access): array
         $chapters = query('SELECT * FROM chapters WHERE course_id=? AND free_token IS NULL ORDER BY position,id', [$course['id']])->fetchAll();
         $course['chapters'] = [];
         foreach ($chapters as $chapter) {
-            $lessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id',
+            $lessons = query('SELECT id,title,description,kind' . (databaseUpgradeError() ? '' : ',questions') . ' FROM lessons WHERE chapter_id=? ORDER BY position,id',
                 [$chapter['id']])->fetchAll();
             $chapter['lessons'] = array_values(array_filter($lessons, static fn(array $lesson): bool =>
                 !empty($access[$lesson['id']]['can_play']) || !empty($access[$lesson['id']]['show_locked'])));

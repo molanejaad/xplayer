@@ -33,6 +33,7 @@ final class HlsCacheStream implements AutoCloseable {
     private final VideoCache cache;
     private final long course;
     private final long lesson;
+    private final String token;
     private final String path = "/" + UUID.randomUUID().toString() + "/";
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(3, 3, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(8));
@@ -48,15 +49,13 @@ final class HlsCacheStream implements AutoCloseable {
     private String cookie;
     private final long offlineUntil;
 
-    HlsCacheStream(NativeApi api, VideoCache cache, long course, long lesson, JSONObject grant) throws Exception {
-        this(api, cache, course, lesson, grant, false);
-    }
-
-    HlsCacheStream(NativeApi api, VideoCache cache, long course, long lesson, JSONObject grant, boolean offline) throws Exception {
+    /** @param token the mini course the lesson is played from, or empty for a lesson opened by a license */
+    HlsCacheStream(NativeApi api, VideoCache cache, long course, long lesson, String token, JSONObject grant, boolean offline) throws Exception {
         this.api = api;
         this.cache = cache;
         this.course = course;
         this.lesson = lesson;
+        this.token = token;
         playlist = videoUrl(grant.getString("playlist"));
         Matcher match = PLAYLIST.matcher(playlist.getPath());
         if (!match.matches()) throw new IOException("آدرس فهرست پخش معتبر نیست.");
@@ -128,7 +127,7 @@ final class HlsCacheStream implements AutoCloseable {
     }
 
     synchronized void refresh() throws Exception {
-        if (!closed && renewalDue()) authorize(api.lesson(lesson));
+        if (!closed && renewalDue()) authorize(api.lesson(lesson, token));
     }
 
     private static URL videoUrl(String value) throws Exception {
@@ -150,7 +149,7 @@ final class HlsCacheStream implements AutoCloseable {
         if (!session.getPath().equals("/hls/" + asset + "/session")) throw new IOException("مسیر مجوز معتبر نیست.");
         HttpURLConnection conn = NativeApi.connect(session);
         try {
-            NativeApi.writeBody(conn, "text/plain", grant.getString("token"));
+            NativeApi.writeBody(conn, "text/plain", grant.getString("token").getBytes(java.nio.charset.StandardCharsets.UTF_8));
             int status = conn.getResponseCode();
             if (status != 204) throw new NativeApi.HttpFailure(status, "مجوز پخش صادر نشد.");
             String header = conn.getHeaderField("Set-Cookie");
@@ -171,7 +170,7 @@ final class HlsCacheStream implements AutoCloseable {
             String current;
             synchronized (this) {
                 if (closed) throw new IOException("پخش بسته شده است.");
-                if (attempt > 0) authorize(api.lesson(lesson));
+                if (attempt > 0) authorize(api.lesson(lesson, token));
                 else refresh();
                 current = cookie;
             }
