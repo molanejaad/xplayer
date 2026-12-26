@@ -371,18 +371,32 @@ function textEditor(string $value = ''): void
     <?php
 }
 
+/** What the viewer can do about a course that is only shown to them: the teacher's message and its free mini course. */
+function lockedCourseOffer(array $course): void
+{
+    global $config;
+    $mini = databaseUpgradeError() ? null : announcementMinis((int) $course['id'])[0] ?? null;
+    ?>
+    <div class="locked-offer">
+        <p><?= trim((string) $course['contact']) !== '' ? '<bdi>' . e($course['contact']) . '</bdi>' : 'برای گرفتن این دوره با مدرس تماس بگیرید.' ?></p>
+        <?php if ($mini): ?><a class="button accent block" href="<?= e(miniPlayUrl($config, $mini['free_token'])) ?>"><?= icon('play', 16) ?>تماشای رایگان مینی‌دوره</a><?php endif; ?>
+    </div>
+    <?php
+}
+
 function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error, array $bar): void
 {
     global $config;
     ?>
     <aside class="playlist" aria-label="فهرست دوره‌ها" data-watch-catalog data-can-watch="<?= !$id || $playing ? '1' : '0' ?>">
         <?php announcementBar($config, $bar); ?>
-        <div class="playlist-head"><h2>دوره‌های من</h2><span class="muted"><?= fa(count($watchCourses)) ?> دوره</span></div>
+        <div class="playlist-head"><h2>دوره‌های من</h2><span class="muted"><?= fa(count(array_filter($watchCourses, static fn(array $course): bool => !$course['locked']))) ?> دوره</span></div>
         <?php if (!$watchCourses): ?><p class="playlist-empty">پس از فعال‌سازی کلید، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
         <div class="playlist-scroll" data-playlist-scroll>
         <?php foreach ($watchCourses as $course): ?>
-            <details class="watch-course" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
-                <summary><?= e($course['title']) ?></summary>
+            <details class="watch-course<?= $course['locked'] ? ' locked' : '' ?>" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
+                <summary><?php if ($course['locked']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>هنوز ندارید</small><?php else: ?><?= e($course['title']) ?><?php endif; ?></summary>
+                <?php if ($course['locked']) lockedCourseOffer($course); ?>
                 <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره</a>
                 <?php foreach ($course['chapters'] as $chapterIndex => $chapter): ?>
                     <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
@@ -1183,9 +1197,10 @@ if ($page === 'courses') {
             </fieldset>
             <fieldset class="grant-choice">
                 <legend>دسترسی</legend>
-                <label class="check"><input type="radio" name="access" value="locked" checked> بدون دسترسی؛ فقط نمایش با قفل</label>
+                <label class="check"><input type="radio" name="access" value="locked" checked> فقط نمایش با قفل؛ رایگان</label>
                 <small class="muted grant-hint">دانشجو فصل‌ها و قسمت‌ها را با قفل می‌بیند و با زدن روی هرکدام، «پیام قسمت‌های قفل‌شده» از تنظیمات دوره را می‌خواند<?= trim((string) $course['contact']) === '' ? '؛ این پیام هنوز نوشته نشده است' : '' ?>.</small>
                 <label class="check"><input type="radio" name="access" value="full"> دسترسی کامل به همهٔ قسمت‌ها</label>
+                <small class="muted grant-hint">لایسنس‌هایی که این دوره را فقط با قفل نشان می‌دهند هم باز می‌شوند.</small>
             </fieldset>
             <p class="grant-preview" role="status" data-grant-preview>در حال شمارش لایسنس‌ها…</p>
             <div class="modal-actions"><button class="accent" data-grant-submit disabled>افزودن دوره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
@@ -1307,6 +1322,7 @@ if ($page === 'courses') {
                 <legend>تنظیمات بیشتر</legend>
                 <label>پخش آفلاین در اپ‌ها (روز)<input name="offline_days" type="number" min="0" max="30" required value="<?= (int) $licenseDefaults['offline_days'] ?>"><small>۰ یعنی پخش همیشه به اینترنت نیاز دارد.</small></label>
                 <label class="check"><input type="checkbox" name="enabled"<?= checked((bool) $licenseDefaults['enabled']) ?>> لایسنس‌های دسته‌ای از همان اول فعال باشند</label>
+                <label class="check"><input type="checkbox" name="show_other_courses"<?= checked((bool) $licenseDefaults['show_other_courses']) ?>> <span>بقیهٔ دوره‌هایم را قفل‌شده نشان بده <small class="muted">· رایگان؛ برای هر لایسنس تازه، حتی از فروشگاه</small></span></label>
             </fieldset>
             <div class="modal-actions"><button class="accent">ذخیرهٔ پیش‌فرض‌ها</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
         </form>
@@ -1347,7 +1363,7 @@ if ($page === 'courses') {
                         <div>
                             <a class="license-name" href="?page=license&amp;id=<?= (int) $item['id'] ?>"><?= e($item['label']) ?></a>
                             <div class="license-meta">
-                                <span><?= fa((int) $item['course_count']) ?> دوره</span>
+                                <span><?= fa((int) $item['course_count']) ?> دوره<?= (int) $item['locked_count'] ? ' · ' . fa((int) $item['locked_count']) . ' قفل‌شده' : '' ?></span>
                                 <?php foreach (batchSplit($item['tag'] ?? '') as $tag): ?>
                                     <a class="badge license-tag" data-color="<?= e(LICENSE_TAG_COLORS[$tag] ?? '') ?>" href="?page=licenses&amp;q=<?= e(rawurlencode($tag)) ?>"><?= e($tag) ?></a>
                                 <?php endforeach; ?>
@@ -1409,26 +1425,33 @@ if ($page === 'courses') {
 
                 <section class="card form-section">
                     <h2><span class="step">۲</span>دسترسی به دوره‌ها</h2>
-                    <p class="muted">برای هر دوره یکی را انتخاب کنید. یک لایسنس می‌تواند چند دوره را باز کند.</p>
+                    <p class="muted">برای هر دوره مشخص کنید خریدار چه می‌بیند. یک لایسنس می‌تواند چند دوره را باز کند.</p>
+                    <?php if (!$license && count($courses) > 1): ?>
+                        <label class="switch show-others"><input type="hidden" name="other_courses_choice" value="1"><input type="checkbox" name="show_other_courses" data-show-others<?= checked((bool) $licenseDefaults['show_other_courses']) ?>><span class="switch-ui"></span>
+                            <span><b>بقیهٔ دوره‌هایم را قفل‌شده نشان بده</b><small>رایگان است و خریدار می‌فهمد چه دوره‌های دیگری دارید. این انتخاب برای لایسنس‌های بعدی، صدور دسته‌ای و فروشگاه هم می‌ماند.</small></span></label>
+                    <?php endif; ?>
                     <?php foreach ($courses as $course):
                         $courseId = (int) $course['id'];
                         $policy = $courseGrants[$courseId] ?? null;
                         $mode = $policy['mode'] ?? 'none';
+                        if ($policy && onlyLocked($policy) && $policy['locked_visibility'] === 'show' && !in_array('hidden', $policy['lesson_states'] ?? [], true)) $mode = 'locked';
                         $name = 'courses[' . $courseId . ']';
                         $lessonCount = array_sum(array_map(fn ($chapter) => count($chapter['lessons']), $course['chapters']));
                         $defaultVisibility = $policy['locked_visibility'] ?? 'show';
                     ?>
-                        <fieldset class="grant" data-grant data-title="<?= e($course['title']) ?>">
+                        <fieldset class="grant" data-grant data-title="<?= e($course['title']) ?>"<?= $lessonCount ? '' : ' data-empty' ?>>
                             <legend class="visually-hidden"><?= e($course['title']) ?></legend>
                             <div class="grant-head">
                                 <?= courseCover($config, $course, 'tiny') ?>
                                 <div class="grant-title"><?= e($course['title']) ?><small><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت</small></div>
-                                <div class="segmented" role="radiogroup" aria-label="دسترسی به <?= e($course['title']) ?>" data-grant-mode>
-                                    <?php foreach (['none' => 'بدون دسترسی', 'full' => 'کامل', 'selected' => 'انتخابی'] as $value => $text): ?>
-                                        <label><input type="radio" name="<?= $name ?>[mode]" value="<?= $value ?>"<?= checked($mode === $value) ?>><span><?= $text ?></span></label>
-                                    <?php endforeach; ?>
-                                </div>
                             </div>
+                            <div class="grant-modes" role="radiogroup" aria-label="دسترسی به <?= e($course['title']) ?>" data-grant-mode>
+                                <?php foreach (GRANT_MODES as $value => [$modeIcon, $text, $hint]): ?>
+                                    <label><input type="radio" name="<?= $name ?>[mode]" value="<?= $value ?>"<?= checked($mode === $value) ?>><span><b><?= icon($modeIcon, 16) ?><?= $text ?></b><small><?= $hint ?></small></span></label>
+                                <?php endforeach; ?>
+                            </div>
+                            <p class="grant-locked-note" data-grant-locked<?= $mode !== 'locked' ? ' hidden' : '' ?>><?= icon('lock', 16) ?><span><?= $lessonCount ? 'خریدار این دوره و سرفصل‌هایش را با قفل می‌بیند' : 'این دوره هنوز قسمتی ندارد؛ خریدار فعلاً فقط اسمش را با قفل می‌بیند' ?><?= !empty($course['mini']) ? ' و می‌تواند مینی‌دورهٔ رایگانش را تماشا کند' : '' ?>.
+                                <?= trim((string) $course['contact']) === '' ? 'برای اینکه بداند چطور بخرد، «پیام قسمت‌های قفل‌شده» را در' : '«پیام قسمت‌های قفل‌شده» را هم می‌خواند؛ متنش در' ?> <a href="?page=courses&amp;course=<?= $courseId ?>#course-settings" target="_blank" rel="noopener">تنظیمات همین دوره</a> <?= trim((string) $course['contact']) === '' ? 'بنویسید' : 'است' ?>.</span></p>
                             <p class="grant-full-note" data-grant-full<?= $mode !== 'full' ? ' hidden' : '' ?>><?= icon('check', 16) ?> کل دوره باز است، از جمله فصل‌ها و قسمت‌هایی که بعداً اضافه می‌کنید.</p>
                             <div class="grant-body" data-grant-selection<?= $mode !== 'selected' ? ' hidden' : '' ?>>
                                 <div class="grant-tools">
@@ -1541,8 +1564,8 @@ if ($page === 'courses') {
                     <label class="switch"><input type="checkbox" name="enabled"<?= checked((bool) ($license['enabled'] ?? true)) ?>><span class="switch-ui"></span><span>لایسنس فعال است</span></label>
                     <input type="hidden" name="complete" value="1">
                     <?php if (!$license && !$wallet['exempt'] && $wallet['free_licenses'] > 0): ?><p class="muted small-text">این لایسنس رایگان است. <?= fa((int) $wallet['free_licenses']) ?> لایسنس رایگان دارید.</p>
-                    <?php elseif (!$wallet['exempt']): ?><p class="muted small-text"><?= $license ? 'هر دورهٔ تازه روی این لایسنس ' . toman(LICENSE_COURSE_FEE)
-                        : 'هزینه: ' . toman(LICENSE_FEE) . ' با یک دوره و تا ' . fa(LICENSE_DEVICES) . ' دستگاه. هر دورهٔ اضافه ' . toman(LICENSE_COURSE_FEE) ?> از کیف پول کم می‌شود. موجودی: <?= (int) $wallet['balance'] < 0 ? 'بدهی ' : '' ?><?= toman((int) $wallet['balance']) ?></p><?php endif; ?>
+                    <?php elseif (!$wallet['exempt']): ?><p class="muted small-text"><?= $license ? 'هر دورهٔ تازه‌ای که روی این لایسنس باز کنید ' . toman(LICENSE_COURSE_FEE)
+                        : 'هزینه: ' . toman(LICENSE_FEE) . ' با یک دوره و تا ' . fa(LICENSE_DEVICES) . ' دستگاه. هر دورهٔ بازِ اضافه ' . toman(LICENSE_COURSE_FEE) ?> از کیف پول کم می‌شود. «فقط نمایش» رایگان است. موجودی: <?= (int) $wallet['balance'] < 0 ? 'بدهی ' : '' ?><?= toman((int) $wallet['balance']) ?></p><?php endif; ?>
                     <button class="accent block"><?= $license ? 'ذخیرهٔ تغییرات' : 'ساخت لایسنس' ?></button>
                     <?php if ($license): ?><p class="muted small-text">شناسه: <code dir="ltr"><?= e($license['public_id']) ?></code></p><?php endif; ?>
                 </div>
@@ -1577,7 +1600,7 @@ if ($page === 'courses') {
             <?php elseif ($id): ?>
                 <div class="card player-placeholder"><span class="placeholder-icon"><?= icon('lock', 30) ?></span><h1>این قسمت برای شما باز نیست</h1><p>برای دسترسی، با مدرس دوره تماس بگیرید.</p></div>
             <?php elseif ($activeCourse): ?>
-                <div class="card reading-card"><p class="eyebrow">دربارهٔ دوره</p><h1><?= e($activeCourse['title']) ?></h1><p><?= e($activeCourse['description']) ?></p></div>
+                <div class="card reading-card"><p class="eyebrow">دربارهٔ دوره</p><h1><?= e($activeCourse['title']) ?></h1><p><?= e($activeCourse['description']) ?></p><?php if ($activeCourse['locked']) lockedCourseOffer($activeCourse); ?></div>
             <?php else: ?>
                 <div class="card player-placeholder">
                     <span class="placeholder-icon brand"><img src="assets/videro-mark.png" alt="" width="36" height="54"></span>

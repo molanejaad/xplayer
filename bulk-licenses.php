@@ -7,10 +7,9 @@ const LICENSE_BATCH_LIMIT = 100;
 
 function batchDefaults(int $publisher): array
 {
-    $current = row('SELECT web_device_limit,android_device_limit,windows_device_limit,total_device_limit,enabled,watermark_interval,
-        offline_days,watermark_options FROM publisher_license_defaults WHERE publisher_id=?', [$publisher]);
-    $current ??= ['web_device_limit' => 1, 'android_device_limit' => 1, 'windows_device_limit' => 1, 'total_device_limit' => 3,
+    $current = row('SELECT * FROM publisher_license_defaults WHERE publisher_id=?', [$publisher]) ?? ['web_device_limit' => 1, 'android_device_limit' => 1, 'windows_device_limit' => 1, 'total_device_limit' => 3,
         'enabled' => 1, 'watermark_interval' => 15, 'offline_days' => 0, 'watermark_options' => null];
+    $current += ['show_other_courses' => 0];
     // The watermark look every new license starts with: positions, edge margin and one text style.
     $saved = json_decode($current['watermark_options'] ?? 'null', true);
     $current['appearance'] = [
@@ -35,13 +34,21 @@ function saveLicenseDefaults(int $publisher): void
     if (!is_array($style)) throw new DomainException('ظاهر واترمارک معتبر نیست.');
     $appearance = markLayout() + ['style' => markStyle($style)];
     query('INSERT INTO publisher_license_defaults (publisher_id,device_limit,web_device_limit,android_device_limit,windows_device_limit,
-        total_device_limit,enabled,watermark_interval,offline_days,watermark_options) VALUES (?,?,?,?,?,?,?,?,?,?)
+        total_device_limit,enabled,watermark_interval,offline_days,watermark_options,show_other_courses) VALUES (?,?,?,?,?,?,?,?,?,?,?)
         ON DUPLICATE KEY UPDATE device_limit=VALUES(device_limit),web_device_limit=VALUES(web_device_limit),
         android_device_limit=VALUES(android_device_limit),windows_device_limit=VALUES(windows_device_limit),
         total_device_limit=VALUES(total_device_limit),enabled=VALUES(enabled),watermark_interval=VALUES(watermark_interval),
-        offline_days=VALUES(offline_days),watermark_options=VALUES(watermark_options)',
+        offline_days=VALUES(offline_days),watermark_options=VALUES(watermark_options),
+        show_other_courses=VALUES(show_other_courses)',
         [$publisher, max(1, $web), $web, $android, $windows, $total, (int) isset($_POST['enabled']), $interval, $offline,
-            json_encode($appearance, JSON_THROW_ON_ERROR)]);
+            json_encode($appearance, JSON_THROW_ON_ERROR), (int) isset($_POST['show_other_courses'])]);
+}
+
+/** Whether new licenses also show the publisher's other courses with a lock; the license form's switch is remembered. */
+function saveShowOtherCourses(int $publisher, bool $show): void
+{
+    query('INSERT INTO publisher_license_defaults (publisher_id,show_other_courses) VALUES (?,?)
+        ON DUPLICATE KEY UPDATE show_other_courses=VALUES(show_other_courses)', [$publisher, (int) $show]);
 }
 
 /** A new license, from the panel, a batch or the shop API, starts with the default offline days and watermark look. */
@@ -234,6 +241,7 @@ function lessonWatermark(int $lesson): ?array
  * Licenses that a course would be added to from its page: all of the publisher's licenses, the ones holding
  * any of some other courses, or the ones carrying a tag; optionally only those a viewer can use right now.
  * Returns the license ids still without the course and how many already have it (those are left as they are).
+ * When the course is to be opened, a license that only shows it with a lock doesn't have it yet.
  */
 function courseGrantTargets(int $publisher, int $course, array $input): array
 {
@@ -255,7 +263,7 @@ function courseGrantTargets(int $publisher, int $course, array $input): array
             throw new DomainException('حداقل یک دوره انتخاب کنید که دارندگانش این دوره را بگیرند.');
         }
         $filters[] = 'EXISTS (SELECT 1 FROM license_courses f WHERE f.license_id=n.id AND f.course_id IN (' .
-            implode(',', array_fill(0, count($chosen), '?')) . '))';
+            implode(',', array_fill(0, count($chosen), '?')) . ') AND ' . courseOpens('f') . ')';
         array_push($params, ...$chosen);
     }
     if (isset($input['dated'])) {
@@ -271,7 +279,8 @@ function courseGrantTargets(int $publisher, int $course, array $input): array
         if ($from !== null) { $filters[] = 'UNIX_TIMESTAMP(n.created_at)>=?'; $params[] = $from; }
         if ($to !== null) { $filters[] = 'UNIX_TIMESTAMP(n.created_at)<?'; $params[] = $to + 86400; }
     }
-    $rows = query('SELECT n.id, EXISTS (SELECT 1 FROM license_courses x WHERE x.license_id=n.id AND x.course_id=?) AS has_course
+    $rows = query('SELECT n.id, EXISTS (SELECT 1 FROM license_courses x WHERE x.license_id=n.id AND x.course_id=?' .
+        (($input['access'] ?? '') === 'full' ? ' AND ' . courseOpens('x') : '') . ') AS has_course
         FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id WHERE ' . implode(' AND ', $filters), $params)->fetchAll();
     $add = [];
     $already = 0;
@@ -331,14 +340,14 @@ function grantCourseToLicenses(int $publisher, int $course, array $input): int
     return transaction(function () use ($publisher, $course, $input, $access) {
         row('SELECT id FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher]);
         $ids = courseGrantTargets($publisher, $course, $input)['add'];
-        chargeCourseGrant($publisher, $course, $ids);
-        $added = 0;
+        if ($access === 'full') chargeCourseGrant($publisher, $course, $ids);
         foreach (array_chunk($ids, 500) as $chunk) {
             $values = [];
             foreach ($chunk as $id) array_push($values, $id, $course, (int) ($access === 'full'));
-            $added += query('INSERT IGNORE INTO license_courses (license_id,course_id,full_access,locked_visibility) VALUES ' .
-                implode(',', array_fill(0, count($chunk), "(?,?,?,'show')")), $values)->rowCount();
+            query('INSERT INTO license_courses (license_id,course_id,full_access,locked_visibility) VALUES ' .
+                implode(',', array_fill(0, count($chunk), "(?,?,?,'show')")) .
+                ' ON DUPLICATE KEY UPDATE full_access=GREATEST(license_courses.full_access,VALUES(full_access))', $values);
         }
-        return $added;
+        return count($ids);
     });
 }

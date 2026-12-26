@@ -194,6 +194,7 @@ CREATE TABLE IF NOT EXISTS publisher_license_defaults (
     offline_days TINYINT UNSIGNED NOT NULL DEFAULT 0,
     allow_recording BOOLEAN NOT NULL DEFAULT FALSE,
     watermark_options TEXT DEFAULT NULL,
+    show_other_courses BOOLEAN NOT NULL DEFAULT FALSE,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -373,4 +374,4 @@ CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5);

@@ -115,6 +115,20 @@ function normalizeLicense(array $input, bool $fullOnly = false): array
     return $normalized;
 }
 
+// What the license form offers for each course: icon, name and what it means for the buyer.
+const GRANT_MODES = [
+    'none' => ['eye-off', 'نمایش نده', 'خریدار اصلاً نمی‌بیند'],
+    'locked' => ['lock', 'فقط نمایش', 'می‌بیند، ولی قفل است'],
+    'full' => ['check', 'دسترسی کامل', 'همهٔ قسمت‌ها باز است'],
+    'selected' => ['layers', 'بخشی از دوره', 'خودتان انتخاب کنید'],
+];
+
+/** Whether a course of licensePolicy() is only shown with a lock (the PHP side of courseOpens()). */
+function onlyLocked(array $grant): bool
+{
+    return $grant['mode'] !== 'full' && !$grant['chapters'] && !$grant['lessons'];
+}
+
 function licenseForm(): array
 {
     $form = $_POST['courses'] ?? [];
@@ -129,7 +143,8 @@ function licenseForm(): array
         }
         $selected = $mode === 'selected';
         $courses[] = [
-            'id' => $id, 'mode' => $mode, 'locked_visibility' => $course['locked_visibility'] ?? 'show',
+            'id' => $id, 'mode' => $mode === 'locked' ? 'selected' : $mode, // seen with a lock: nothing of it is open
+            'locked_visibility' => $selected ? $course['locked_visibility'] ?? 'show' : 'show',
             'chapters' => $selected && is_array($course['chapters'] ?? null) ? array_keys($course['chapters']) : [],
             'lesson_states' => $selected ? ($course['lesson_states'] ?? []) : [],
         ];
@@ -166,8 +181,9 @@ function verifyPlatformLimits(int $licenseId, array $limits): void
 }
 
 // The caller owns the transaction, including checks for duplicate API orders.
-// It also takes the license's price from the wallet; a caller that sets options passes $settle=false and does that after them.
-function writeLicense(int $publisher, int $id, array $input, bool $settle = true): array
+// It also takes the license's price from the wallet. The panel's form passes $form=true: it sets options and settles after them,
+// and it names every course. Batches and the shop API name only the courses they open; the ones shown with a lock are added here.
+function writeLicense(int $publisher, int $id, array $input, bool $form = false): array
 {
     global $db;
     if (!$id) requirePlan($publisher);
@@ -217,6 +233,12 @@ function writeLicense(int $publisher, int $id, array $input, bool $settle = true
         if (!$license) {
             throw new DomainException('لایسنس یافت نشد.');
         }
+        if (!$form) {
+            $named = array_column($input['courses'], 'id');
+            foreach (licensePolicy($id) as $grant) {
+                if (onlyLocked($grant) && !in_array($grant['id'], $named)) $input['courses'][] = $grant;
+            }
+        }
         $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits($license);
         verifyPlatformLimits($id, $limits);
         $total = $input['total_device_limit'] ?? (int) $license['total_device_limit'];
@@ -235,6 +257,9 @@ function writeLicense(int $publisher, int $id, array $input, bool $settle = true
         $key = licenseKey($reference, true);
         // Whatever the request leaves out comes from the publisher's default license settings.
         $defaults = batchDefaults($publisher);
+        if (!$form && $defaults['show_other_courses']) {
+            array_push($input['courses'], ...lockedCourses($publisher, array_column($input['courses'], 'id')));
+        }
         $limits = ($input['device_limits'] ?? ['web' => $input['device_limit']]) + platformLimits($defaults);
         $total = $input['total_device_limit'] ?? (int) $defaults['total_device_limit'];
         query('INSERT INTO licenses (label,viewer_contact,device_limit,web_device_limit,android_device_limit,windows_device_limit,total_device_limit,enabled,publisher_id,key_hash,public_id,copy_ready)
@@ -259,8 +284,17 @@ function writeLicense(int $publisher, int $id, array $input, bool $settle = true
             query('INSERT INTO license_lesson_visibility VALUES (?,?,?)', [$id, $lesson, $state]);
         }
     }
-    if ($settle) settleLicense($publisher, $id);
+    if (!$form) settleLicense($publisher, $id);
     return ['id' => $id, 'public_id' => $reference, 'key' => $key];
+}
+
+/** The publisher's other courses as grants that open nothing. A course without any lesson yet is left out. */
+function lockedCourses(int $publisher, array $open): array
+{
+    $courses = query('SELECT c.id FROM courses c WHERE c.publisher_id=? AND EXISTS (SELECT 1 FROM lessons l JOIN chapters h ON h.id=l.chapter_id
+        WHERE h.course_id=c.id AND h.free_token IS NULL) ORDER BY c.id', [$publisher])->fetchAll(PDO::FETCH_COLUMN);
+    return array_map(static fn($course): array => ['id' => (int) $course, 'mode' => 'selected', 'locked_visibility' => 'show',
+        'chapters' => [], 'lessons' => [], 'excluded_lessons' => []], array_values(array_diff($courses, $open)));
 }
 
 function licensePolicy(int $id): array
@@ -353,7 +387,13 @@ function viewerCourses(string $browser, array $access): array
         LEFT JOIN license_options o ON o.license_id=n.id
         WHERE a.browser_hash=? AND " . platformAccessSql() . " AND " . VIEWER_LICENSE_CURRENT . " GROUP BY lc.course_id
     ) g ON g.course_id=c.id ORDER BY c.id DESC", [$browser])->fetchAll();
+    $open = query('SELECT DISTINCT lc.course_id FROM license_courses lc
+        JOIN licenses n ON n.id=lc.license_id AND n.enabled=1 JOIN activations a ON a.license_id=n.id
+        LEFT JOIN license_options o ON o.license_id=n.id
+        WHERE a.browser_hash=? AND ' . platformAccessSql() . ' AND ' . VIEWER_LICENSE_CURRENT . ' AND ' . courseOpens('lc'),
+        [$browser])->fetchAll(PDO::FETCH_COLUMN);
     foreach ($courses as &$course) {
+        $course['locked'] = !in_array($course['id'], $open); // only shown: the viewer doesn't have this course
         $chapters = query('SELECT * FROM chapters WHERE course_id=? AND free_token IS NULL ORDER BY position,id', [$course['id']])->fetchAll();
         $course['chapters'] = [];
         foreach ($chapters as $chapter) {
@@ -367,5 +407,6 @@ function viewerCourses(string $browser, array $access): array
         }
     }
     unset($course);
+    usort($courses, static fn(array $a, array $b): int => $a['locked'] <=> $b['locked']); // the viewer's own courses first
     return $courses;
 }

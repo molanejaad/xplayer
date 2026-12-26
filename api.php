@@ -140,7 +140,8 @@ try {
     }
     if ($resource === 'licenses' && $method === 'GET') {
         $license = apiLicense($publisher, $reference);
-        $courses = array_values(licensePolicy((int) $license['id']));
+        // The courses the buyer has; the ones only shown with a lock are the publisher's own advertising.
+        $courses = array_values(array_filter(licensePolicy((int) $license['id']), static fn(array $grant): bool => !onlyLocked($grant)));
         foreach ($courses as &$grant) {
             $grant['lesson_states'] = (object) array_replace(
                 array_fill_keys($grant['lessons'], 'play'), $grant['lesson_states']

@@ -642,22 +642,35 @@ a.license-tag { background: color-mix(in srgb, var(--tag-color, var(--navy)) 9%,
 .access-summary .summary-item { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 10px; background: #f6f7fb; line-height: 1.6; }
 .access-summary .summary-item b { color: var(--navy); }
 .access-summary .summary-item.full { background: var(--green-50); }
+.access-summary .summary-item.locked { background: var(--orange-50); }
 .access-summary .summary-item small { display: block; color: var(--muted); }
 
 .grant { border: 1px solid var(--line); border-radius: 16px; background: #fff; overflow: hidden; transition: border-color .2s, box-shadow .2s; }
 .grant:has([data-grant-mode] input[value="full"]:checked) { border-color: #a8dcc4; box-shadow: 0 0 0 3px #0c8a5c14; }
+.grant:has([data-grant-mode] input[value="locked"]:checked) { border-color: #ffbf96; box-shadow: 0 0 0 3px #ff5a0012; }
 .grant:has([data-grant-mode] input[value="selected"]:checked) { border-color: var(--navy-100); box-shadow: 0 0 0 3px #1b2b7812; }
 .grant-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; flex-wrap: wrap; }
 .grant-title { display: grid; flex: 1; min-width: 140px; font-weight: 700; color: var(--navy); line-height: 1.5; }
 .grant-title small { color: var(--muted); font-weight: 400; }
-.segmented { display: inline-flex; padding: 4px; border-radius: 12px; background: #eef0f6; }
-.segmented label { display: block; cursor: pointer; font-weight: 600; font-size: .85rem; }
-.segmented input { position: absolute; opacity: 0; pointer-events: none; }
-.segmented span { display: block; padding: 6px 14px; border-radius: 9px; color: var(--muted); white-space: nowrap; transition: background .15s, color .15s; }
-.segmented label:hover span { color: var(--navy); }
-.segmented input:checked + span { background: #fff; color: var(--navy); box-shadow: 0 1px 3px #0c1a5a29; }
-.segmented label:nth-child(2) input:checked + span { background: var(--green); color: #fff; }
-.segmented input:focus-visible + span { outline: 3px solid #ff5a0066; }
+.grant-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 0 16px 14px; }
+@media (max-width: 1360px) { .grant-modes { grid-template-columns: 1fr 1fr; } }
+.grant-modes label { display: grid; cursor: pointer; }
+.grant-modes input { position: absolute; opacity: 0; pointer-events: none; }
+.grant-modes label > span { display: grid; align-content: start; gap: 2px; padding: 9px 11px; border: 1.5px solid var(--line); border-radius: 12px; line-height: 1.7; transition: background .15s, border-color .15s; }
+.grant-modes b { display: flex; align-items: center; gap: 6px; color: var(--navy); font-size: .87rem; font-weight: 700; }
+.grant-modes b .icon { flex-shrink: 0; }
+.grant-modes small { color: var(--muted); font-size: .76rem; font-weight: 400; }
+.grant-modes label:hover > span { border-color: var(--line-strong); }
+.grant-modes input:checked + span { border-color: var(--navy); background: var(--navy-50); }
+.grant-modes input[value="locked"]:checked + span { border-color: var(--orange); background: var(--orange-50); }
+.grant-modes input[value="full"]:checked + span { border-color: var(--green); background: var(--green-50); }
+.grant-modes input:focus-visible + span { outline: 3px solid #ff5a0066; }
+.show-others { align-items: flex-start; padding: 14px 16px; border: 1px solid #ffbf96; border-radius: 16px; background: var(--orange-50); }
+.show-others b { display: block; color: var(--navy); }
+.show-others small { display: block; color: var(--muted); font-size: .82rem; font-weight: 400; line-height: 1.8; }
+.grant-locked-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 16px 14px; padding: 10px 14px; border-radius: 11px; background: var(--orange-50); color: #8a3a08; font-size: .85rem; line-height: 1.8; }
+.grant-locked-note .icon { flex-shrink: 0; margin-top: 4px; }
+.grant-locked-note a { color: var(--navy); font-weight: 600; text-decoration: underline; }
 .grant-full-note { display: flex; align-items: center; gap: 8px; margin: 0 16px 14px; padding: 10px 14px; border-radius: 11px; background: var(--green-50); color: #075c3d; font-size: .88rem; font-weight: 500; }
 .grant-body { display: grid; gap: 10px; padding: 14px 16px 16px; background: #f8f9fc; border-top: 1px solid var(--line); }
 .grant-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
@@ -789,6 +802,12 @@ select[multiple] { min-height: 120px; padding: 6px; background-image: none; }
 .watch-course > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-weight: 700; color: var(--navy); }
 .watch-course > summary::after, .watch-chapter > summary::after { content: ""; width: 7px; height: 7px; border: solid var(--faint); border-width: 0 0 2px 2px; transform: rotate(-45deg); transition: transform .2s; flex-shrink: 0; }
 .watch-course[open] > summary::after, .watch-chapter[open] > summary::after { transform: rotate(135deg); }
+.watch-course.locked > summary { justify-content: flex-start; color: var(--muted); }
+.watch-course.locked > summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.watch-course.locked > summary > small { flex-shrink: 0; padding: 1px 9px; border-radius: 100px; background: var(--orange-50); color: #a83f00; font-size: .74rem; font-weight: 600; }
+.locked-offer { display: grid; gap: 10px; margin: 2px 8px 10px; }
+.locked-offer p { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--orange-50); color: #8a3a08; font-size: .86rem; line-height: 1.9; overflow-wrap: anywhere; white-space: pre-line; }
+.reading-card .locked-offer { margin: 16px 0 0; max-width: 440px; }
 .course-info { display: inline-block; margin: 0 12px 6px; font-size: .8rem; font-weight: 600; }
 .watch-chapter { margin: 2px 0; border-radius: 11px; background: #fff; }
 .watch-chapter > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; font-weight: 600; font-size: .88rem; color: var(--text); }
@@ -1086,9 +1105,6 @@ video { display: block; width: 100%; background: #000; }
     .page-head .actions { width: 100%; }
     .page-head .actions > * { flex: 1; }
     .kind-picker small { display: none; }
-    .segmented { width: 100%; }
-    .segmented label { flex: 1; text-align: center; }
-    .segmented span { padding-inline: 6px; }
     .grant-lesson, .grant-lessons > summary { padding-inline-start: 14px; }
     .license-card { padding: 14px; }
     .row-actions .license-action:not(.icon-button) { padding-inline: 10px; }

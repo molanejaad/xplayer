@@ -164,7 +164,7 @@ function crmTeacher(int $id): ?array
             (SELECT COALESCE(-SUM(amount),0) FROM wallet_entries WHERE publisher_id=? AND kind IN " . CRM_USED_KINDS . ") used,
             (SELECT COUNT(*) FROM publisher_api_keys WHERE publisher_id=?) shop", array_fill(0, 7, $id)),
         'courses' => query("SELECT c.id,c.title,COUNT(l.id) lessons,COALESCE(SUM(l.size_bytes),0) bytes,
-            (SELECT COUNT(*) FROM license_courses lc WHERE lc.course_id=c.id) licenses
+            (SELECT COUNT(*) FROM license_courses lc WHERE lc.course_id=c.id AND " . courseOpens('lc') . ") licenses
             FROM courses c LEFT JOIN chapters h ON h.course_id=c.id LEFT JOIN lessons l ON l.chapter_id=h.id
             WHERE c.publisher_id=? GROUP BY c.id,c.title ORDER BY c.id DESC LIMIT 50", [$id])->fetchAll(),
         'payments' => query('SELECT * FROM wallet_payments WHERE publisher_id=? ORDER BY id DESC LIMIT 8', [$id])->fetchAll(),

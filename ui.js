@@ -1214,6 +1214,7 @@ if (licenseForm) {
         const mode = modeOf(group);
         const selection = group.querySelector('[data-grant-selection]');
         group.querySelector('[data-grant-full]').hidden = mode !== 'full';
+        group.querySelector('[data-grant-locked]').hidden = mode !== 'locked';
         selection.hidden = mode !== 'selected';
         const fallback = group.querySelector('[data-grant-visibility]').value === 'hide' ? 'hidden' : 'locked';
         group.querySelector('[data-grant-visibility]').disabled = selection.hidden;
@@ -1234,22 +1235,30 @@ if (licenseForm) {
     };
     const describe = () => {
         const items = [];
+        const locked = [];
+        let open = 0;
         for (const group of licenseForm.querySelectorAll("[data-grant]")) {
             const mode = modeOf(group);
             const title = escapeHtml(group.dataset.title);
             if (mode === "full") items.push(`<div class="summary-item full"><span>✓</span><span><b>${title}</b><small>دسترسی کامل</small></span></div>`);
+            if (mode === "full") open++;
+            if (mode === "locked") locked.push(title);
             if (mode === "selected") {
                 const chapters = group.querySelectorAll("[data-grant-chapter-all]:checked").length;
                 const lessons = [...group.querySelectorAll("[data-grant-chapter]")]
                     .filter((chapter) => !chapter.querySelector("[data-grant-chapter-all]").checked)
                     .reduce((sum, chapter) => sum + chapter.querySelectorAll("[data-grant-play]:checked").length, 0);
+                if (chapters || lessons) open++;
                 const bits = [];
                 if (chapters) bits.push(`${chapters.toLocaleString("fa-IR")} فصل کامل`);
                 if (lessons) bits.push(`${lessons.toLocaleString("fa-IR")} قسمت`);
                 items.push(`<div class="summary-item"><span>◐</span><span><b>${title}</b><small>${bits.length ? bits.join(" + ") : "هنوز چیزی انتخاب نشده"}</small></span></div>`);
             }
         }
-        summary.innerHTML = items.length ? items.join("") : "<div class=\"summary-item\">هنوز دوره‌ای انتخاب نشده است.</div>";
+        summary.innerHTML = (items.length ? items.join("") : "<div class=\"summary-item\">هنوز دوره‌ای برای خریدار باز نشده است.</div>") + (locked.length ?
+            `<div class="summary-item locked"><span>${licenseForm.querySelector('[data-grant-locked] .icon').outerHTML}</span><span><b>فقط نمایش · رایگان</b><small>${locked.join('، ')}</small></span></div>` : '');
+        const first = licenseForm.querySelector('[data-grant-mode] input');
+        if (first && licenseForm.elements.id.value === '0') first.setCustomValidity(open ? '' : 'حداقل یک دوره را برای خریدار باز کنید.');
     };
     const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     for (const group of licenseForm.querySelectorAll('[data-grant]')) {
@@ -1279,6 +1288,16 @@ if (licenseForm) {
             describe();
         });
     }
+    // The switch shows every other course with a lock, or takes those back; courses without lessons are left to the teacher.
+    licenseForm.querySelector('[data-show-others]')?.addEventListener('change', (event) => {
+        const [from, to] = event.target.checked ? ['none', 'locked'] : ['locked', 'none'];
+        for (const group of licenseForm.querySelectorAll('[data-grant]')) {
+            if (modeOf(group) !== from || (to === 'locked' && 'empty' in group.dataset)) continue;
+            group.querySelector(`[data-grant-mode] input[value="${to}"]`).checked = true;
+            updateGrant(group);
+        }
+        describe();
+    });
     describe();
 }
 

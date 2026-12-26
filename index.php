@@ -311,7 +311,7 @@ try {
             header('Content-Type: application/json; charset=utf-8');
             try {
                 $targets = courseGrantTargets($publisher, $target, $_POST);
-                $cost = wallet($publisher)['exempt'] ? 0
+                $cost = ($_POST['access'] ?? '') !== 'full' || wallet($publisher)['exempt'] ? 0
                     : count(courseGrantDue($target, $targets['add'])) * (LICENSE_COURSE_FEE + courseSizeFee($target));
                 echo json_encode(['add' => count($targets['add']), 'already' => $targets['already'],
                     'cost' => $cost > 0 ? toman($cost) : ''], JSON_THROW_ON_ERROR);
@@ -685,6 +685,10 @@ try {
                 throw new DomainException('فرم کامل دریافت نشد. محدودیت max_input_vars را در PHP بررسی کنید.');
             }
             $input = licenseForm();
+            $opened = array_filter($input['courses'], static fn(array $grant): bool => !onlyLocked($grant) || in_array('play', $grant['lesson_states'] ?? [], true));
+            if (!$target && !$opened) {
+                throw new DomainException('حداقل یک دوره را برای خریدار باز کنید. دوره‌های «فقط نمایش» قفل‌اند و خریدار با آن‌ها چیزی نمی‌بیند.');
+            }
             $licenseResult = transaction(function () use ($publisher, $target, $input): array {
                 $settings = null;
                 if (isset($_POST['license_options'])) {
@@ -693,9 +697,10 @@ try {
                         WHERE n.id=? AND n.publisher_id=?', [$target, $publisher]) : null;
                     $settings = readLicenseOptions($previous['tag'] ?? '', $target && licenseMarkTexts($target));
                 }
-                $result = writeLicense($publisher, $target, $input, false);
+                $result = writeLicense($publisher, $target, $input, true);
                 if ($settings !== null) saveLicenseOptions($publisher, $result['id'], $settings);
                 settleLicense($publisher, (int) $result['id']);
+                if (isset($_POST['other_courses_choice'])) saveShowOtherCourses($publisher, isset($_POST['show_other_courses']));
                 return $result;
             });
             if ($licenseResult['key'] !== null) {
@@ -907,7 +912,7 @@ try {
             [$publisher, time(), hash('sha256', accessToken($_COOKIE['xp_publisher'] ?? null))])->fetchColumn();
     }
     if ($page === 'courses') {
-        $courseLicenses = query('SELECT lc.course_id, COUNT(*) FROM license_courses lc JOIN licenses n ON n.id=lc.license_id WHERE n.publisher_id=? GROUP BY lc.course_id', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
+        $courseLicenses = query('SELECT lc.course_id, COUNT(*) FROM license_courses lc JOIN licenses n ON n.id=lc.license_id WHERE n.publisher_id=? AND ' . courseOpens('lc') . ' GROUP BY lc.course_id', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
         $uploadResult = $_SESSION['upload_result'] ?? null;
         unset($_SESSION['upload_result']);
         $courseGrantNotice = (string) ($_SESSION['course_grant_notice'] ?? '');
@@ -943,6 +948,7 @@ try {
             $markAppearance = ['positions' => $licenseDefaults['appearance']['positions'], 'margin' => $licenseDefaults['appearance']['margin']];
         }
         $courseGrants = $id ? licensePolicy($id) : [];
+        if (!$license && $licenseDefaults['show_other_courses']) $courseGrants = array_column(lockedCourses($publisher, []), null, 'id');
     }
     if ($page === 'license-bulk') {
         $bulkCourses = batchCourses($publisher);
@@ -996,7 +1002,7 @@ try {
             $filters[] = '(' . implode(' OR ', $searchParts) . ')';
         }
         if (isset($filterCourses[$courseFilter])) {
-            $filters[] = 'EXISTS (SELECT 1 FROM license_courses cf WHERE cf.license_id=n.id AND cf.course_id=?)';
+            $filters[] = 'EXISTS (SELECT 1 FROM license_courses cf WHERE cf.license_id=n.id AND cf.course_id=? AND ' . courseOpens('cf') . ')';
             $params[] = $courseFilter;
         }
         if (in_array($stateFilter, ['0', '1'], true)) {
@@ -1007,7 +1013,8 @@ try {
             (SELECT ' . WEB_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS web_used,
             (SELECT ' . ANDROID_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS android_used,
             (SELECT ' . WINDOWS_ACTIVATION_COUNT . ' FROM activations a WHERE a.license_id=n.id) AS windows_used,
-            (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id) AS course_count
+            (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id AND ' . courseOpens('lc') . ') AS course_count,
+            (SELECT COUNT(*) FROM license_courses lc WHERE lc.license_id=n.id AND NOT ' . courseOpens('lc') . ') AS locked_count
             FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id LEFT JOIN license_watermarks w ON w.license_id=n.id
             WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;

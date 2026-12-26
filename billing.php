@@ -95,21 +95,28 @@ function newLicenseCost(array $courses): int
     return LICENSE_FEE + max(0, count($courses) - 1) * LICENSE_COURSE_FEE + array_sum(array_map('courseSizeFee', $courses));
 }
 
+/** SQL: this row of license_courses opens at least a part of its course. Otherwise the buyer only sees the course with a lock. */
+function courseOpens(string $grant): string
+{
+    return "($grant.full_access=1
+        OR EXISTS (SELECT 1 FROM license_chapters xc JOIN chapters xh ON xh.id=xc.chapter_id
+            WHERE xc.license_id=$grant.license_id AND xh.course_id=$grant.course_id)
+        OR EXISTS (SELECT 1 FROM license_lessons xl JOIN lessons xs ON xs.id=xl.lesson_id JOIN chapters xh ON xh.id=xs.chapter_id
+            WHERE xl.license_id=$grant.license_id AND xh.course_id=$grant.course_id))";
+}
+
 /**
- * Takes what a license has not paid yet: its fee, and each course once. A test license pays when it becomes a real one.
+ * Takes what a license has not paid yet: its fee, and each course it opens once. A course shown only with a lock is free. A test license pays when it becomes a real one.
  * The caller owns the transaction.
  */
 function settleLicense(int $publisher, int $license): void
 {
     if (row('SELECT 1 FROM license_options WHERE license_id=? AND test_expires_at IS NOT NULL', [$license])) return;
     $paid = query('SELECT item FROM license_fees WHERE license_id=?', [$license])->fetchAll(PDO::FETCH_COLUMN);
-    $courses = query('SELECT course_id FROM license_courses WHERE license_id=? ORDER BY course_id', [$license])->fetchAll(PDO::FETCH_COLUMN);
-    $items = [];
-    $included = 0; // the first course comes with the license fee
-    if (!in_array('base', $paid, true)) {
-        $items['base'] = LICENSE_FEE;
-        $included = 1;
-    }
+    $courses = query('SELECT lc.course_id FROM license_courses lc WHERE lc.license_id=? AND ' . courseOpens('lc') . ' ORDER BY lc.course_id',
+        [$license])->fetchAll(PDO::FETCH_COLUMN);
+    $items = in_array('base', $paid, true) ? [] : ['base' => LICENSE_FEE];
+    $included = preg_grep('/\Acourse:/', $paid) ? 0 : 1; // the first course comes with the license fee
     $added = 0;
     foreach ($courses as $course) {
         if (in_array('course:' . $course, $paid, true)) continue;

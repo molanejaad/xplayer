@@ -9,10 +9,13 @@ declare(strict_types=1);
 const ANNOUNCEMENT_BAR_DAYS = 30; // how long the small bar above the course list stays after the window was shown
 const ANNOUNCEMENT_BAR_LIMIT = 3;
 
-/** Licenses a course can be announced to: this teacher's working licenses that don't include the course itself. */
-const ANNOUNCEMENT_AUDIENCE = ' FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id
+/** Licenses a course can be announced to: this teacher's working licenses that don't open the course itself. */
+function announcementAudience(): string
+{
+    return ' FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id
     WHERE n.publisher_id=? AND n.enabled=1 AND (o.test_expires_at IS NULL OR o.test_expires_at>UNIX_TIMESTAMP())
-        AND NOT EXISTS (SELECT 1 FROM license_courses lc WHERE lc.license_id=n.id AND lc.course_id=?)';
+        AND NOT EXISTS (SELECT 1 FROM license_courses lc WHERE lc.license_id=n.id AND lc.course_id=? AND ' . courseOpens('lc') . ')';
+}
 
 /** The course's mini courses with at least one lesson that plays now, the course's own one first. */
 function announcementMinis(int $course): array
@@ -46,8 +49,8 @@ function announcementState(int $publisher, array $course): array
 {
     $minis = announcementMinis((int) $course['id']);
     $saved = row('SELECT * FROM course_announcements WHERE course_id=?', [$course['id']]);
-    $total = (int) query('SELECT COUNT(*)' . ANNOUNCEMENT_AUDIENCE, [$publisher, $course['id']])->fetchColumn();
-    $sent = (int) query('SELECT COUNT(*)' . ANNOUNCEMENT_AUDIENCE .
+    $total = (int) query('SELECT COUNT(*)' . announcementAudience(), [$publisher, $course['id']])->fetchColumn();
+    $sent = (int) query('SELECT COUNT(*)' . announcementAudience() .
         ' AND EXISTS (SELECT 1 FROM announcement_licenses al WHERE al.license_id=n.id AND al.course_id=?)',
         [$publisher, $course['id'], $course['id']])->fetchColumn();
     $count = row('SELECT COUNT(seen_at) AS seen,COUNT(opened_at) AS opened FROM announcement_licenses WHERE course_id=?', [$course['id']]);
@@ -76,7 +79,7 @@ function sendAnnouncement(int $publisher, int $course, int $chapter, bool $outli
             return 0;
         }
         $now = time();
-        $sent = query('INSERT IGNORE INTO announcement_licenses (course_id,license_id,sent_at) SELECT ?,n.id,?' . ANNOUNCEMENT_AUDIENCE,
+        $sent = query('INSERT IGNORE INTO announcement_licenses (course_id,license_id,sent_at) SELECT ?,n.id,?' . announcementAudience(),
             [$course, $now, $publisher, $course])->rowCount();
         query('INSERT INTO course_announcements (course_id,chapter_id,show_outline,created_at) VALUES (?,?,?,?)
             ON DUPLICATE KEY UPDATE chapter_id=VALUES(chapter_id),show_outline=VALUES(show_outline),active=1', [$course, $chapter, (int) $outline, $now]);
@@ -103,7 +106,7 @@ function viewerAnnouncements(string $browser): array
         FROM announcement_licenses al JOIN course_announcements a ON a.course_id=al.course_id AND a.active=1
         JOIN courses c ON c.id=al.course_id JOIN publishers p ON p.id=c.publisher_id AND p.blocked=0
         WHERE al.license_id IN ($marks)
-            AND NOT EXISTS (SELECT 1 FROM license_courses lc WHERE lc.course_id=c.id AND lc.license_id IN ($marks))
+            AND NOT EXISTS (SELECT 1 FROM license_courses lc WHERE lc.course_id=c.id AND lc.license_id IN ($marks) AND " . courseOpens('lc') . ")
         GROUP BY c.id,c.title,c.publisher_id,p.name,a.chapter_id,a.show_outline ORDER BY sent_at,c.id", [...$licenses, ...$licenses])->fetchAll();
     if (!$rows) return $none;
     $last = query("SELECT c.publisher_id,MAX(al.seen_at) FROM announcement_licenses al JOIN courses c ON c.id=al.course_id
