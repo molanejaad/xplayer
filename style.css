@@ -863,6 +863,8 @@ select[multiple] { min-height: 120px; padding: 6px; background-image: none; }
 .question-meta { margin: 0; color: var(--muted); font-size: .88rem; }
 .questions-field { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
 .questions-field small { display: block; font-weight: 400; line-height: 1.8; }
+.chapter-questions { margin: 0 clamp(18px, 4vw, 24px) 18px; }
+.chapter-questions .actions { margin-top: 10px; }
 .questions-field[hidden] { display: none; }
 .publisher-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 16px; padding: 14px 18px; border-radius: var(--r); background: #fff; border: 1px solid var(--line); overflow-wrap: anywhere; }
 .publisher-contact strong { color: var(--navy); }

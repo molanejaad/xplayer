@@ -1118,6 +1118,7 @@ if ($page === 'courses') {
                     <?php form('chapter', ['id' => $chapterId, 'return_course' => $courseId]); titleInput($chapter['title']); ?>
                     <div class="modal-actions"><button class="accent">ذخیره</button><button type="button" class="plain" data-dialog-close>انصراف</button></div>
                 </form>
+                <?php chapterQuestionsForms($chapterId, $chapter['lessons'], $courseId); ?>
                 <?php deleteForm('chapter', $chapterId, 'حذف فصل', 'این فصل و همهٔ قسمت‌های آن حذف شوند؟', $courseId); ?>
                 <?php endif; ?>
             </dialog>

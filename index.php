@@ -574,6 +574,12 @@ try {
                 'course' => (int) ($_GET['course'] ?? 0), 'p' => (int) ($_GET['p'] ?? 0)])), true, 303);
             exit;
         }
+        if ($action === 'chapter_questions') {
+            $on = ($_POST['on'] ?? '') === '1';
+            $count = saveChapterQuestions($target, $publisher, $on);
+            $_SESSION['course_grant_notice'] = 'سؤال و جواب برای ' . fa($count) . ' قسمت این فصل ' . ($on ? 'روشن شد.' : 'خاموش شد.');
+            backToCourse((int) ($_POST['return_course'] ?? 0));
+        }
         if ($action === 'upload_permit') {
             header('Content-Type: application/json; charset=utf-8');
             try {

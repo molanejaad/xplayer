@@ -91,6 +91,33 @@ function saveLessonQuestions(int $lesson, string $kind, bool $mini): void
     query('UPDATE lessons SET questions=? WHERE id=?', [(int) (isset($_POST['questions']) && !$mini && in_array($kind, QUESTION_KINDS, true)), $lesson]);
 }
 
+/** Turns questions on or off for every lesson of a chapter that can have them. Returns how many lessons that is. */
+function saveChapterQuestions(int $chapter, int $publisher, bool $on): int
+{
+    if (owned('chapter', $chapter, $publisher)['free_token'] !== null) throw new DomainException('مینی‌دوره سؤال و جواب ندارد.');
+    $kinds = "kind IN ('" . implode("','", QUESTION_KINDS) . "')";
+    query("UPDATE lessons SET questions=? WHERE chapter_id=? AND $kinds", [(int) $on, $chapter]);
+    return (int) query("SELECT COUNT(*) FROM lessons WHERE chapter_id=? AND $kinds", [$chapter])->fetchColumn();
+}
+
+/** In the chapter settings: the switch for all its lessons at once. */
+function chapterQuestionsForms(int $chapter, array $lessons, int $course): void
+{
+    $lessons = array_filter($lessons, static fn (array $lesson): bool => in_array($lesson['kind'], QUESTION_KINDS, true));
+    if (!$lessons) return;
+    $on = count(array_filter($lessons, static fn (array $lesson): bool => (bool) $lesson['questions']));
+    $all = count($lessons);
+    ?>
+    <div class="questions-field chapter-questions"><b>سؤال و جواب قسمت‌های این فصل</b>
+        <small class="muted"><?= $on === $all ? 'برای همهٔ ' . fa($all) . ' قسمت ویدئو و متن روشن است.' : ($on ? 'برای ' . fa($on) . ' قسمت از ' . fa($all) . ' قسمت ویدئو و متن روشن است.' : 'برای هیچ‌کدام از ' . fa($all) . ' قسمت ویدئو و متن روشن نیست.') ?></small>
+        <div class="actions">
+            <?php if ($on < $all): ?><form method="post"><?php form('chapter_questions', ['id' => $chapter, 'on' => 1, 'return_course' => $course]); ?><button class="secondary small">روشن کردن برای همهٔ قسمت‌ها</button></form><?php endif; ?>
+            <?php if ($on): ?><form method="post" data-confirm="سؤال و جواب همهٔ قسمت‌های این فصل خاموش شود؟ سؤال‌های فعلی پاک نمی‌شوند؛ فقط خریدارها آن‌ها را نمی‌بینند."><?php form('chapter_questions', ['id' => $chapter, 'on' => 0, 'return_course' => $course]); ?><button class="plain small">خاموش کردن همه</button></form><?php endif; ?>
+        </div>
+    </div>
+    <?php
+}
+
 function lessonQuestionsField(bool $on = false, int $count = 0): void
 {
     ?><div class="questions-field" data-questions-field><input type="hidden" name="questions_field" value="1">
