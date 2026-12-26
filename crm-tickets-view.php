@@ -27,8 +27,9 @@ if ($page === 'tickets'): ?>
     <div class="page-head"><div><h1><?= e(TICKET_TOPICS[$ticket['topic']] ?? 'تیکت') ?></h1><p>تیکت <?= fa($ticketId) ?> · <?= ticketState($ticket) ?></p></div></div>
     <div class="dash-row">
         <section class="card stack"><?php ticketThread($data['messages'], true); ?>
-            <form method="post" class="stack"><?php form('ticket_answer', ['id' => $ticketId]); ?>
-                <label>جواب شما<textarea name="message" rows="6" maxlength="<?= TICKET_LENGTH ?>" required><?= $error && ($_POST['action'] ?? '') === 'ticket_answer' && is_string($_POST['message'] ?? null) ? e($_POST['message']) : '' ?></textarea></label>
+            <form method="post" enctype="multipart/form-data" class="stack" data-ticket-form><?php form('ticket_answer', ['id' => $ticketId]); ?>
+                <label>جواب شما<textarea name="message" rows="6" maxlength="<?= TICKET_LENGTH ?>" required data-or-image><?= $error && ($_POST['action'] ?? '') === 'ticket_answer' && is_string($_POST['message'] ?? null) ? e($_POST['message']) : '' ?></textarea></label>
+                <?php ticketImagesField(); ?>
                 <div class="actions"><button class="accent">ثبت جواب</button></div></form></section>
         <section class="card stack crm-ticket-side"><h2><?= e($ticket['teacher'] ?? $ticket['name']) ?></h2>
             <p><?= crmPhone($ticket['teacher_mobile'] ?? $ticket['mobile']) ?></p>

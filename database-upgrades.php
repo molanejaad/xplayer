@@ -13,6 +13,7 @@ const DATABASE_UPGRADES = [
     6 => 'upgrade-terms.sql',
     7 => 'upgrade-questions.sql',
     8 => 'upgrade-tickets.sql',
+    9 => 'upgrade-ticket-images.sql',
 ];
 
 /** The last upgrade this database has. */

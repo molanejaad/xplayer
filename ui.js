@@ -970,6 +970,43 @@ for (const button of document.querySelectorAll('[data-copy-license-id]')) {
     });
 }
 
+// Pictures of a ticket message: small previews before sending, and a clear word when there are too many or one is too big.
+for (const form of document.querySelectorAll('[data-ticket-form]')) {
+    const field = form.querySelector('[data-ticket-images]');
+    const input = field.querySelector('input');
+    const note = field.querySelector('[data-ticket-images-note]');
+    const list = field.querySelector('[data-ticket-images-list]');
+    const text = form.querySelector('[data-or-image]');
+    const hint = note.textContent;
+    const number = new Intl.NumberFormat('fa-IR');
+    input.addEventListener('change', () => {
+        const files = Array.from(input.files);
+        const max = Number(field.dataset.max);
+        const bytes = Number(field.dataset.maxBytes);
+        const problem = files.length > max ? 'حداکثر ' + number.format(max) + ' عکس انتخاب کنید.'
+            : files.some((file) => file.size > bytes) ? 'حجم هر عکس باید کمتر از ' + number.format(bytes / 1048576) + ' مگابایت باشد.' : '';
+        for (const image of list.querySelectorAll('img')) URL.revokeObjectURL(image.src);
+        list.replaceChildren();
+        if (problem) input.value = '';
+        note.textContent = problem || (files.length ? number.format(files.length) + ' عکس انتخاب شد.' : hint);
+        note.classList.toggle('danger-text', problem !== '');
+        if (text) text.required = !input.files.length;
+        for (const file of input.files) {
+            const image = document.createElement('img');
+            image.src = URL.createObjectURL(file);
+            image.alt = file.name;
+            list.append(image);
+        }
+    });
+    form.addEventListener('submit', () => {
+        if (!input.files.length) return;
+        note.textContent = 'در حال فرستادن عکس…';
+        setTimeout(() => { for (const button of form.querySelectorAll('button')) button.disabled = true; });
+    });
+    // Back from the next page: the browser may show this one as it was left.
+    window.addEventListener('pageshow', () => { for (const button of form.querySelectorAll('button')) button.disabled = false; });
+}
+
 for (const button of document.querySelectorAll('[data-copy-text]')) {
     button.addEventListener('click', async () => {
         try {

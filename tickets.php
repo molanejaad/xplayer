@@ -12,6 +12,8 @@ const TEACHER_TOPICS = ['technical', 'payment', 'price', 'other'];
 const TICKET_LENGTH = 3000;
 const TICKETS_OPEN = 3; // open tickets one number may have
 const TICKET_MESSAGES = 5; // messages in a row before the site answers
+const TICKET_IMAGES = 3; // pictures in one message
+const TICKET_IMAGE_BYTES = 10 * 1048576;
 const CONTACT_LOGIN_SECONDS = 90 * 86400;
 const CALLS_PER_HOUR = 20; // call requests from one address, since they need no code; mobile networks put many people behind one
 
@@ -62,6 +64,131 @@ function unreadAnswers(int $publisher): int
     return (int) query("SELECT COUNT(*) FROM tickets t WHERE t.unread=1 AND $where", $values)->fetchColumn();
 }
 
+/** Largest picture in whole megabytes that this server really accepts: php.ini may allow less than TICKET_IMAGE_BYTES. */
+function ticketImageBytes(): int
+{
+    $limit = static function (string $name, int $share): int {
+        $value = trim((string) ini_get($name));
+        $bytes = (int) $value * (['K' => 1024, 'M' => 1048576, 'G' => 1073741824][strtoupper(substr($value, -1))] ?? 1);
+        return $bytes > 0 ? intdiv($bytes, $share) : TICKET_IMAGE_BYTES;
+    };
+    // All pictures of a message travel in one form, together with its text.
+    $bytes = min(TICKET_IMAGE_BYTES, $limit('upload_max_filesize', 1), $limit('post_max_size', TICKET_IMAGES));
+    return max(1, intdiv($bytes, 1048576)) * 1048576;
+}
+
+/** Stops a form that was larger than post_max_size: PHP drops all its fields, so it would look like an expired one. */
+function refuseOversizedTicket(): void
+{
+    if ($_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        throw new DomainException('حجم عکس‌ها زیاد بود و پیام نرسید. عکس کمتر یا کوچک‌تری بفرستید.');
+    }
+}
+
+/** Checks the pictures sent with a message before anything is saved, as [temporary file, extension] each. */
+function ticketUploads(): array
+{
+    $files = $_FILES['images'] ?? null;
+    if (!is_array($files) || !is_array($files['tmp_name'] ?? null)) return [];
+    $uploads = [];
+    foreach ($files['tmp_name'] as $key => $file) {
+        $problem = $files['error'][$key] ?? UPLOAD_ERR_NO_FILE;
+        if ($problem === UPLOAD_ERR_NO_FILE) continue;
+        if (in_array($problem, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || $files['size'][$key] > ticketImageBytes()) {
+            throw new DomainException('حجم هر عکس باید کمتر از ' . fa(intdiv(ticketImageBytes(), 1048576)) . ' مگابایت باشد.');
+        }
+        if ($problem !== UPLOAD_ERR_OK || !is_uploaded_file($file)) throw new DomainException('آپلود عکس کامل نشد. دوباره امتحان کنید.');
+        $extension = COVER_TYPES[(new finfo(FILEINFO_MIME_TYPE))->file($file)] ?? null;
+        if (!$extension || !@getimagesize($file)) throw new DomainException('فقط عکس JPG، PNG یا WebP بفرستید.');
+        $uploads[] = [$file, $extension];
+    }
+    if (count($uploads) > TICKET_IMAGES) throw new DomainException('در هر پیام حداکثر ' . fa(TICKET_IMAGES) . ' عکس بفرستید.');
+    return $uploads;
+}
+
+/** Pictures of a ticket that still waits for the text-message code are kept apart, in drafts. */
+function ticketImagePath(array $config, string $name, bool $draft = false): string
+{
+    return privateStorage($config) . '/ticket-images/' . ($draft ? 'drafts/' : '') . $name;
+}
+
+function storeTicketImages(array $config, array $uploads, bool $draft = false): array
+{
+    if (!$uploads) return [];
+    $folder = ticketImagePath($config, '', $draft);
+    if (!is_dir($folder) && !@mkdir($folder, 0750, true) && !is_dir($folder)) throw new DomainException('ذخیرهٔ عکس ممکن نشد. تیکت را بدون عکس بفرستید.');
+    if ($draft) { // the ones nobody came back for
+        foreach (glob($folder . '*') ?: [] as $file) if (is_file($file) && filemtime($file) < time() - 86400) @unlink($file);
+    }
+    $names = [];
+    foreach ($uploads as [$file, $extension]) {
+        $name = bin2hex(random_bytes(16)) . '.' . $extension;
+        if (!move_uploaded_file($file, $folder . $name)) {
+            removeTicketImages($config, $names, $draft);
+            throw new DomainException('ذخیرهٔ عکس ممکن نشد. تیکت را بدون عکس بفرستید.');
+        }
+        $names[] = $name;
+    }
+    return $names;
+}
+
+function removeTicketImages(array $config, array $names, bool $draft = false): void
+{
+    foreach ($names as $name) @unlink(ticketImagePath($config, $name, $draft));
+}
+
+/** Saves the pictures of a message, then the message; if the message can't be saved, its pictures go too. */
+function withTicketImages(array $config, array $uploads, callable $save): mixed
+{
+    $names = storeTicketImages($config, $uploads);
+    try {
+        return $save($names);
+    } catch (Throwable $exception) {
+        removeTicketImages($config, $names);
+        throw $exception;
+    }
+}
+
+function messageImages(array $message): array
+{
+    return $message['images'] === '' ? [] : explode(',', $message['images']);
+}
+
+/** Sends one picture of a message. $person: only from their own tickets; null is the site owner in the CRM. */
+function sendTicketImage(array $config, int $message, int $index, ?array $person): never
+{
+    $row = row('SELECT ticket_id,images FROM ticket_messages WHERE id=?', [$message]);
+    $name = $row && (!$person || personTicket($person, (int) $row['ticket_id'])) ? messageImages($row)[$index] ?? '' : '';
+    session_write_close();
+    $file = preg_match('/\A[a-f0-9]{32}\.(jpg|png|webp)\z/', $name) ? ticketImagePath($config, $name) : '';
+    if ($file === '' || !is_file($file)) {
+        http_response_code(404);
+        exit;
+    }
+    header('Content-Type: ' . array_search(pathinfo($file, PATHINFO_EXTENSION), COVER_TYPES, true));
+    header('Content-Length: ' . filesize($file));
+    header('Cache-Control: private, max-age=86400');
+    readfile($file);
+    exit;
+}
+
+/** The text of a message in a conversation; pictures alone are enough. */
+function messageText(array $uploads, string $empty): string
+{
+    if ($uploads && (!is_string($_POST['message'] ?? null) || trim($_POST['message']) === '')) return '';
+    return longField('message', TICKET_LENGTH, $empty);
+}
+
+/** The button that adds pictures to a message (see ui.js). $kept: pictures already waiting with an unfinished ticket. */
+function ticketImagesField(int $kept = 0): void
+{
+    ?><div class="ticket-images" data-ticket-images data-max="<?= TICKET_IMAGES ?>" data-max-bytes="<?= ticketImageBytes() ?>">
+        <label class="exam-image-pick"><?= icon('image', 16) ?><span>افزودن عکس (اختیاری)</span><input type="file" name="images[]" accept="image/jpeg,image/png,image/webp" multiple></label>
+        <small class="muted" data-ticket-images-note role="status"><?= $kept ? fa($kept) . ' عکسی که انتخاب کرده بودید همراه تیکت می‌رود. عکس تازه جای آن‌ها را می‌گیرد.' : 'تا ' . fa(TICKET_IMAGES) . ' عکس، هر کدام حداکثر ' . fa(intdiv(ticketImageBytes(), 1048576)) . ' مگابایت' ?></small>
+        <div class="ticket-previews" data-ticket-images-list></div></div>
+    <?php
+}
+
 /** Topic and text of the new-ticket form. */
 function ticketInput(bool $teacher): array
 {
@@ -70,21 +197,21 @@ function ticketInput(bool $teacher): array
     return ['topic' => $topic, 'message' => longField('message', TICKET_LENGTH, 'متن تیکت را بنویسید.')];
 }
 
-function saveTicketMessage(int $ticket, bool $fromSite, string $body): void
+function saveTicketMessage(int $ticket, bool $fromSite, string $body, array $images): void
 {
-    query('INSERT INTO ticket_messages (ticket_id,from_site,body,created_at) VALUES (?,?,?,?)', [$ticket, (int) $fromSite, $body, time()]);
+    query('INSERT INTO ticket_messages (ticket_id,from_site,body,created_at,images) VALUES (?,?,?,?,?)', [$ticket, (int) $fromSite, $body, time(), implode(',', $images)]);
 }
 
 /** Opens a ticket for a person whose number is proved. The same text sent twice is one ticket. */
-function createTicket(array $person, string $topic, string $message): int
+function createTicket(array $person, string $topic, string $message, array $images = []): int
 {
-    [$id, $new] = transaction(function () use ($person, $topic, $message): array {
+    [$id, $new] = transaction(function () use ($person, $topic, $message, $images): array {
         $now = time();
         query('INSERT INTO contacts (mobile,name,verified,created_at,last_at) VALUES (?,?,1,?,?)
             ON DUPLICATE KEY UPDATE name=VALUES(name),verified=1,last_at=VALUES(last_at)', [$person['mobile'], $person['name'], $now, $now]);
         $open = query('SELECT t.id,t.topic,(SELECT m.body FROM ticket_messages m WHERE m.ticket_id=t.id ORDER BY m.id DESC LIMIT 1) AS body
             FROM tickets t WHERE t.mobile=? AND t.closed_at IS NULL', [$person['mobile']])->fetchAll();
-        foreach ($open as $ticket) if ($ticket['topic'] === $topic && $ticket['body'] === $message) return [(int) $ticket['id'], false];
+        foreach ($open as $ticket) if (!$images && $ticket['topic'] === $topic && $ticket['body'] === $message) return [(int) $ticket['id'], false];
         if (count($open) >= TICKETS_OPEN) {
             throw new DomainException(fa(TICKETS_OPEN) . ' تیکت باز دارید. ادامهٔ گفت‌وگو را در همان تیکت‌ها بنویسید.');
         }
@@ -92,25 +219,25 @@ function createTicket(array $person, string $topic, string $message): int
         query('INSERT INTO tickets (mobile,publisher_id,topic,created_at,updated_at) VALUES (?,?,?,?,?)',
             [$person['mobile'], $publisher ?: null, $topic, $now, $now]);
         $id = (int) $GLOBALS['db']->lastInsertId();
-        saveTicketMessage($id, false, $message);
+        saveTicketMessage($id, false, $message, $images);
         return [$id, true];
     });
     if ($new) tellOwner('تیکت تازه', $person['mobile']);
     return $id;
 }
 
-function continueTicket(array $person, int $id, string $message): void
+function continueTicket(array $person, int $id, string $message, array $images): void
 {
     if (!personTicket($person, $id)) throw new DomainException('این تیکت پیدا نشد.');
-    transaction(function () use ($id, $message): void {
+    transaction(function () use ($id, $message, $images): void {
         $ticket = row('SELECT mobile,closed_at FROM tickets WHERE id=? FOR UPDATE', [$id]);
         if (!$ticket || $ticket['closed_at'] !== null) throw new DomainException('این تیکت بسته شده است. برای سؤال تازه، تیکت تازه بزنید.');
         $last = query('SELECT from_site,body FROM ticket_messages WHERE ticket_id=? ORDER BY id DESC LIMIT ' . TICKET_MESSAGES, [$id])->fetchAll();
-        if ($last && !$last[0]['from_site'] && $last[0]['body'] === $message) return; // sent twice
+        if (!$images && $last && !$last[0]['from_site'] && $last[0]['body'] === $message) return; // sent twice
         if (count($last) === TICKET_MESSAGES && !array_filter(array_column($last, 'from_site'))) {
             throw new DomainException('پیام‌هایتان رسیده است. لطفاً منتظر جواب ما بمانید.');
         }
-        saveTicketMessage($id, false, $message);
+        saveTicketMessage($id, false, $message, $images);
         query('UPDATE tickets SET waiting=1,updated_at=? WHERE id=?', [time(), $id]);
         query('UPDATE contacts SET last_at=? WHERE mobile=?', [time(), $ticket['mobile']]);
     });
@@ -149,6 +276,21 @@ function rememberContact(string $mobile, string $name, array $config): array
     return ['mobile' => $mobile, 'name' => (string) query('SELECT name FROM contacts WHERE mobile=?', [$mobile])->fetchColumn(), 'publisher' => 0];
 }
 
+/** Makes the ticket that was written before the number was proved, and moves its pictures out of the drafts. */
+function createDraftTicket(array $config, array $person, array $draft): int
+{
+    $images = array_values(array_filter($draft['images'], static fn (string $name): bool => is_file(ticketImagePath($config, $name, true))));
+    $ticket = createTicket($person, $draft['topic'], $draft['message'], $images);
+    foreach ($images as $name) rename(ticketImagePath($config, $name, true), ticketImagePath($config, $name));
+    return $ticket;
+}
+
+function forgetTicketDraft(array $config): void
+{
+    removeTicketImages($config, $_SESSION['contact_draft']['images'] ?? [], true);
+    unset($_SESSION['contact_draft']);
+}
+
 /** Everything sent from the page «ارتباط با ما». */
 function contactAction(array $config, int $publisher, string $action, int $id): never
 {
@@ -158,6 +300,13 @@ function contactAction(array $config, int $publisher, string $action, int $id): 
         exit;
     };
     $person = contactPerson($publisher);
+    // The same form sent again (a double click while pictures were uploading) opens the ticket it already made or continued.
+    $once = is_string($_POST['once'] ?? null) ? $_POST['once'] : '';
+    if (isset($_SESSION['contact_sent'][$once])) $done('', $_SESSION['contact_sent'][$once]);
+    $saved = static function (string $notice, int $ticket) use ($done, $once): never {
+        $_SESSION['contact_sent'] = array_slice([$once => $ticket] + ($_SESSION['contact_sent'] ?? []), 0, 50, true);
+        $done($notice, $ticket);
+    };
     if ($action === 'contact_call') {
         $mobile = normalizeMobile(field('mobile', 32));
         askForCall($mobile, $person);
@@ -171,13 +320,20 @@ function contactAction(array $config, int $publisher, string $action, int $id): 
     }
     if ($action === 'contact_reply') {
         if (!$person) throw new DomainException('برای ادامهٔ گفت‌وگو، دوباره شمارهٔ همراهتان را تأیید کنید.');
-        continueTicket($person, $id, longField('message', TICKET_LENGTH, 'متن پیام را بنویسید.'));
-        $done('پیامتان ثبت شد.', $id);
+        $uploads = ticketUploads();
+        $message = messageText($uploads, 'متن پیام را بنویسید.');
+        withTicketImages($config, $uploads, static function (array $images) use ($person, $id, $message): void { continueTicket($person, $id, $message, $images); });
+        $saved('پیامتان ثبت شد.', $id);
     }
     if ($action === 'contact_new' && $person) {
         $input = ticketInput((bool) $person['publisher']);
         if (!$person['publisher']) $person['name'] = field('name', 120);
-        $done('تیکتتان ثبت شد. جواب ما همین‌جا نمایش داده می‌شود.', createTicket($person, $input['topic'], $input['message']));
+        $draft = $_SESSION['contact_draft'] ?? null;
+        $ticket = ($uploads = ticketUploads())
+            ? withTicketImages($config, $uploads, static fn (array $images): int => createTicket($person, $input['topic'], $input['message'], $images))
+            : createDraftTicket($config, $person, $input + ['images' => $draft['images'] ?? []]);
+        forgetTicketDraft($config);
+        $saved('تیکتتان ثبت شد. جواب ما همین‌جا نمایش داده می‌شود.', $ticket);
     }
     $pending = $_SESSION['publisher_otp'] ?? null;
     if ($action === 'contact_restart') {
@@ -187,14 +343,21 @@ function contactAction(array $config, int $publisher, string $action, int $id): 
     $settings = smsSettings();
     if ($action === 'contact_new') {
         $draft = ['name' => field('name', 120), 'mobile' => normalizeMobile(field('mobile', 32))] + ticketInput(false);
-        $_SESSION['contact_draft'] = $draft;
+        $uploads = ticketUploads();
+        $_SESSION['contact_draft'] = $draft + ['images' => $_SESSION['contact_draft']['images'] ?? []];
         requestPublisherOtp($draft['mobile'], $draft['name'], 'contact', $settings);
+        if ($uploads) {
+            useOtpAllowance('d:' . hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), intdiv(time(), 3600), CALLS_PER_HOUR, 'عکس‌های زیادی فرستاده شد. یک ساعت دیگر دوباره امتحان کنید.');
+            $images = storeTicketImages($config, $uploads, true);
+            removeTicketImages($config, $_SESSION['contact_draft']['images'], true);
+            $_SESSION['contact_draft']['images'] = $images;
+        }
         $done();
     }
     if ($action === 'contact_login') {
         $mobile = normalizeMobile(field('mobile', 32));
         if (!row('SELECT 1 FROM tickets WHERE mobile=?', [$mobile])) throw new DomainException('با این شماره تیکتی ثبت نشده است.');
-        unset($_SESSION['contact_draft']);
+        forgetTicketDraft($config);
         requestPublisherOtp($mobile, null, 'contact', $settings);
         $done();
     }
@@ -209,8 +372,8 @@ function contactAction(array $config, int $publisher, string $action, int $id): 
     unset($_SESSION['publisher_otp']);
     $person = rememberContact($pending['mobile'], (string) $pending['name'], $config);
     if (!$draft || $draft['mobile'] !== $pending['mobile']) $done();
-    $ticket = createTicket($person, $draft['topic'], $draft['message']); // on an error the draft stays, to fill the form
-    unset($_SESSION['contact_draft']);
+    $ticket = createDraftTicket($config, $person, $draft); // on an error the draft stays, to fill the form
+    forgetTicketDraft($config);
     $done('تیکتتان ثبت شد. جواب ما همین‌جا نمایش داده می‌شود.', $ticket);
 }
 
@@ -230,6 +393,7 @@ function contactPage(int $publisher, int $id): array
 
 function ticketExcerpt(string $body, int $length): string
 {
+    if ($body === '') return 'عکس';
     $start = textStart($body, $length);
     return $start === $body ? $body : preg_replace('/\s+\S*\z/u', '', $start) . '…';
 }
@@ -247,7 +411,16 @@ function ticketThread(array $messages, bool $site): void
     foreach ($messages as $message) {
         $own = (bool) $message['from_site'] === $site;
         echo '<li class="', $own ? 'own' : 'other', '"><small>', $message['from_site'] ? 'ویدرو' : ($site ? 'فرستنده' : 'شما'), ' · ', faDay((int) $message['created_at']),
-            '</small><p>', e($message['body']), '</p></li>';
+            '</small>', $message['body'] === '' ? '' : '<p>' . e($message['body']) . '</p>';
+        if ($images = messageImages($message)) {
+            echo '<div class="ticket-pictures">';
+            foreach (array_keys($images) as $index) {
+                $address = e(($site ? '?image=' : '?page=ticket-image&id=') . (int) $message['id'] . '&n=' . $index);
+                echo '<a href="', $address, '" target="_blank" rel="noopener"><img src="', $address, '" alt="عکس ', fa($index + 1), '" loading="lazy"></a>';
+            }
+            echo '</div>';
+        }
+        echo '</li>';
     }
     echo '</ol>';
 }
@@ -362,8 +535,11 @@ function crmContactsExport(): never
 }
 
 /** The owner's work on tickets and numbers. Returns [page address, notice]. */
-function crmTicketAction(string $action, int $id): array
+function crmTicketAction(array $config, string $action, int $id): array
 {
+    // The pictures of the tickets about to be deleted, removed from the disk after their rows.
+    $pictures = static fn (string $where, int|string $value): array => array_merge(...array_map('messageImages',
+        query("SELECT m.images FROM ticket_messages m JOIN tickets t ON t.id=m.ticket_id WHERE m.images<>'' AND $where", [$value])->fetchAll()));
     if ($action === 'contact_called' || $action === 'contact_delete') {
         $mobile = normalizeMobile(field('mobile', 32));
         $back = 'contacts' . (($_GET['filter'] ?? '') === 'call' ? '&filter=call' : '');
@@ -371,14 +547,18 @@ function crmTicketAction(string $action, int $id): array
             query('UPDATE contacts SET call_done_at=? WHERE mobile=? AND call_asked_at IS NOT NULL AND call_done_at IS NULL', [time(), $mobile]);
             return [$back, 'تماس با ' . fa($mobile) . ' انجام‌شده ثبت شد.'];
         }
+        $images = $pictures('t.mobile=?', $mobile);
         query('DELETE FROM contacts WHERE mobile=?', [$mobile]);
+        removeTicketImages($config, $images);
         crmLog(null, 'شمارهٔ ' . fa($mobile) . ' و تیکت‌هایش حذف شد.');
         return [$back, 'شمارهٔ ' . fa($mobile) . ' و تیکت‌هایش حذف شد.'];
     }
     $ticket = row('SELECT t.*,c.name,p.id AS teacher_id,p.name AS teacher,p.mobile AS teacher_mobile FROM tickets t' . CRM_TICKET_TEACHER . ' WHERE t.id=?', [$id]);
     if (!$ticket) throw new DomainException('این تیکت پیدا نشد؛ شاید حذف شده باشد.');
     if ($action === 'ticket_delete') {
+        $images = $pictures('t.id=?', $id);
         query('DELETE FROM tickets WHERE id=?', [$id]);
+        removeTicketImages($config, $images);
         crmLog(null, 'تیکت ' . fa($id) . ' از ' . fa($ticket['mobile']) . ' حذف شد.');
         return ['tickets', 'تیکت حذف شد.'];
     }
@@ -387,11 +567,12 @@ function crmTicketAction(string $action, int $id): array
         return ["ticket&id=$id", $action === 'ticket_close' ? 'تیکت بسته شد.' : 'تیکت دوباره باز شد.'];
     }
     if ($action !== 'ticket_answer') throw new DomainException('این کار شناخته نشد.');
-    $answer = longField('message', TICKET_LENGTH, 'جواب را بنویسید.');
-    transaction(function () use ($id, $answer): void {
-        saveTicketMessage($id, true, $answer);
+    $uploads = ticketUploads();
+    $answer = messageText($uploads, 'جواب را بنویسید.');
+    withTicketImages($config, $uploads, static fn (array $images): mixed => transaction(function () use ($id, $answer, $images): void {
+        saveTicketMessage($id, true, $answer, $images);
         query('UPDATE tickets SET waiting=0,unread=1,closed_at=NULL,updated_at=? WHERE id=?', [time(), $id]);
-    });
+    }));
     if ($ticket['unread']) return ["ticket&id=$id", 'جواب ثبت شد. هنوز جواب قبلی را باز نکرده، پس پیامک دوباره نرفت.'];
     $sent = sendNotice($ticket['teacher_mobile'] ?? $ticket['mobile'], 'sms_answer_body_id', [$ticket['teacher'] ?? $ticket['name']]);
     return ["ticket&id=$id", 'جواب ثبت شد' . match ($sent) {

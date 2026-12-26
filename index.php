@@ -102,7 +102,7 @@ try {
         }
         go('wallet');
     }
-    if ($publisher && !in_array($page, ['home', 'watch', 'media', 'hls-session', 'hls-status', 'cover', 'free', 'exam-image', 'lesson-progress'], true)) {
+    if ($publisher && !in_array($page, ['home', 'watch', 'media', 'hls-session', 'hls-status', 'cover', 'free', 'exam-image', 'ticket-image', 'lesson-progress'], true)) {
         renewPlan($publisher);
     }
     if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['template'])) {
@@ -121,6 +121,12 @@ try {
         header('Cache-Control: public, max-age=31536000, immutable');
         header('X-Content-Type-Options: nosniff');
         readfile($file);
+        exit;
+    }
+    if ($page === 'ticket-image') {
+        $person = contactPerson($publisher);
+        if ($person) sendTicketImage($config, $id, max(0, (int) ($_GET['n'] ?? 0)), $person);
+        http_response_code(404);
         exit;
     }
     if ($page === 'exam-image') {
@@ -145,6 +151,7 @@ try {
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if ($page === 'contact') refuseOversizedTicket();
         if ($_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
             $limit = ini_get('post_max_size');
             throw new DomainException("PHP فرم را دریافت نکرد. اگر اندازهٔ درخواست از post_max_size ($limit) بیشتر است، این مقدار را افزایش دهید.");

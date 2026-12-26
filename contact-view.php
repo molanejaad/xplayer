@@ -14,8 +14,9 @@ $topic = $old('topic') ?: ($_GET['topic'] ?? '');
     <?php if ($contact['notice'] !== ''): ?><p class="notice success" role="status"><?= e($contact['notice']) ?></p><?php endif; ?>
     <section class="card stack"><?php ticketThread($contact['messages'], false); ?>
         <?php if ($ticket['closed_at'] !== null): ?><p class="muted">این تیکت بسته شده است. برای سؤال تازه، <a href="?page=contact">تیکت تازه بزنید</a>.</p>
-        <?php else: ?><form method="post" class="stack" action="?page=contact&amp;id=<?= $ticketId ?>"><?php form('contact_reply', ['id' => $ticketId]); ?>
-            <label>پیام تازه<textarea name="message" rows="4" maxlength="<?= TICKET_LENGTH ?>" required><?= e($old('message', 'contact_reply')) ?></textarea></label>
+        <?php else: ?><form method="post" enctype="multipart/form-data" class="stack" action="?page=contact&amp;id=<?= $ticketId ?>" data-ticket-form><?php form('contact_reply', ['id' => $ticketId]); ?>
+            <label>پیام تازه<textarea name="message" rows="4" maxlength="<?= TICKET_LENGTH ?>" required data-or-image><?= e($old('message', 'contact_reply')) ?></textarea></label>
+            <?php ticketImagesField(); ?>
             <div class="actions"><button class="accent">فرستادن پیام</button></div></form><?php endif; ?>
     </section>
 <?php else: ?>
@@ -40,7 +41,7 @@ $topic = $old('topic') ?: ($_GET['topic'] ?? '');
                 </div>
             <?php else: ?>
                 <h2>تیکت تازه</h2>
-                <form method="post" class="stack ticket-form" action="?page=contact"><?php form('contact_new'); ?>
+                <form method="post" enctype="multipart/form-data" class="stack ticket-form" action="?page=contact" data-ticket-form><?php form('contact_new'); ?>
                     <?php if (!$teacher): ?><div class="contact-pair">
                         <label>نام شما<input name="name" maxlength="120" autocomplete="name" value="<?= e($old('name') ?: ($person['name'] ?? '')) ?>" required></label>
                         <?php if ($person): ?><p class="contact-known">شمارهٔ همراه<bdi dir="ltr"><?= e($person['mobile']) ?></bdi></p>
@@ -49,6 +50,7 @@ $topic = $old('topic') ?: ($_GET['topic'] ?? '');
                     <label>موضوع<select name="topic" required><option value="">انتخاب کنید</option><?php foreach ($teacher ? TEACHER_TOPICS : VISITOR_TOPICS as $value): ?><option value="<?= $value ?>"<?= $topic === $value ? ' selected' : '' ?>><?= e(TICKET_TOPICS[$value]) ?></option><?php endforeach; ?></select></label>
                     <?php if (!$teacher): ?><p class="notice buyer-note"><b>اول از مدرس دوره بپرسید.</b> کلید، محتوا و دسترسی دوره دست مدرسی است که دوره را از او خریده‌اید و ما آن‌ها را نمی‌بینیم. راه ارتباطی‌اش معمولاً زیر همان دوره در پلیر نوشته شده است. اگر سایت یا اپ ویدرو مشکل دارد، همین‌جا بنویسید.</p><?php endif; ?>
                     <label>متن تیکت<textarea name="message" rows="6" maxlength="<?= TICKET_LENGTH ?>" required><?= e($old('message')) ?></textarea></label>
+                    <?php ticketImagesField(count($contact['draft']['images'] ?? [])); ?>
                     <?php if (!$person): ?><small class="muted">برای تأیید شماره، یک کد پیامکی می‌فرستیم. عضویت لازم نیست.</small><?php endif; ?>
                     <button class="accent"><?= $person ? 'ثبت تیکت' : 'دریافت کد و ثبت تیکت' ?></button>
                     <?php if (!$teacher): ?><small class="muted">ممکن است برای راهنمایی با شما تماس بگیریم.</small><?php endif; ?>

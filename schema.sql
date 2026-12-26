@@ -435,6 +435,7 @@ CREATE TABLE IF NOT EXISTS ticket_messages (
     from_site BOOLEAN NOT NULL,
     body TEXT NOT NULL,
     created_at BIGINT UNSIGNED NOT NULL,
+    images VARCHAR(200) CHARACTER SET ascii NOT NULL DEFAULT '',
     INDEX ticket_thread (ticket_id, id),
     FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -444,4 +445,4 @@ CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7), (8);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9);

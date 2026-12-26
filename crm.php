@@ -54,6 +54,7 @@ try {
         $user = crmUser();
         $setup = !$user && crmSetupOpen($config);
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if ($page === 'ticket') refuseOversizedTicket();
             if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
                 throw new DomainException('فرم منقضی شده است. دوباره تلاش کنید.');
             }
@@ -61,6 +62,7 @@ try {
             $user ? crmAction($config, $user, $action, max(0, (int) ($_POST['id'] ?? 0))) : crmEnter($config, $action, $setup);
         }
         if ($user && $page === 'finance' && isset($_GET['export'])) crmExport();
+        if ($user && isset($_GET['image'])) sendTicketImage($config, max(0, (int) $_GET['image']), max(0, (int) ($_GET['n'] ?? 0)), null);
         if ($user && $page === 'contacts' && isset($_GET['export'])) crmContactsExport();
     }
 } catch (DomainException $exception) {
@@ -248,7 +250,7 @@ function crmAction(array $config, array $user, string $action, int $id): never
         });
         crmGo("teacher&id=$id", $notice . ' · مدرس با همین شماره و کد پیامکی وارد پنلش می‌شود.');
     }
-    if (str_starts_with($action, 'ticket_') || str_starts_with($action, 'contact_')) crmGo(...crmTicketAction($action, $id));
+    if (str_starts_with($action, 'ticket_') || str_starts_with($action, 'contact_')) crmGo(...crmTicketAction($config, $action, $id));
     $teacher = row('SELECT id,name,mobile,blocked FROM publishers WHERE id=?', [$id]);
     if (!$teacher) throw new DomainException('این مدرس پیدا نشد.');
     if ($action === 'teacher_purge') {
