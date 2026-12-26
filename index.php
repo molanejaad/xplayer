@@ -16,6 +16,7 @@ require __DIR__ . '/announcement-view.php';
 require __DIR__ . '/terms.php';
 require __DIR__ . '/questions.php';
 require __DIR__ . '/tickets.php';
+require __DIR__ . '/chats.php';
 
 $local = __DIR__ . '/config.local.php';
 $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only
@@ -75,6 +76,11 @@ try {
         header('Location: ' . siteUrl($config, '?page=contact'), true, 302);
         exit;
     }
+    if ($page === 'chat' && !$playerHost && playerOrigin($config) !== null && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        // The viewer's key lives on the player's own address; the player hands it over.
+        header('Location: ?page=watch&course=' . max(0, (int) ($_GET['course'] ?? 0)), true, 302);
+        exit;
+    }
     if ($page === 'watch') {
         redirectPlayer($config, $playerHost);
     }
@@ -102,7 +108,7 @@ try {
         }
         go('wallet');
     }
-    if ($publisher && !in_array($page, ['home', 'watch', 'media', 'hls-session', 'hls-status', 'cover', 'free', 'exam-image', 'ticket-image', 'lesson-progress'], true)) {
+    if ($publisher && !in_array($page, ['home', 'watch', 'media', 'hls-session', 'hls-status', 'cover', 'free', 'exam-image', 'ticket-image', 'chat', 'message-image', 'lesson-progress'], true)) {
         renewPlan($publisher);
     }
     if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['template'])) {
@@ -129,6 +135,9 @@ try {
         http_response_code(404);
         exit;
     }
+    if ($page === 'message-image') {
+        sendChatImage($config, $id, max(0, (int) ($_GET['n'] ?? 0)), $publisher);
+    }
     if ($page === 'exam-image') {
         sendExamImage($config, $id, max(0, (int) ($_GET['q'] ?? 0)), $publisher ?: null);
     }
@@ -151,7 +160,7 @@ try {
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        if ($page === 'contact') refuseOversizedTicket();
+        if (in_array($page, ['contact', 'chat', 'messages'], true)) refuseOversizedTicket();
         if ($_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
             $limit = ini_get('post_max_size');
             throw new DomainException("PHP فرم را دریافت نکرد. اگر اندازهٔ درخواست از post_max_size ($limit) بیشتر است، این مقدار را افزایش دهید.");
@@ -166,11 +175,15 @@ try {
         // PHP holds the session while a request runs, so a second click waits here until the first has finished.
         $once = is_string($_POST['once'] ?? null) && preg_match('/^[0-9a-f]{24}$/', $_POST['once']) ? $_POST['once'] : '';
         $creates = ($target === 0 && in_array($action, ['license', 'lesson', 'chapter', 'course', 'mini_create', 'mini_announce'], true)) ||
-            in_array($action, ['batch_confirm', 'course_grant'], true);
+            in_array($action, ['batch_confirm', 'course_grant', 'chat_send', 'chat_answer'], true);
         if ($creates && $once !== '') {
             $sent = $_SESSION['sent_forms'] ?? [];
             if (in_array($once, $sent, true)) {
                 if ($action === 'license') go('licenses');
+                if ($page === 'chat' || $page === 'messages') { // these forms are sent to their own address
+                    header('Location: ?' . $_SERVER['QUERY_STRING'], true, 303);
+                    exit;
+                }
                 $back = parse_url((string) ($_SERVER['HTTP_REFERER'] ?? ''));
                 $backHost = ($back['host'] ?? '') . (isset($back['port']) ? ':' . $back['port'] : '');
                 header('Location: ' . ($backHost === ($_SERVER['HTTP_HOST'] ?? '') && isset($back['query']) ? '?' . $back['query'] : '?page=dashboard'), true, 303);
@@ -228,6 +241,13 @@ try {
                 exit;
             }
             header('Location: ?page=watch&id=' . $target . '&asked=1#lesson', true, 303);
+            exit;
+        }
+        if ($page === 'chat' && $action === 'chat_send') {
+            $course = max(0, (int) ($_GET['course'] ?? 0));
+            sendToTeacher($config, $course, browserHash());
+            $_SESSION['chat_notice'] = 'پیامتان رسید. جواب مدرس همین‌جا نمایش داده می‌شود.';
+            header('Location: ?page=chat&course=' . $course . ($id ? '&id=' . $id : ''), true, 303);
             exit;
         }
         if ($action === 'announcement_seen' || $action === 'announcement_opened') {
@@ -374,7 +394,9 @@ try {
                     throw new DomainException('برای حذف دوره، نام آن را دقیقاً همان‌طور که نوشته شده وارد کنید.');
                 }
             }
+            $pictures = $type === 'course' ? chatPictures('course', $target) : [];
             deleteContent($type, $target, $publisher, $config);
+            removeTicketImages($config, $pictures);
             if ($type === 'course') {
                 removeCover($config, $target);
             }
@@ -393,6 +415,7 @@ try {
                 query('INSERT INTO courses (title,description,contact,support,publisher_id) VALUES (?,?,?,?,?)', [...$values, $publisher]);
                 $target = (int) $db->lastInsertId();
             }
+            saveChatField($target);
             if ($cover) {
                 storeCover($config, $target, $cover);
             }
@@ -575,6 +598,11 @@ try {
             }
             header('Location: ?' . http_build_query(array_filter(['page' => 'questions', 'state' => ($_GET['state'] ?? '') === 'answered' ? 'answered' : '',
                 'course' => (int) ($_GET['course'] ?? 0), 'p' => (int) ($_GET['p'] ?? 0)])), true, 303);
+            exit;
+        }
+        if ($page === 'messages' && in_array($action, ['chat_answer', 'chat_done', 'chat_delete'], true)) {
+            [$_SESSION['chat_notice'], $open] = teacherChatAction($config, $action, $target, $publisher);
+            header('Location: ?page=messages' . ($open ? '&id=' . $open : ''), true, 303);
             exit;
         }
         if ($action === 'chapter_questions') {
@@ -882,7 +910,7 @@ try {
     $page = 'setup';
 }
 
-if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk', 'wallet', 'plan', 'questions'], true) && !$publisher) {
+if (in_array($page, ['dashboard', 'courses', 'licenses', 'license', 'publisher-api', 'license-test', 'license-bulk', 'wallet', 'plan', 'questions', 'messages'], true) && !$publisher) {
     go('login');
 }
 if ($page === 'watch' && browserHash() === '') {
@@ -893,14 +921,22 @@ try {
     if ($page === 'courses' || $page === 'license') {
         $courses = catalog($publisher);
     }
-    if ($publisher && !in_array($page, ['home', 'watch', 'free'], true)) {
+    if ($publisher && !in_array($page, ['home', 'watch', 'free', 'chat'], true)) {
         $wallet = wallet($publisher);
     }
-    $questionsWaiting = $publisher && !in_array($page, ['home', 'watch', 'free'], true) ? waitingQuestions($publisher) : 0;
-    $contactUnread = $publisher && !in_array($page, ['home', 'watch', 'free', 'contact'], true) ? unreadAnswers($publisher) : 0;
+    $questionsWaiting = $publisher && !in_array($page, ['home', 'watch', 'free', 'chat'], true) ? waitingQuestions($publisher) : 0;
+    $chatsWaiting = $publisher && !in_array($page, ['home', 'watch', 'free', 'chat'], true) ? waitingChats($publisher) : 0;
+    $contactUnread = $publisher && !in_array($page, ['home', 'watch', 'free', 'chat', 'contact'], true) ? unreadAnswers($publisher) : 0;
     if ($page === 'contact') {
         $contact = contactPage($publisher, $id);
         $contactUnread = $publisher ? unreadAnswers($publisher) : 0; // after the open one was marked as read
+    }
+    if ($page === 'chat') {
+        $studentChat = studentChatPage(max(0, (int) ($_GET['course'] ?? 0)), browserHash());
+        $hasCourses = true;
+    }
+    if ($page === 'messages') {
+        $chats = teacherChatPage($publisher, $id);
     }
     if ($page === 'questions') {
         $questions = teacherQuestions($publisher);
@@ -1123,6 +1159,8 @@ try {
         }
         $announcements = viewerAnnouncements($browser);
         $freshAnswers = array_intersect_key(freshAnswers($browser), $allowed);
+        $freshChats = freshChats($browser);
+        $courseChat = $activeCourse && !$activeCourse['locked'] ? studentChat($activeCourseId, $browser) : null;
         $lessonQuestions = $playing && lessonTakesQuestions($playing) ? lessonQuestions($id, $browser) : null;
     }
 } catch (DomainException $exception) {

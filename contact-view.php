@@ -12,10 +12,10 @@ $topic = $old('topic') ?: ($_GET['topic'] ?? '');
     <div class="page-head"><div><h1><?= e(TICKET_TOPICS[$ticket['topic']] ?? 'تیکت') ?></h1><p>تیکت <?= fa($ticketId) ?> · <?= ticketState($ticket) ?></p></div></div>
     <?php if ($layout !== 'panel' && $error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
     <?php if ($contact['notice'] !== ''): ?><p class="notice success" role="status"><?= e($contact['notice']) ?></p><?php endif; ?>
-    <section class="card stack"><?php ticketThread($contact['messages'], false); ?>
+    <section class="card stack"><?php messageThread($contact['messages'], false, '?page=ticket-image&id=', 'شما', 'ویدرو'); ?>
         <?php if ($ticket['closed_at'] !== null): ?><p class="muted">این تیکت بسته شده است. برای سؤال تازه، <a href="?page=contact">تیکت تازه بزنید</a>.</p>
         <?php else: ?><form method="post" enctype="multipart/form-data" class="stack" action="?page=contact&amp;id=<?= $ticketId ?>" data-ticket-form><?php form('contact_reply', ['id' => $ticketId]); ?>
-            <label>پیام تازه<textarea name="message" rows="4" maxlength="<?= TICKET_LENGTH ?>" required data-or-image><?= e($old('message', 'contact_reply')) ?></textarea></label>
+            <?php messageField('پیام تازه', MESSAGE_LENGTH, 4, $old('message', 'contact_reply'), true); ?>
             <?php ticketImagesField(); ?>
             <div class="actions"><button class="accent">فرستادن پیام</button></div></form><?php endif; ?>
     </section>
@@ -49,7 +49,7 @@ $topic = $old('topic') ?: ($_GET['topic'] ?? '');
                     </div><?php endif; ?>
                     <label>موضوع<select name="topic" required><option value="">انتخاب کنید</option><?php foreach ($teacher ? TEACHER_TOPICS : VISITOR_TOPICS as $value): ?><option value="<?= $value ?>"<?= $topic === $value ? ' selected' : '' ?>><?= e(TICKET_TOPICS[$value]) ?></option><?php endforeach; ?></select></label>
                     <?php if (!$teacher): ?><p class="notice buyer-note"><b>اول از مدرس دوره بپرسید.</b> کلید، محتوا و دسترسی دوره دست مدرسی است که دوره را از او خریده‌اید و ما آن‌ها را نمی‌بینیم. راه ارتباطی‌اش معمولاً زیر همان دوره در پلیر نوشته شده است. اگر سایت یا اپ ویدرو مشکل دارد، همین‌جا بنویسید.</p><?php endif; ?>
-                    <label>متن تیکت<textarea name="message" rows="6" maxlength="<?= TICKET_LENGTH ?>" required><?= e($old('message')) ?></textarea></label>
+                    <?php messageField('متن تیکت', MESSAGE_LENGTH, 6, $old('message')); ?>
                     <?php ticketImagesField(count($contact['draft']['images'] ?? [])); ?>
                     <?php if (!$person): ?><small class="muted">برای تأیید شماره، یک کد پیامکی می‌فرستیم. عضویت لازم نیست.</small><?php endif; ?>
                     <button class="accent"><?= $person ? 'ثبت تیکت' : 'دریافت کد و ثبت تیکت' ?></button>

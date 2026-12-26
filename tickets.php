@@ -9,7 +9,8 @@ const TICKET_TOPICS = ['start' => 'می‌خواهم مدرس شوم', 'price' =
     'payment' => 'پرداخت و کیف پول', 'buyer' => 'دوره‌ای خریده‌ام و مشکل دارم', 'other' => 'موضوع دیگر'];
 const VISITOR_TOPICS = ['start', 'price', 'technical', 'buyer', 'other'];
 const TEACHER_TOPICS = ['technical', 'payment', 'price', 'other'];
-const TICKET_LENGTH = 3000;
+const MESSAGE_LENGTH = 1000; // characters in a message to the site or to a teacher
+const REPLY_LENGTH = 2000; // and in the answer
 const TICKETS_OPEN = 3; // open tickets one number may have
 const TICKET_MESSAGES = 5; // messages in a row before the site answers
 const TICKET_IMAGES = 3; // pictures in one message
@@ -53,7 +54,7 @@ function personTicket(array $person, int $id): ?array
 
 function ticketMessages(int $ticket): array
 {
-    return query('SELECT * FROM ticket_messages WHERE ticket_id=? ORDER BY id', [$ticket])->fetchAll();
+    return query('SELECT *,from_site AS answer FROM ticket_messages WHERE ticket_id=? ORDER BY id', [$ticket])->fetchAll();
 }
 
 /** Answers a teacher has not opened yet, for the number beside the panel menu. */
@@ -116,7 +117,7 @@ function storeTicketImages(array $config, array $uploads, bool $draft = false): 
 {
     if (!$uploads) return [];
     $folder = ticketImagePath($config, '', $draft);
-    if (!is_dir($folder) && !@mkdir($folder, 0750, true) && !is_dir($folder)) throw new DomainException('ذخیرهٔ عکس ممکن نشد. تیکت را بدون عکس بفرستید.');
+    if (!is_dir($folder) && !@mkdir($folder, 0750, true) && !is_dir($folder)) throw new DomainException('ذخیرهٔ عکس ممکن نشد. پیام را بدون عکس بفرستید.');
     if ($draft) { // the ones nobody came back for
         foreach (glob($folder . '*') ?: [] as $file) if (is_file($file) && filemtime($file) < time() - 86400) @unlink($file);
     }
@@ -125,7 +126,7 @@ function storeTicketImages(array $config, array $uploads, bool $draft = false): 
         $name = bin2hex(random_bytes(16)) . '.' . $extension;
         if (!move_uploaded_file($file, $folder . $name)) {
             removeTicketImages($config, $names, $draft);
-            throw new DomainException('ذخیرهٔ عکس ممکن نشد. تیکت را بدون عکس بفرستید.');
+            throw new DomainException('ذخیرهٔ عکس ممکن نشد. پیام را بدون عکس بفرستید.');
         }
         $names[] = $name;
     }
@@ -158,7 +159,11 @@ function messageImages(array $message): array
 function sendTicketImage(array $config, int $message, int $index, ?array $person): never
 {
     $row = row('SELECT ticket_id,images FROM ticket_messages WHERE id=?', [$message]);
-    $name = $row && (!$person || personTicket($person, (int) $row['ticket_id'])) ? messageImages($row)[$index] ?? '' : '';
+    sendStoredImage($config, $row && (!$person || personTicket($person, (int) $row['ticket_id'])) ? messageImages($row)[$index] ?? '' : '');
+}
+
+function sendStoredImage(array $config, string $name): never
+{
     session_write_close();
     $file = preg_match('/\A[a-f0-9]{32}\.(jpg|png|webp)\z/', $name) ? ticketImagePath($config, $name) : '';
     if ($file === '' || !is_file($file)) {
@@ -173,10 +178,18 @@ function sendTicketImage(array $config, int $message, int $index, ?array $person
 }
 
 /** The text of a message in a conversation; pictures alone are enough. */
-function messageText(array $uploads, string $empty): string
+function messageText(array $uploads, string $empty, int $max): string
 {
     if ($uploads && (!is_string($_POST['message'] ?? null) || trim($_POST['message']) === '')) return '';
-    return longField('message', TICKET_LENGTH, $empty);
+    return longField('message', $max, $empty);
+}
+
+/** The text box of a message with its limit; ui.js turns the limit into a running count. $orImage: pictures alone are enough. */
+function messageField(string $label, int $max, int $rows, string $value = '', bool $orImage = false): void
+{
+    ?><div class="message-field"><label><?= $label ?><textarea name="message" rows="<?= $rows ?>" maxlength="<?= $max ?>" required<?= $orImage ? ' data-or-image' : '' ?> data-count><?= e($value) ?></textarea></label>
+        <small class="muted" data-count-note>حداکثر <?= fa($max) ?> حرف</small></div>
+    <?php
 }
 
 /** The button that adds pictures to a message (see ui.js). $kept: pictures already waiting with an unfinished ticket. */
@@ -194,7 +207,7 @@ function ticketInput(bool $teacher): array
 {
     $topic = $_POST['topic'] ?? '';
     if (!is_string($topic) || !in_array($topic, $teacher ? TEACHER_TOPICS : VISITOR_TOPICS, true)) throw new DomainException('موضوع تیکت را انتخاب کنید.');
-    return ['topic' => $topic, 'message' => longField('message', TICKET_LENGTH, 'متن تیکت را بنویسید.')];
+    return ['topic' => $topic, 'message' => longField('message', MESSAGE_LENGTH, 'متن تیکت را بنویسید.')];
 }
 
 function saveTicketMessage(int $ticket, bool $fromSite, string $body, array $images): void
@@ -321,7 +334,7 @@ function contactAction(array $config, int $publisher, string $action, int $id): 
     if ($action === 'contact_reply') {
         if (!$person) throw new DomainException('برای ادامهٔ گفت‌وگو، دوباره شمارهٔ همراهتان را تأیید کنید.');
         $uploads = ticketUploads();
-        $message = messageText($uploads, 'متن پیام را بنویسید.');
+        $message = messageText($uploads, 'متن پیام را بنویسید.', MESSAGE_LENGTH);
         withTicketImages($config, $uploads, static function (array $images) use ($person, $id, $message): void { continueTicket($person, $id, $message, $images); });
         $saved('پیامتان ثبت شد.', $id);
     }
@@ -404,18 +417,18 @@ function ticketState(array $ticket): string
         : ($ticket['waiting'] ? '<span class="badge warn">در انتظار جواب</span>' : '<span class="badge live">جواب داده شد</span>');
 }
 
-/** The conversation. $site: seen by the owner in the CRM. */
-function ticketThread(array $messages, bool $site): void
+/** A conversation. $answering: seen by the side that answers. $picture: the address of a message's pictures, up to its id. */
+function messageThread(array $messages, bool $answering, string $picture, string $asker, string $answerer): void
 {
     echo '<ol class="ticket-thread">';
     foreach ($messages as $message) {
-        $own = (bool) $message['from_site'] === $site;
-        echo '<li class="', $own ? 'own' : 'other', '"><small>', $message['from_site'] ? 'ویدرو' : ($site ? 'فرستنده' : 'شما'), ' · ', faDay((int) $message['created_at']),
+        $own = (bool) $message['answer'] === $answering;
+        echo '<li class="', $own ? 'own' : 'other', '"><small>', $message['answer'] ? $answerer : $asker, ' · ', faDay((int) $message['created_at']),
             '</small>', $message['body'] === '' ? '' : '<p>' . e($message['body']) . '</p>';
         if ($images = messageImages($message)) {
             echo '<div class="ticket-pictures">';
             foreach (array_keys($images) as $index) {
-                $address = e(($site ? '?image=' : '?page=ticket-image&id=') . (int) $message['id'] . '&n=' . $index);
+                $address = e($picture . (int) $message['id'] . '&n=' . $index);
                 echo '<a href="', $address, '" target="_blank" rel="noopener"><img src="', $address, '" alt="عکس ', fa($index + 1), '" loading="lazy"></a>';
             }
             echo '</div>';
@@ -568,7 +581,7 @@ function crmTicketAction(array $config, string $action, int $id): array
     }
     if ($action !== 'ticket_answer') throw new DomainException('این کار شناخته نشد.');
     $uploads = ticketUploads();
-    $answer = messageText($uploads, 'جواب را بنویسید.');
+    $answer = messageText($uploads, 'جواب را بنویسید.', REPLY_LENGTH);
     withTicketImages($config, $uploads, static fn (array $images): mixed => transaction(function () use ($id, $answer, $images): void {
         saveTicketMessage($id, true, $answer, $images);
         query('UPDATE tickets SET waiting=0,unread=1,closed_at=NULL,updated_at=? WHERE id=?', [time(), $id]);

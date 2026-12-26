@@ -26,9 +26,9 @@ if ($page === 'tickets'): ?>
     <p><a href="?page=tickets">تیکت‌ها</a></p>
     <div class="page-head"><div><h1><?= e(TICKET_TOPICS[$ticket['topic']] ?? 'تیکت') ?></h1><p>تیکت <?= fa($ticketId) ?> · <?= ticketState($ticket) ?></p></div></div>
     <div class="dash-row">
-        <section class="card stack"><?php ticketThread($data['messages'], true); ?>
+        <section class="card stack"><?php messageThread($data['messages'], true, '?image=', 'فرستنده', 'ویدرو'); ?>
             <form method="post" enctype="multipart/form-data" class="stack" data-ticket-form><?php form('ticket_answer', ['id' => $ticketId]); ?>
-                <label>جواب شما<textarea name="message" rows="6" maxlength="<?= TICKET_LENGTH ?>" required data-or-image><?= $error && ($_POST['action'] ?? '') === 'ticket_answer' && is_string($_POST['message'] ?? null) ? e($_POST['message']) : '' ?></textarea></label>
+                <?php messageField('جواب شما', REPLY_LENGTH, 6, $error && ($_POST['action'] ?? '') === 'ticket_answer' && is_string($_POST['message'] ?? null) ? $_POST['message'] : '', true); ?>
                 <?php ticketImagesField(); ?>
                 <div class="actions"><button class="accent">ثبت جواب</button></div></form></section>
         <section class="card stack crm-ticket-side"><h2><?= e($ticket['teacher'] ?? $ticket['name']) ?></h2>

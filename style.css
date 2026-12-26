@@ -1395,6 +1395,15 @@ form button[aria-busy="true"]::after { content: ""; display: inline-block; width
 .ticket-previews:empty { display: none; }
 .ticket-previews img, .ticket-pictures img { display: block; width: 110px; height: 90px; border: 1px solid var(--line); border-radius: 10px; background: #fff; object-fit: cover; }
 .ticket-pictures { margin-top: 8px; }
+.message-field { display: grid; gap: 6px; }
+.message-field .full { color: var(--red); }
+.chat-open { margin-inline-start: auto; }
+.chat-page { max-width: 760px; margin-inline: auto; }
+.chat-box h1 { font-size: 1.25rem; }
+.chat-modal .chat-box { border: 0; border-radius: 0; box-shadow: none; }
+.chat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.chat-head p { order: 3; flex-basis: 100%; margin: 0; }
+.chat-list a { color: var(--navy); }
 .crm-phone { font-weight: 600; white-space: nowrap; }
 .crm-ticket-side { align-content: start; }
 .crm-row-actions { flex-wrap: nowrap; justify-content: flex-end; }

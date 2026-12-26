@@ -47,6 +47,7 @@ CREATE TABLE courses (
     description TEXT NOT NULL,
     contact VARCHAR(2000) NOT NULL,
     support VARCHAR(2000) NOT NULL DEFAULT '',
+    messages BOOLEAN NOT NULL DEFAULT FALSE,
     FOREIGN KEY (publisher_id) REFERENCES publishers(id)
 ) ENGINE=InnoDB;
 
@@ -440,9 +441,34 @@ CREATE TABLE IF NOT EXISTS ticket_messages (
     FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS student_chats (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    course_id INT UNSIGNED NOT NULL,
+    license_id INT UNSIGNED NOT NULL,
+    waiting BOOLEAN NOT NULL DEFAULT TRUE,
+    unread BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at BIGINT UNSIGNED NOT NULL,
+    updated_at BIGINT UNSIGNED NOT NULL,
+    UNIQUE INDEX chat_owner (license_id, course_id),
+    INDEX chat_queue (course_id, waiting, updated_at),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS student_messages (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    chat_id INT UNSIGNED NOT NULL,
+    from_teacher BOOLEAN NOT NULL,
+    body TEXT NOT NULL,
+    images VARCHAR(200) CHARACTER SET ascii NOT NULL DEFAULT '',
+    created_at BIGINT UNSIGNED NOT NULL,
+    INDEX chat_thread (chat_id, id),
+    FOREIGN KEY (chat_id) REFERENCES student_chats(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- The last upgrade in database-upgrades.php that this file already contains.
 CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10);

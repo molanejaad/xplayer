@@ -970,15 +970,30 @@ for (const button of document.querySelectorAll('[data-copy-license-id]')) {
     });
 }
 
+// Days are sent as Gregorian dates and shown in the Persian calendar.
+function showDays(root) {
+    for (const time of root.querySelectorAll('[data-fa-day]')) {
+        time.textContent = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(time.dateTime));
+    }
+}
+
 // Pictures of a ticket message: small previews before sending, and a clear word when there are too many or one is too big.
-for (const form of document.querySelectorAll('[data-ticket-form]')) {
+const setUpMessageForm = (form) => {
     const field = form.querySelector('[data-ticket-images]');
     const input = field.querySelector('input');
     const note = field.querySelector('[data-ticket-images-note]');
     const list = field.querySelector('[data-ticket-images-list]');
     const text = form.querySelector('[data-or-image]');
     const hint = note.textContent;
-    const number = new Intl.NumberFormat('fa-IR');
+    const number = new Intl.NumberFormat('fa-IR', { useGrouping: false });
+    const message = form.querySelector('[data-count]');
+    const count = form.querySelector('[data-count-note]');
+    const countMessage = () => {
+        count.textContent = number.format(message.value.length) + ' از ' + number.format(message.maxLength) + ' حرف';
+        count.classList.toggle('full', message.value.length >= message.maxLength);
+    };
+    message.addEventListener('input', countMessage);
+    countMessage();
     input.addEventListener('change', () => {
         const files = Array.from(input.files);
         const max = Number(field.dataset.max);
@@ -1004,7 +1019,86 @@ for (const form of document.querySelectorAll('[data-ticket-form]')) {
         setTimeout(() => { for (const button of form.querySelectorAll('button')) button.disabled = true; });
     });
     // Back from the next page: the browser may show this one as it was left.
-    window.addEventListener('pageshow', () => { for (const button of form.querySelectorAll('button')) button.disabled = false; });
+    window.addEventListener('pageshow', () => { for (const button of form.querySelectorAll('button')) button.disabled = false; countMessage(); });
+};
+for (const form of document.querySelectorAll('[data-ticket-form]')) setUpMessageForm(form);
+
+// «ارسال پیام به مدرس»: the conversation opens in a window over the player, so the video is not interrupted. The window holds
+// the main part of the page the button links to; if anything goes wrong, that page itself opens.
+{
+    const opener = document.querySelector('[data-chat-open]');
+    const dialog = document.createElement('dialog');
+    dialog.className = 'modal wide chat-modal';
+    dialog.setAttribute('aria-label', 'پیام به مدرس');
+    const send = async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        if (form.dataset.busy) return;
+        form.dataset.busy = '1';
+        const body = new FormData(form);
+        for (const button of form.querySelectorAll('button')) button.disabled = true;
+        try {
+            show(await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'same-origin' }).then(read));
+        } catch {
+            delete form.dataset.busy;
+            // After the pictures' own handler, which turns the button off a moment later.
+            setTimeout(() => { for (const button of form.querySelectorAll('button')) button.disabled = false; });
+            const note = form.querySelector('[data-chat-problem]') ?? form.appendChild(document.createElement('p'));
+            note.dataset.chatProblem = '';
+            note.className = 'notice error';
+            note.setAttribute('role', 'alert');
+            note.textContent = 'پیام فرستاده نشد. اینترنت را بررسی کنید و دوباره بزنید.';
+            note.scrollIntoView({ block: 'nearest' });
+            form.querySelector('[type=file]').dispatchEvent(new Event('change')); // «در حال فرستادن عکس» back to the number of pictures
+        }
+    };
+    const read = async (response) => {
+        const box = response.ok && new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('[data-chat-box]');
+        if (!box) throw new Error('no conversation');
+        return box;
+    };
+    const show = (box) => {
+        dialog.replaceChildren(document.adoptNode(box));
+        showDays(box);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'icon-button';
+        close.dataset.dialogClose = '';
+        close.setAttribute('aria-label', 'بستن');
+        close.textContent = '✕';
+        box.firstElementChild.classList.add('chat-head');
+        box.firstElementChild.append(close);
+        const form = box.querySelector('[data-ticket-form]');
+        if (form) {
+            setUpMessageForm(form);
+            form.addEventListener('submit', send);
+        }
+        if (!dialog.isConnected) document.body.append(dialog);
+        if (!dialog.open) dialog.showModal();
+        dialog.scrollTop = dialog.scrollHeight; // the newest message and the text box
+        form?.elements.message.focus({ preventScroll: true });
+    };
+    opener?.addEventListener('click', async (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || !dialog.showModal) return;
+        event.preventDefault();
+        if (opener.getAttribute('aria-busy') || dialog.open) return;
+        const form = dialog.querySelector('form');
+        if (form && (form.dataset.busy || form.elements.message.value.trim() || form.querySelector('[type=file]').files.length)) {
+            dialog.showModal(); // closed in the middle of writing: the text is still there
+            return;
+        }
+        opener.setAttribute('aria-busy', 'true');
+        try {
+            show(await fetch(opener.href, { credentials: 'same-origin' }).then(read));
+            opener.querySelector('.answer-tag')?.remove();
+            const course = document.querySelector('.watch-course[data-course="' + new URL(opener.href).searchParams.get('course') + '"]');
+            if (course && !course.querySelector('.watch-item .answer-tag')) course.querySelector(':scope > summary .answer-tag')?.remove();
+        } catch {
+            location.href = opener.href;
+        } finally {
+            opener.removeAttribute('aria-busy');
+        }
+    });
 }
 
 for (const button of document.querySelectorAll('[data-copy-text]')) {
@@ -2106,9 +2200,7 @@ for (const card of document.querySelectorAll('[data-trend]')) {
     render(card.querySelector('[data-trend-tab]').dataset.trendTab);
 }
 
-for (const time of document.querySelectorAll('[data-fa-day]')) {
-    time.textContent = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(time.dateTime));
-}
+showDays(document);
 
 for (const time of document.querySelectorAll('[data-fa-date]')) {
     const date = new Date(time.dateTime.replace(' ', 'T'));

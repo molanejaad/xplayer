@@ -58,7 +58,7 @@ function courseTextFields(array $course = []): void
     <label>پشتیبانی دوره <small>(اختیاری)</small>
         <input name="support" maxlength="2000" value="<?= e($course['support'] ?? '') ?>" placeholder="آیدی تلگرام، شمارهٔ تماس یا لینک صفحهٔ پشتیبانی">
         <small>زیر پلیر، در وب، ویندوز و اندروید با عنوان «پشتیبانی دوره» به خریدار نمایش داده می‌شود. اگر خالی بماند، چیزی نمایش داده نمی‌شود.</small></label>
-    <?php
+    <?php chatField(!empty($course['messages']));
 }
 
 function coverInput(?string $url = null): void
@@ -384,7 +384,7 @@ function lockedCourseOffer(array $course): void
     <?php
 }
 
-function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error, array $bar, array $fresh): void
+function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int $activeCourseId, int $id, string $error, array $bar, array $fresh, array $chats): void
 {
     global $config;
     ?>
@@ -395,7 +395,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
         <div class="playlist-scroll" data-playlist-scroll>
         <?php foreach ($watchCourses as $course): ?>
             <details class="watch-course<?= $course['locked'] ? ' locked' : '' ?>" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
-                <summary><?php if ($course['locked']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>هنوز ندارید</small><?php else: ?><?= e($course['title']) ?><?php if (array_intersect_key($fresh, array_flip(array_map('intval', array_merge(...array_map(static fn (array $chapter): array => array_column($chapter['lessons'], 'id'), array_values($course['chapters']))))))): ?><b class="answer-tag">جواب تازه</b><?php endif; ?><?php endif; ?></summary>
+                <summary><?php if ($course['locked']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>هنوز ندارید</small><?php else: ?><?= e($course['title']) ?><?php if (isset($chats[(int) $course['id']]) || array_intersect_key($fresh, array_flip(array_map('intval', array_merge(...array_map(static fn (array $chapter): array => array_column($chapter['lessons'], 'id'), array_values($course['chapters']))))))): ?><b class="answer-tag">جواب تازه</b><?php endif; ?><?php endif; ?></summary>
                 <?php if ($course['locked']) lockedCourseOffer($course); ?>
                 <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره</a>
                 <?php foreach ($course['chapters'] as $chapterIndex => $chapter): ?>
@@ -438,7 +438,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
 }
 
 if ($page === 'watch' && ($_GET['fragment'] ?? '') === 'catalog' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar'], $freshAnswers);
+    watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar'], $freshAnswers, $freshChats);
     return;
 }
 
@@ -446,14 +446,14 @@ $titles = [
     'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول', 'plan' => 'پلن فضا',
-    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'terms' => 'قوانین', 'questions' => 'سؤال‌ها', 'contact' => 'ارتباط با ما', 'missing' => 'صفحه یافت نشد',
+    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'terms' => 'قوانین', 'questions' => 'سؤال‌ها', 'messages' => 'پیام‌ها', 'chat' => 'پیام به مدرس', 'contact' => 'ارتباط با ما', 'missing' => 'صفحه یافت نشد',
 ];
 if ($page === 'free' && !empty($mini)) {
     $titles['free'] = $mini['title'];
 }
 $playerOnly = $playerHost && $page === 'watch';
-$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet', 'plan', 'questions', 'contact'];
-$layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free'], true) ? 'player' : 'site');
+$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet', 'plan', 'questions', 'messages', 'contact'];
+$layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free', 'chat'], true) ? 'player' : 'site');
 $publisherName = $publisherName ?? '';
 
 // Courses page shows either the course grid or one course's curriculum.
@@ -516,6 +516,7 @@ if ($page === 'courses') {
                 ['dashboard', 'grid', 'داشبورد', ['dashboard']],
                 ['courses', 'book', 'دوره‌ها', ['courses']],
                 ['questions', 'question', 'سؤال‌ها', ['questions']],
+                ['messages', 'mail', 'پیام‌ها', ['messages']],
                 ['licenses', 'key', 'لایسنس‌ها', ['licenses', 'license']],
                 ['license-bulk', 'layers', 'صدور دسته‌ای', ['license-bulk']],
                 ['wallet', 'wallet', 'کیف پول', ['wallet']],
@@ -523,7 +524,7 @@ if ($page === 'courses') {
                 ['publisher-api', 'plug', 'اتصال به فروشگاه', ['publisher-api', 'license-test']],
                 ['contact', 'chat', 'ارتباط با ما', ['contact']],
             ];
-            $menuCounts = ['questions' => [$questionsWaiting ?? 0, 'سؤال بدون جواب'], 'contact' => [$contactUnread ?? 0, 'جواب تازه']];
+            $menuCounts = ['questions' => [$questionsWaiting ?? 0, 'سؤال بدون جواب'], 'messages' => [$chatsWaiting ?? 0, 'گفت‌وگوی بدون جواب'], 'contact' => [$contactUnread ?? 0, 'جواب تازه']];
             foreach ($menu as [$target, $iconName, $label, $active]): ?>
                 <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= $label ?></span><?php if (!empty($menuCounts[$target][0])): ?><b class="crm-count" title="<?= $menuCounts[$target][1] ?>"><?= fa($menuCounts[$target][0]) ?></b><?php endif; ?></a>
             <?php endforeach; ?>
@@ -563,7 +564,7 @@ if ($page === 'courses') {
     </div>
 </header>
 <main class="shell player-page">
-    <?php if ($error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
+    <?php if ($error && $page !== 'chat'): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
 <?php else: ?>
 <header class="site-top<?= $page === 'home' ? ' on-dark' : '' ?>">
     <div class="shell site-nav">
@@ -1633,16 +1634,17 @@ if ($page === 'courses') {
                 </div>
             <?php endif; ?>
             <?php if ($lessonQuestions !== null) questionsPanel($id, $lessonQuestions, $error); ?>
-            <?php if (!empty($activeCourse['support'])): $contact = $activeCourse['support']; ?>
+            <?php if (!empty($activeCourse['support']) || $courseChat): $contact = (string) ($activeCourse['support'] ?? ''); ?>
                 <div class="publisher-contact">
                     <strong>پشتیبانی دوره</strong>
                     <?php if (filter_var($contact, FILTER_VALIDATE_URL) && in_array(strtolower(parse_url($contact, PHP_URL_SCHEME) ?? ''), ['https', 'http'], true)): ?>
                         <a href="<?= e($contact) ?>" target="_blank" rel="noopener noreferrer">صفحهٔ تماس</a>
-                    <?php else: ?><bdi><?= e($contact) ?></bdi><?php endif; ?>
+                    <?php elseif ($contact !== ''): ?><bdi><?= e($contact) ?></bdi><?php endif; ?>
+                    <?php if ($courseChat) chatButton($courseChat, $id); ?>
                 </div>
             <?php endif; ?>
         </section>
-        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar'], $freshAnswers); ?>
+        <?php watchCatalog($watchCourses, $allowed, $playing, $activeCourseId, $id, $error, $announcements['bar'], $freshAnswers, $freshChats); ?>
     </div>
     <?php if ($announcements['window'] && ($playing['kind'] ?? '') !== 'exam') announcementDialog($config, $announcements['window'], 'announcement'); ?>
 
@@ -1739,6 +1741,12 @@ if ($page === 'courses') {
 
 <?php elseif ($page === 'contact'): ?>
     <?php require __DIR__ . '/contact-view.php'; ?>
+
+<?php elseif ($page === 'chat'): ?>
+    <?php require __DIR__ . '/chat-view.php'; ?>
+
+<?php elseif ($page === 'messages'): ?>
+    <?php require __DIR__ . '/messages-view.php'; ?>
 
 <?php elseif ($page === 'questions'): ?>
     <?php require __DIR__ . '/questions-view.php'; ?>
