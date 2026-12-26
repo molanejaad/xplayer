@@ -20,7 +20,7 @@ foreach ($file in 'ffmpeg.exe', 'ffprobe.exe') {
 if (-not $Iscc) { throw 'Inno Setup (ISCC.exe) was not found.' }
 
 & (Join-Path $PSScriptRoot 'build.ps1') | Out-Null
-$version = 2
+$version = 3
 & $Iscc /Q "/DAppVersion=$version" "/DFfmpegDir=$((Resolve-Path -LiteralPath $Ffmpeg).Path)" (Join-Path $PSScriptRoot 'setup.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
 

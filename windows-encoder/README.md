@@ -18,7 +18,7 @@
 & .\windows-encoder\build.ps1
 ```
 
-خروجی در `windows-encoder/dist/VideroOptimizer.exe` است. ظاهر برنامه (رنگ‌ها، دکمه‌ها، فونت وزیرمتن و لوگو) از `windows-player/Theme.cs` می‌آید و با پلیر ویندوز یکی است.
+خروجی در `windows-encoder/dist/VideroOptimizer.exe` است. ظاهر برنامه (رنگ‌ها، دکمه‌ها، فونت وزیرمتن) از `windows-player/Theme.cs` می‌آید و با پلیر ویندوز یکی است.
 
 برای ساخت فایل نصب تکی، ZIP نسخهٔ **release essentials** را از [صفحهٔ ساخت FFmpeg](https://www.gyan.dev/ffmpeg/builds/) بگیرید، Extract کنید و مسیر پوشهٔ `bin` آن را بدهید. [Inno Setup](https://jrsoftware.org/isinfo.php) هم لازم است.
 
@@ -26,4 +26,4 @@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows-encoder\build-setup.ps1 -Ffmpeg 'C:\path\to\ffmpeg\bin'
 ```
 
-خروجی `windows-encoder/dist/Videro-Optimizer-Setup.exe` است. آن را در پوشهٔ `dl` سایت بگذارید. آیکون اجرایی حین ساخت از لوگوی Videro تولید می‌شود. برای ساخت، کامپایلر C# همراه .NET Framework ویندوز لازم است.
+خروجی `windows-encoder/dist/Videro-Optimizer-Setup.exe` است. آن را در پوشهٔ `dl` سایت بگذارید. لوگوی نارنجی مخصوص این برنامه `windows-encoder/optimizer-mark.png` است و آیکون اجرایی حین ساخت از همان تولید می‌شود. برای ساخت، کامپایلر C# همراه .NET Framework ویندوز لازم است.

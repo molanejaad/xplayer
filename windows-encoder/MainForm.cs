@@ -207,10 +207,10 @@ namespace VideroOptimizer
         {
             var header = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(20, 0, 20, 1), Margin = Padding.Empty };
             header.Paint += (sender, args) => { using (var pen = new Pen(Theme.Line)) args.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1); };
-            var logoBox = new Panel { Dock = DockStyle.Right, Width = 112, Padding = new Padding(0, 15, 0, 15) };
+            var logoBox = new Panel { Dock = DockStyle.Right, Width = 40, Padding = new Padding(0, 11, 0, 12) };
             logoBox.Controls.Add(new PictureBox { Image = Theme.Logo(false), SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Fill });
-            var name = new Label { Text = "بهینه‌ساز ویدئو", Dock = DockStyle.Right, AutoSize = false, Width = 170, Font = Theme.Font(12, FontStyle.Bold),
-                ForeColor = Theme.Navy, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(0, 0, 14, 0) };
+            var name = new Label { Text = "بهینه‌ساز ویدرو", Dock = DockStyle.Right, AutoSize = false, Width = 170, Font = Theme.Font(12, FontStyle.Bold),
+                ForeColor = Theme.Navy, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(0, 0, 6, 0) };
             var hint = new Label { Text = "ویدئوها را برای آپلود در ویدرو آماده و سبک می‌کند", Dock = DockStyle.Fill, ForeColor = Theme.Faint,
                 Font = Theme.Font(9), TextAlign = ContentAlignment.MiddleLeft };
             header.Controls.Add(hint);

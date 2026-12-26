@@ -8,12 +8,13 @@ New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $exe = Join-Path $dist 'VideroOptimizer.exe'
 $icon = Join-Path $dist 'videro.ico'
 $assets = Join-Path $PSScriptRoot '../assets'
-& (Join-Path $PSScriptRoot 'build-icon.ps1') (Join-Path $assets 'videro-favicon.png') $icon
-# The look (colors, buttons, Vazirmatn font, logo) is shared with the Videro player: windows-player/Theme.cs.
+# The optimizer has its own orange mark, so its icon isn't mistaken for the Videro player's.
+$mark = Join-Path $PSScriptRoot 'optimizer-mark.png'
+& (Join-Path $PSScriptRoot 'build-icon.ps1') $mark $icon
+# The look (colors, buttons, Vazirmatn font) is shared with the Videro player: windows-player/Theme.cs.
 $sources = @('MainForm.cs', 'Encoder.cs', 'MediaInfo.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }) + (Join-Path $PSScriptRoot '../windows-player/Theme.cs')
 $resources = @(
-    "/resource:$(Join-Path $assets 'videro-logo.png'),Videro.logo.png",
-    "/resource:$(Join-Path $assets 'videro-logo-light.png'),Videro.logo-light.png",
+    "/resource:$mark,Videro.logo.png",
     "/resource:$(Join-Path $assets 'fonts/Vazirmatn-Regular.ttf'),Videro.Vazirmatn-Regular.ttf",
     "/resource:$(Join-Path $assets 'fonts/Vazirmatn-Bold.ttf'),Videro.Vazirmatn-Bold.ttf"
 )
