@@ -12,18 +12,6 @@ const QUESTIONS_OPEN = 10; // answered ones listed at once; the rest are behind 
 const QUESTION_ROWS = 20;
 const QUESTION_KINDS = ['upload', 'text']; // a link opens elsewhere, and answers under an exam would give it away
 
-/** Text of a form field, with line ends counted once, as the browser's own limit does. */
-function questionField(string $name, int $max, string $empty): string
-{
-    $_POST[$name] = str_replace("\r\n", "\n", is_string($_POST[$name] ?? null) ? $_POST[$name] : '');
-    if (trim($_POST[$name]) === '') throw new DomainException($empty);
-    try {
-        return field($name, $max);
-    } catch (DomainException) {
-        throw new DomainException('متن طولانی است؛ حداکثر ' . fa($max) . ' حرف بنویسید.');
-    }
-}
-
 /** What this viewer sees under a lesson: 'waiting' (their own, not answered yet), 'answered' (everyone's) and 'new' (own answers not seen). */
 function lessonQuestions(int $lesson, string $browser): array
 {
@@ -63,7 +51,7 @@ function askQuestion(int $lesson, string $browser): void
 {
     $playing = databaseUpgradeError() ? null : playback($lesson);
     if (!$playing || !lessonTakesQuestions($playing)) throw new DomainException('پرسیدن سؤال برای این قسمت باز نیست. صفحه را تازه کنید.');
-    $question = questionField('question', QUESTION_LENGTH, 'سؤالتان را بنویسید.');
+    $question = longField('question', QUESTION_LENGTH, 'سؤالتان را بنویسید.');
     $license = (int) $playing['grant_license_id'];
     transaction(function () use ($lesson, $license, $question): void {
         row('SELECT id FROM licenses WHERE id=? FOR UPDATE', [$license]); // two sends at the same moment are counted one after the other
@@ -173,8 +161,8 @@ function ownedQuestion(int $id, int $publisher): array
 function saveAnswer(int $id, int $publisher): string
 {
     $saved = ownedQuestion($id, $publisher);
-    $answer = questionField('answer', ANSWER_LENGTH, 'جواب را بنویسید.');
-    $question = questionField('question', QUESTION_EDIT_LENGTH, 'متن سؤال خالی است.');
+    $answer = longField('answer', ANSWER_LENGTH, 'جواب را بنویسید.');
+    $question = longField('question', QUESTION_EDIT_LENGTH, 'متن سؤال خالی است.');
     query('UPDATE lesson_questions SET question=?,answer=?,answered_at=COALESCE(answered_at,?) WHERE id=?', [$question, $answer, time(), $id]);
     return $saved['answered_at'] === null ? 'جواب ثبت شد و حالا خریدارهای این قسمت آن را می‌بینند.' : 'تغییرات ذخیره شد.';
 }

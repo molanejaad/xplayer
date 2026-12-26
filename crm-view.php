@@ -91,8 +91,8 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
     <aside class="sidebar" id="sidebar">
         <a class="sidebar-brand" href="?page=overview"><?= brandLogo(true) ?></a>
         <nav class="sidebar-nav" aria-label="منوی CRM">
-            <?php foreach ([['overview', 'grid', ['overview']], ['teachers', 'users', ['teachers', 'teacher']], ['finance', 'wallet', ['finance']], ['security', 'shield', ['security']]] as [$target, $iconName, $active]): ?>
-                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= CRM_PAGES[$target] ?></span><?php if ($target === 'overview' && $purgeDue): ?><b class="crm-count" title="مهلت ویدئوها تمام شده"><?= fa(count($purgeDue)) ?></b><?php endif; ?></a>
+            <?php foreach ([['overview', 'grid', ['overview']], ['teachers', 'users', ['teachers', 'teacher']], ['tickets', 'chat', ['tickets', 'ticket']], ['contacts', 'call', ['contacts']], ['finance', 'wallet', ['finance']], ['security', 'shield', ['security']]] as [$target, $iconName, $active]): ?>
+                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= CRM_PAGES[$target] ?></span><?php if ($target === 'overview' && $purgeDue): ?><b class="crm-count" title="مهلت ویدئوها تمام شده"><?= fa(count($purgeDue)) ?></b><?php elseif (!empty($badges[$target])): ?><b class="crm-count" title="<?= $target === 'tickets' ? 'تیکت بدون جواب' : 'منتظر تماس' ?>"><?= fa($badges[$target]) ?></b><?php endif; ?></a>
             <?php endforeach; ?>
             <span class="sidebar-sep"></span>
             <a href="./?page=dashboard" target="_blank" rel="noopener"><?= icon('book') ?><span>پنل مدرس</span></a>
@@ -180,6 +180,9 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
         </section>
     </div>
     <section class="card"><h2>ماه به ماه</h2><?php crmMonthsTable($data['months']); ?></section>
+
+<?php elseif (in_array($page, ['tickets', 'ticket', 'contacts'], true)): ?>
+    <?php require __DIR__ . '/crm-tickets-view.php'; ?>
 
 <?php elseif ($page === 'teachers'): ?>
     <div class="page-head"><div><h1>مدرس‌ها</h1><p><?= fa($data['count']) ?> مدرس</p></div>

@@ -1368,3 +1368,29 @@ form button[aria-busy="true"]::after { content: ""; display: inline-block; width
 .crm-setting + .crm-setting { padding-top: 16px; border-top: 1px solid var(--line); }
 .crm-setting button { white-space: nowrap; }
 @media (max-width: 960px) { .dash-row.crm-even, .crm-forms { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Contact and tickets ---------- */
+.shell.contact-page { max-width: 1040px; padding-block: 40px 64px; }
+.contact-page .page-head { margin-bottom: 20px; }
+.contact-tickets { margin-bottom: 18px; }
+.contact-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.contact-grid .card + .card { margin-top: 0; }
+.contact-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.contact-known { display: grid; align-content: start; gap: 12px; margin: 0; font-weight: 600; }
+.contact-known bdi { color: var(--navy); text-align: right; }
+.contact-call { background: var(--navy-50); }
+.contact-call h2 { display: flex; align-items: center; gap: 8px; }
+.buyer-note { display: none; margin: 0; line-height: 1.9; }
+.ticket-form:has(option[value="buyer"]:checked) .buyer-note { display: block; }
+.ticket-thread { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.ticket-thread li { max-width: 85%; padding: 12px 16px; border-radius: 16px; background: #f1f3f9; }
+.ticket-thread .own { justify-self: start; background: var(--navy-50); border: 1px solid var(--navy-100); }
+.ticket-thread .other { justify-self: end; }
+.ticket-thread small { color: var(--muted); font-size: .8rem; }
+.ticket-thread p { margin: 4px 0 0; color: var(--text); line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
+.crm-phone { font-weight: 600; white-space: nowrap; }
+.crm-ticket-side { align-content: start; }
+.crm-row-actions { flex-wrap: nowrap; justify-content: flex-end; }
+@media (max-width: 800px) {
+    .contact-grid, .contact-pair { grid-template-columns: minmax(0, 1fr); }
+}

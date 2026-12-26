@@ -12,6 +12,7 @@ const DATABASE_UPGRADES = [
     5 => 'upgrade-locked-courses.sql',
     6 => 'upgrade-terms.sql',
     7 => 'upgrade-questions.sql',
+    8 => 'upgrade-tickets.sql',
 ];
 
 /** The last upgrade this database has. */

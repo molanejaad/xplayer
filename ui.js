@@ -970,6 +970,17 @@ for (const button of document.querySelectorAll('[data-copy-license-id]')) {
     });
 }
 
+for (const button of document.querySelectorAll('[data-copy-text]')) {
+    button.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(button.dataset.copyText);
+            const original = button.innerHTML;
+            button.textContent = '✓';
+            setTimeout(() => { button.innerHTML = original; }, 1600);
+        } catch { /* the number itself is on the page and can be selected */ }
+    });
+}
+
 for (const button of document.querySelectorAll('[data-copy]')) {
     button.addEventListener('click', async () => {
         const key = document.getElementById(button.dataset.copy);

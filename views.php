@@ -446,13 +446,13 @@ $titles = [
     'home' => 'پلتفرم محافظت از فایل‌های ویدئویی', 'login' => 'ورود مدرس', 'signup' => 'ساخت حساب مدرس',
     'dashboard' => 'داشبورد', 'courses' => 'دوره‌ها', 'licenses' => 'لایسنس‌ها', 'license' => 'تنظیم دسترسی',
     'publisher-api' => 'اتصال به فروشگاه', 'license-test' => 'تست صدور لایسنس', 'license-bulk' => 'صدور دسته‌ای', 'wallet' => 'کیف پول', 'plan' => 'پلن فضا',
-    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'terms' => 'قوانین', 'questions' => 'سؤال‌ها', 'missing' => 'صفحه یافت نشد',
+    'watch' => 'پلیر', 'free' => 'مینی‌دوره', 'setup' => 'راه‌اندازی', 'api-guide' => 'راهنمای اتصال فروشگاه', 'terms' => 'قوانین', 'questions' => 'سؤال‌ها', 'contact' => 'ارتباط با ما', 'missing' => 'صفحه یافت نشد',
 ];
 if ($page === 'free' && !empty($mini)) {
     $titles['free'] = $mini['title'];
 }
 $playerOnly = $playerHost && $page === 'watch';
-$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet', 'plan', 'questions'];
+$panelPages = ['dashboard', 'courses', 'licenses', 'license', 'license-bulk', 'publisher-api', 'license-test', 'wallet', 'plan', 'questions', 'contact'];
 $layout = $publisher && in_array($page, $panelPages, true) ? 'panel' : (in_array($page, ['watch', 'free'], true) ? 'player' : 'site');
 $publisherName = $publisherName ?? '';
 
@@ -521,9 +521,11 @@ if ($page === 'courses') {
                 ['wallet', 'wallet', 'کیف پول', ['wallet']],
                 ['plan', 'folder', 'پلن فضا', ['plan']],
                 ['publisher-api', 'plug', 'اتصال به فروشگاه', ['publisher-api', 'license-test']],
+                ['contact', 'chat', 'ارتباط با ما', ['contact']],
             ];
+            $menuCounts = ['questions' => [$questionsWaiting ?? 0, 'سؤال بدون جواب'], 'contact' => [$contactUnread ?? 0, 'جواب تازه']];
             foreach ($menu as [$target, $iconName, $label, $active]): ?>
-                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= $label ?></span><?php if ($target === 'questions' && !empty($questionsWaiting)): ?><b class="crm-count" title="سؤال بدون جواب"><?= fa($questionsWaiting) ?></b><?php endif; ?></a>
+                <a href="?page=<?= $target ?>"<?= in_array($page, $active, true) ? ' aria-current="page"' : '' ?>><?= icon($iconName) ?><span><?= $label ?></span><?php if (!empty($menuCounts[$target][0])): ?><b class="crm-count" title="<?= $menuCounts[$target][1] ?>"><?= fa($menuCounts[$target][0]) ?></b><?php endif; ?></a>
             <?php endforeach; ?>
             <span class="sidebar-sep"></span>
             <a href="?page=watch" target="_blank" rel="noopener"><?= icon('play') ?><span>پلیر وب</span></a>
@@ -573,6 +575,7 @@ if ($page === 'courses') {
                 <a class="hide-sm" href="#features">امکانات</a>
                 <a class="hide-sm" href="#downloads">دانلود نرم‌افزار</a>
             <?php endif; ?>
+            <a class="hide-sm" href="?page=contact">ارتباط با ما</a>
             <a href="?page=watch">ورود بیننده</a>
             <a class="button small <?= $page === 'home' ? 'accent' : '' ?>" href="?page=<?= $publisher ? 'dashboard' : 'login' ?>"><?= $publisher ? 'پنل مدرس' : 'ورود مدرس' ?></a>
         </nav>
@@ -1734,6 +1737,9 @@ if ($page === 'courses') {
 <?php elseif ($page === 'api-guide'): ?>
     <?php require __DIR__ . '/api-guide-view.php'; ?>
 
+<?php elseif ($page === 'contact'): ?>
+    <?php require __DIR__ . '/contact-view.php'; ?>
+
 <?php elseif ($page === 'questions'): ?>
     <?php require __DIR__ . '/questions-view.php'; ?>
 
@@ -1766,7 +1772,7 @@ if ($page === 'courses') {
 <footer class="site-footer">
     <div class="shell site-footer-inner">
         <a class="brand" href="<?= e(siteUrl($config, '?page=home')) ?>"><?= brandLogo() ?></a>
-        <nav aria-label="پیوندهای پایین صفحه"><a href="<?= e(siteUrl($config, '?page=watch')) ?>">پلیر وب</a><a href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a><a href="<?= e(siteUrl($config, '?page=home#downloads')) ?>">دانلود اپ‌ها</a><a href="<?= e(siteUrl($config, '?page=terms')) ?>">قوانین</a></nav>
+        <nav aria-label="پیوندهای پایین صفحه"><a href="<?= e(siteUrl($config, '?page=watch')) ?>">پلیر وب</a><a href="<?= e(siteUrl($config, '?page=login')) ?>">ورود مدرس</a><a href="<?= e(siteUrl($config, '?page=home#downloads')) ?>">دانلود اپ‌ها</a><a href="<?= e(siteUrl($config, '?page=terms')) ?>">قوانین</a><a href="<?= e(siteUrl($config, '?page=contact')) ?>">ارتباط با ما</a></nav>
         <small>© <?= fa(1405) ?> ویدرو · پلتفرم محافظت از فایل‌های ویدئویی</small>
         <?php if ($page === 'home'): ?><a class="enamad-seal" referrerpolicy="origin" target="_blank" href="https://trustseal.enamad.ir/?id=9215783&amp;Code=PcfzgZB9KVk68KUZUh116hNUitk7D28E"><img referrerpolicy="origin" src="https://trustseal.enamad.ir/logo.aspx?id=9215783&amp;Code=PcfzgZB9KVk68KUZUh116hNUitk7D28E" alt="نماد اعتماد الکترونیکی" style="cursor:pointer" code="PcfzgZB9KVk68KUZUh116hNUitk7D28E"></a><?php endif; ?>
     </div>

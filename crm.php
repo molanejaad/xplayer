@@ -12,6 +12,7 @@ require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/media-ftps.php';
 require __DIR__ . '/media-hls.php';
 require __DIR__ . '/crm-data.php';
+require __DIR__ . '/tickets.php';
 
 $local = __DIR__ . '/config.local.php';
 $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only, as in index.php
@@ -37,7 +38,7 @@ session_start([
 ]);
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 
-const CRM_PAGES = ['overview' => 'نمای کلی', 'teachers' => 'مدرس‌ها', 'teacher' => 'مدرس', 'finance' => 'مالی', 'security' => 'امنیت و گزارش کارها'];
+const CRM_PAGES = ['overview' => 'نمای کلی', 'teachers' => 'مدرس‌ها', 'teacher' => 'مدرس', 'tickets' => 'تیکت‌ها', 'ticket' => 'تیکت', 'contacts' => 'فهرست شماره‌ها', 'finance' => 'مالی', 'security' => 'امنیت و گزارش کارها'];
 const CRM_SESSION_SECONDS = 14 * 86400;
 const CRM_PASSWORD_MIN = 6;
 
@@ -60,6 +61,7 @@ try {
             $user ? crmAction($config, $user, $action, max(0, (int) ($_POST['id'] ?? 0))) : crmEnter($config, $action, $setup);
         }
         if ($user && $page === 'finance' && isset($_GET['export'])) crmExport();
+        if ($user && $page === 'contacts' && isset($_GET['export'])) crmContactsExport();
     }
 } catch (DomainException $exception) {
     $error = $exception->getMessage();
@@ -203,7 +205,7 @@ function crmAction(array $config, array $user, string $action, int $id): never
     $once = $_POST['once'] ?? '';
     if (is_string($once) && preg_match('/\A[0-9a-f]{24}\z/', $once)) {
         $sent = $_SESSION['sent_forms'] ?? [];
-        if (in_array($once, $sent, true)) crmGo($id ? "teacher&id=$id" : 'overview');
+        if (in_array($once, $sent, true)) crmGo(str_starts_with($action, 'contact_') ? 'contacts' : ($id ? (str_starts_with($action, 'ticket_') ? 'ticket' : 'teacher') . "&id=$id" : 'overview'));
         $_SESSION['sent_forms'] = array_slice([...$sent, $once], -100);
         $crmSentForm = $once;
     }
@@ -246,6 +248,7 @@ function crmAction(array $config, array $user, string $action, int $id): never
         });
         crmGo("teacher&id=$id", $notice . ' · مدرس با همین شماره و کد پیامکی وارد پنلش می‌شود.');
     }
+    if (str_starts_with($action, 'ticket_') || str_starts_with($action, 'contact_')) crmGo(...crmTicketAction($action, $id));
     $teacher = row('SELECT id,name,mobile,blocked FROM publishers WHERE id=?', [$id]);
     if (!$teacher) throw new DomainException('این مدرس پیدا نشد.');
     if ($action === 'teacher_purge') {
@@ -319,13 +322,13 @@ if ($broken === null && $user) {
     try {
         $data = match ($page) {
             'overview' => crmOverview(), 'teachers' => crmTeachers(), 'teacher' => crmTeacher(max(0, (int) ($_GET['id'] ?? 0))),
+            'tickets' => crmTickets(), 'ticket' => crmTicket(max(0, (int) ($_GET['id'] ?? 0))), 'contacts' => crmContacts(),
             'finance' => crmFinance(), 'security' => crmSecurity($user),
         };
         $purgeDue = crmPurgeDue();
+        $badges = crmTicketBadges();
         if ($data === null) {
-            $page = 'teachers';
-            $error = 'این مدرس پیدا نشد.';
-            $data = crmTeachers();
+            [$page, $error, $data] = $page === 'ticket' ? ['tickets', 'این تیکت پیدا نشد.', crmTickets()] : ['teachers', 'این مدرس پیدا نشد.', crmTeachers()];
         }
     } catch (PDOException $exception) {
         error_log('Videro CRM: ' . $exception->getMessage());

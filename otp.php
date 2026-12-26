@@ -30,13 +30,14 @@ function smsSettings(): array
 
 final class SmsDeliveryException extends DomainException
 {
-    public function __construct(string $message, public bool $rejected)
+    public function __construct(string $message, public bool $rejected, public string $detail = '')
     {
         parent::__construct($message);
     }
 }
 
-function sendPublisherSms(string $mobile, string $code, array $settings): void
+/** Sends a ready-made text of the SMS panel; $text fills its blanks, separated by semicolons. The login code's text unless $body names another. */
+function sendPublisherSms(string $mobile, string $text, array $settings, ?int $body = null): void
 {
     $curl = curl_init($settings['sms_url']);
     curl_setopt_array($curl, [
@@ -45,43 +46,42 @@ function sendPublisherSms(string $mobile, string $code, array $settings): void
             'username' => $settings['sms_user'],
             'password' => $settings['sms_pass'],
             'to' => $mobile,
-            'bodyId' => $settings['sms_body_id'],
-            'text' => $code,
+            'bodyId' => $body ?? $settings['sms_body_id'],
+            'text' => $text,
         ]),
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_TIMEOUT => 12,
         CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
     ]);
-    $body = curl_exec($curl);
+    $answer = curl_exec($curl);
     $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
     $errorNumber = curl_errno($curl);
     curl_close($curl);
-    $result = is_string($body) ? json_decode($body, true, 16, JSON_BIGINT_AS_STRING) : null;
+    $result = is_string($answer) ? json_decode($answer, true, 16, JSON_BIGINT_AS_STRING) : null;
     $providerStatus = filter_var($result['RetStatus'] ?? null, FILTER_VALIDATE_INT);
     $value = $result['Value'] ?? '';
     $receipt = is_string($value) || is_int($value) ? (string) $value : '';
     if ($status < 200 || $status >= 300 || $providerStatus !== 1 || !preg_match('/\A[1-9]\d*\z/', $receipt)) {
         $providerError = preg_match('/\A(?:0|-\d{1,5})\z/', $receipt) ? ", provider code $receipt" : '';
-        error_log("Videro SMS rejected: HTTP $status, cURL $errorNumber, API " .
-            ($providerStatus === false ? 'unknown' : $providerStatus) . $providerError);
+        $detail = "HTTP $status, cURL $errorNumber, API " . ($providerStatus === false ? 'unknown' : $providerStatus) . $providerError;
         $rejected = $errorNumber === 0 && $status >= 200 && $status < 300
             && (($providerStatus !== false && $providerStatus !== 1) || $providerError !== '');
         $message = $rejected
             ? 'سرویس پیامک درخواست ارسال کد را نپذیرفت. دوباره تلاش کنید.'
             : 'وضعیت ارسال پیامک مشخص نیست. اگر کد نرسید، پس از پایان زمان انتظار دوباره درخواست دهید.';
-        throw new SmsDeliveryException($message, $rejected);
+        throw new SmsDeliveryException($message, $rejected, $detail);
     }
 }
 
-function useOtpAllowance(string $actor, int $bucket, int $limit): void
+function useOtpAllowance(string $actor, int $bucket, int $limit, string $full = 'سقف ارسال کد در این ساعت تکمیل شده است.'): void
 {
     query('INSERT INTO publisher_otp_limits (actor,hour_bucket,requests) VALUES (?,?,0)
         ON DUPLICATE KEY UPDATE requests=requests', [$actor, $bucket]);
     $updated = query('UPDATE publisher_otp_limits SET requests=requests+1
         WHERE actor=? AND hour_bucket=? AND requests<?', [$actor, $bucket, $limit]);
     if ($updated->rowCount() !== 1) {
-        throw new DomainException('سقف ارسال کد در این ساعت تکمیل شده است.');
+        throw new DomainException($full);
     }
 }
 
@@ -146,6 +146,7 @@ function requestPublisherOtp(string $mobile, ?string $name, string $page, array 
         try {
             sendPublisherSms($mobile, $code, $settings);
         } catch (SmsDeliveryException $exception) {
+            error_log('Videro SMS rejected: ' . $exception->detail);
             if ($exception->rejected && $fresh) {
                 query("UPDATE publisher_otps SET requested_at=0,challenge='' WHERE mobile=? AND challenge=? AND sent=0",
                     [$mobile, $challenge]);
@@ -162,6 +163,24 @@ function requestPublisherOtp(string $mobile, ?string $name, string $page, array 
         'digits' => $digits, 'resend_at' => $send ? $now + (int) $settings['resend_after'] : (int) ($previous['resend_at'] ?? $now),
         'test_code' => $test ? $code : null,
     ];
+}
+
+/** Checks the code typed in a form and throws what to tell the user when it isn't right. */
+function confirmPublisherOtp(array $pending, array $settings): void
+{
+    // Pasted codes often carry spaces or invisible direction marks: keep digits only.
+    $code = preg_replace('/\D+/', '', otpDigits(field('code', 40)));
+    if (strlen($code) !== (int) $pending['digits']) {
+        throw new DomainException('کد تأیید ' . strtr((string) $pending['digits'], ['5' => '۵', '4' => '۴', '6' => '۶']) . ' رقمی است؛ همهٔ رقم‌ها را وارد کنید.');
+    }
+    $result = verifyPublisherOtp($pending, $code, $settings);
+    if ($result !== 'ok') {
+        throw new DomainException(match ($result) {
+            'expired' => 'این کد دیگر معتبر نیست؛ یا زمانش تمام شده یا کد تازه‌تری درخواست شده. کد آخرین پیامک را وارد کنید یا «ارسال مجدد» را بزنید.',
+            'locked' => 'تعداد تلاش‌ها زیاد بود. «ارسال مجدد» را بزنید و کد تازه را وارد کنید.',
+            default => 'کد وارد شده درست نیست. کد آخرین پیامک را دوباره وارد کنید.',
+        });
+    }
 }
 
 /** Returns ok, wrong, expired or locked. Checks against the mobile's current code, not the browser session. */

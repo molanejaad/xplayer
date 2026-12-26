@@ -67,6 +67,18 @@ function field(string $name, int $max = 180, bool $required = true): string
     return $value;
 }
 
+/** Text of a form field, with line ends counted once, as the browser's own limit does. */
+function longField(string $name, int $max, string $empty): string
+{
+    $_POST[$name] = str_replace("\r\n", "\n", is_string($_POST[$name] ?? null) ? $_POST[$name] : '');
+    if (trim($_POST[$name]) === '') throw new DomainException($empty);
+    try {
+        return field($name, $max);
+    } catch (DomainException) {
+        throw new DomainException('متن طولانی است؛ حداکثر ' . fa($max) . ' حرف بنویسید.');
+    }
+}
+
 function webUrl(string $value): string
 {
     if (!filter_var($value, FILTER_VALIDATE_URL) ||

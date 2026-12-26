@@ -15,6 +15,7 @@ require __DIR__ . '/announcements.php';
 require __DIR__ . '/announcement-view.php';
 require __DIR__ . '/terms.php';
 require __DIR__ . '/questions.php';
+require __DIR__ . '/tickets.php';
 
 $local = __DIR__ . '/config.local.php';
 $dev = __DIR__ . '/config.dev.php'; // git-ignored, local development only
@@ -69,6 +70,10 @@ try {
         isset($_SESSION['publisher']) || isset($_COOKIE['xp_publisher'])) {
         $db = openDatabase($config);
         $publisher = currentPublisher($config);
+    }
+    if ($page === 'contact' && $playerHost && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        header('Location: ' . siteUrl($config, '?page=contact'), true, 302);
+        exit;
     }
     if ($page === 'watch') {
         redirectPlayer($config, $playerHost);
@@ -251,19 +256,7 @@ try {
                 requestPublisherOtp($pending['mobile'], $pending['name'], $page, $settings, true);
                 go($page);
             }
-            // Pasted codes often carry spaces or invisible direction marks: keep digits only.
-            $code = preg_replace('/\D+/', '', otpDigits(field('code', 40)));
-            if (strlen($code) !== (int) $pending['digits']) {
-                throw new DomainException('کد تأیید ' . strtr((string) $pending['digits'], ['5' => '۵', '4' => '۴', '6' => '۶']) . ' رقمی است؛ همهٔ رقم‌ها را وارد کنید.');
-            }
-            $result = verifyPublisherOtp($pending, $code, $settings);
-            if ($result !== 'ok') {
-                throw new DomainException(match ($result) {
-                    'expired' => 'این کد دیگر معتبر نیست؛ یا زمانش تمام شده یا کد تازه‌تری درخواست شده. کد آخرین پیامک را وارد کنید یا «ارسال مجدد» را بزنید.',
-                    'locked' => 'تعداد تلاش‌ها زیاد بود. «ارسال مجدد» را بزنید و کد تازه را وارد کنید.',
-                    default => 'کد وارد شده درست نیست. کد آخرین پیامک را دوباره وارد کنید.',
-                });
-            }
+            confirmPublisherOtp($pending, $settings);
             unset($_SESSION['publisher_otp']);
             $account = row('SELECT id,blocked FROM publishers WHERE mobile=?', [$pending['mobile']]);
             if (!$account && $page === 'signup') {
@@ -285,6 +278,9 @@ try {
                 // ignored on purpose: on IIS, writing to the error log turns the response into a 500
             }
             go('dashboard');
+        }
+        if ($page === 'contact' && is_string($action) && str_starts_with($action, 'contact_')) {
+            contactAction($config, $publisher, $action, $target);
         }
         if (!$publisher) {
             go('login');
@@ -894,6 +890,11 @@ try {
         $wallet = wallet($publisher);
     }
     $questionsWaiting = $publisher && !in_array($page, ['home', 'watch', 'free'], true) ? waitingQuestions($publisher) : 0;
+    $contactUnread = $publisher && !in_array($page, ['home', 'watch', 'free', 'contact'], true) ? unreadAnswers($publisher) : 0;
+    if ($page === 'contact') {
+        $contact = contactPage($publisher, $id);
+        $contactUnread = $publisher ? unreadAnswers($publisher) : 0; // after the open one was marked as read
+    }
     if ($page === 'questions') {
         $questions = teacherQuestions($publisher);
         if (!$questions['rows'] && $questions['number'] > 1) { // the last one on this page was just answered
