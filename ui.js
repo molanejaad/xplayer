@@ -556,7 +556,7 @@ for (const form of document.querySelectorAll('[data-license-copy]')) {
         try {
             const data = new FormData(form);
             if (legacy) data.set('replace_legacy', '1');
-            const response = await fetch('?page=licenses', { method: 'POST', body: data });
+            const response = await fetch('?page=licenses', { method: 'POST', body: data, headers: { 'X-Videro-Copy': '1' } });
             const result = await response.json();
             if (!response.ok || !result.key) {
                 feedback.textContent = result.error || 'دریافت کلید ممکن نشد.';
@@ -582,6 +582,15 @@ for (const form of document.querySelectorAll('[data-license-copy]')) {
             button.disabled = false;
         }
     });
+}
+// Presses made while this file was still on its way (see the list of licenses in views.php).
+if (window.earlyCopies) {
+    const early = window.earlyCopies;
+    window.earlyCopies = null;
+    for (const form of early) {
+        form.querySelector('button').removeAttribute('aria-busy');
+        form.requestSubmit();
+    }
 }
 
 for (const editor of document.querySelectorAll('[data-editor]')) {

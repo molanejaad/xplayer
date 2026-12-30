@@ -1358,7 +1358,7 @@ if ($page === 'courses') {
     </dialog>
     <?php if ($newKey): ?>
         <section class="notice success stack">
-            <b><?= icon('check', 18) ?> لایسنس ساخته شد. این کلید را برای خریدار بفرستید:</b>
+            <b><?= icon('check', 18) ?> <?= $copiedLicense !== null ? 'کلید لایسنس «' . e($copiedLicense) . '»:' : 'لایسنس ساخته شد. این کلید را برای خریدار بفرستید:' ?></b>
             <div class="copy-field"><input id="issued-key" dir="ltr" readonly value="<?= e($newKey) ?>"><button type="button" class="accent" data-copy="issued-key"><?= icon('copy', 16) ?>کپی کلید</button></div>
             <span class="muted" role="status" id="copy-status"></span>
         </section>
@@ -1379,6 +1379,19 @@ if ($page === 'courses') {
         </select>
         <button class="secondary">اعمال</button>
     </form>
+    <script>
+    // «کپی کلید» pressed before ui.js is here: the press waits for it. If ui.js doesn't come, the form goes the normal way.
+    window.earlyCopies = new Set();
+    document.addEventListener('submit', (event) => {
+        const form = event.target;
+        if (!window.earlyCopies || !form.matches('[data-license-copy]')) return;
+        event.preventDefault();
+        if (window.earlyCopies.has(form)) return;
+        window.earlyCopies.add(form);
+        form.querySelector('button').setAttribute('aria-busy', 'true');
+        setTimeout(() => { if (window.earlyCopies) form.submit(); }, 6000);
+    });
+    </script>
     <?php if (!$licenses): ?>
         <div class="card empty big"><?= icon('key', 36) ?><h2><?= $search !== '' || $courseFilter || $stateFilter !== '' ? 'نتیجه‌ای پیدا نشد' : 'هنوز لایسنسی ندارید' ?></h2>
             <p>برای هر خریدار یک لایسنس بسازید و کلیدش را برایش بفرستید.</p><a class="button accent" href="?page=license"><?= icon('plus', 18) ?>ساخت لایسنس</a></div>

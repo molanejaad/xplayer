@@ -352,6 +352,14 @@ try {
             go('plan');
         }
         if ($action === 'copy_license') {
+            if (($_SERVER['HTTP_X_VIDERO_COPY'] ?? '') !== '1') {
+                // Pressed without the page script (not loaded yet, or not at all): the same list again, with the key above it.
+                $_SESSION['new_key'] = copyLicense($publisher, $target, false);
+                $_SESSION['copied_license'] = row('SELECT label FROM licenses WHERE id=? AND publisher_id=?', [$target, $publisher])['label'];
+                $back = array_filter(array_intersect_key($_GET, ['q' => 1, 'course' => 1, 'state' => 1]), 'is_string');
+                header('Location: ?' . http_build_query(['page' => 'licenses'] + $back), true, 303);
+                exit;
+            }
             header('Content-Type: application/json; charset=utf-8');
             try {
                 echo json_encode(['key' => copyLicense($publisher, $target, isset($_POST['replace_legacy']))], JSON_THROW_ON_ERROR);
@@ -1125,7 +1133,8 @@ try {
             FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id LEFT JOIN license_watermarks w ON w.license_id=n.id
             WHERE ' . implode(' AND ', $filters) . ' ORDER BY id DESC', $params)->fetchAll();
         $newKey = $_SESSION['new_key'] ?? null;
-        unset($_SESSION['new_key']);
+        $copiedLicense = $_SESSION['copied_license'] ?? null;
+        unset($_SESSION['new_key'], $_SESSION['copied_license']);
     }
     if ($page === 'free') {
         $freeToken = freeTokenParam();
