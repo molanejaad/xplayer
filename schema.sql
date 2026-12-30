@@ -211,8 +211,18 @@ CREATE TABLE IF NOT EXISTS license_batch_issues (
     publisher_id INT UNSIGNED NOT NULL,
     token CHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     license_ids TEXT NOT NULL,
+    created_at BIGINT UNSIGNED DEFAULT NULL,
+    discount BIGINT UNSIGNED NOT NULL DEFAULT 0,
     PRIMARY KEY (publisher_id, token),
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Keys that buyers already had on another platform; each also opens its Videro license.
+CREATE TABLE IF NOT EXISTS license_old_keys (
+    key_hash CHAR(64) CHARACTER SET ascii PRIMARY KEY,
+    license_id INT UNSIGNED NOT NULL,
+    INDEX (license_id),
+    FOREIGN KEY (license_id) REFERENCES licenses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS lesson_views (
@@ -267,6 +277,10 @@ CREATE TABLE wallets (
     auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
     free_licenses INT UNSIGNED NOT NULL DEFAULT 0,
     videos_deleted_at BIGINT UNSIGNED DEFAULT NULL,
+    trial_started_at BIGINT UNSIGNED DEFAULT NULL,
+    batch_sale_started BIGINT UNSIGNED DEFAULT NULL,
+    reminded_expires BIGINT UNSIGNED DEFAULT NULL,
+    reminded_stage TINYINT UNSIGNED NOT NULL DEFAULT 0,
     INDEX (plan_expires),
     FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -466,9 +480,15 @@ CREATE TABLE IF NOT EXISTS student_messages (
     FOREIGN KEY (chat_id) REFERENCES student_chats(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Switches of the whole site that the CRM changes. A missing row means the default.
+CREATE TABLE IF NOT EXISTS site_settings (
+    name VARCHAR(40) CHARACTER SET ascii PRIMARY KEY,
+    value VARCHAR(200) NOT NULL
+) ENGINE=InnoDB;
+
 -- The last upgrade in database-upgrades.php that this file already contains.
 CREATE TABLE IF NOT EXISTS schema_version (
     version INT UNSIGNED PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11);
+INSERT IGNORE INTO schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12);

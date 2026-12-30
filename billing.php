@@ -12,6 +12,11 @@ const STORAGE_PLANS = [20 => 69000, 50 => 139000, 125 => 319000, 250 => 589000, 
 const PLAN_MONTHS = [3 => 0, 6 => 8, 12 => 17]; // months => percent off
 const STORAGE_HOLD_SECONDS = 30 * 86400; // a deleted video still counts for this long, so one small plan can't be refilled endlessly
 const PLAN_KEEP_DAYS = 30; // videos stay this long after a plan ends; then the owner may delete them, by hand, in the CRM
+const TRIAL_GB = 2; // «شروع رایگان», once for each teacher
+const TRIAL_DAYS = 30;
+const TRIAL_LICENSES = 5;
+const BATCH_SALE_PERCENT = 50; // off everything issued from Excel files, for BATCH_SALE_SECONDS from a teacher's first paid batch
+const BATCH_SALE_SECONDS = 86400;
 const WALLET_MIN_CHARGE = 100000;
 const WALLET_MAX_CHARGE = 50000000;
 const GIGABYTE = 1073741824;
@@ -90,10 +95,30 @@ function courseSizeFee(int $course): int
     return max(0, (int) ceil(courseBytes($course) / GIGABYTE) - COURSE_FREE_GB) * COURSE_GB_FEE;
 }
 
-/** What a new license with these courses costs. */
-function newLicenseCost(array $courses): int
+/** What a new license that opens these courses pays for, as the items of license_fees. The first course comes with the license. */
+function newLicenseFees(array $courses): array
 {
-    return LICENSE_FEE + max(0, count($courses) - 1) * LICENSE_COURSE_FEE + array_sum(array_map('courseSizeFee', $courses));
+    $items = ['base' => LICENSE_FEE];
+    foreach (array_values($courses) as $index => $course) {
+        $items['course:' . $course] = ($index ? LICENSE_COURSE_FEE : 0) + courseSizeFee((int) $course);
+    }
+    return $items;
+}
+
+function courseFee(int $course): int
+{
+    return LICENSE_COURSE_FEE + courseSizeFee($course);
+}
+
+/** Whether this teacher's batches are discounted now: before the first paid one, and for a day from it. */
+function batchSaleOpen(array $wallet): bool
+{
+    return !$wallet['exempt'] && ($wallet['batch_sale_started'] === null || time() < (int) $wallet['batch_sale_started'] + BATCH_SALE_SECONDS);
+}
+
+function batchSalePrice(int $amount): int
+{
+    return intdiv($amount * (100 - BATCH_SALE_PERCENT), 100);
 }
 
 /** SQL: this row of license_courses opens at least a part of its course. Otherwise the buyer only sees the course with a lock. */
@@ -146,10 +171,10 @@ function settleLicense(int $publisher, int $license): void
 }
 
 /** Pays for one course added to many licenses at once, as a single line. Call before adding it, inside the same transaction. */
-function chargeCourseGrant(int $publisher, int $course, array $licenses): void
+function chargeCourseGrant(int $publisher, int $course, array $licenses, bool $sale = false): void
 {
     $due = courseGrantDue($course, $licenses);
-    $fee = LICENSE_COURSE_FEE + courseSizeFee($course);
+    $fee = $sale ? batchSalePrice(courseFee($course)) : courseFee($course);
     requireBalance($publisher, $fee * count($due));
     $exempt = (bool) wallet($publisher, true)['exempt'];
     foreach (array_chunk($due, 500) as $chunk) {
@@ -160,7 +185,7 @@ function chargeCourseGrant(int $publisher, int $course, array $licenses): void
     if (!$exempt && $due) {
         $title = (string) query('SELECT title FROM courses WHERE id=?', [$course])->fetchColumn();
         walletEntry($publisher, -$fee * count($due), 'grant', 'افزودن دورهٔ «' . textStart($title, 180) . '» به ' .
-            persianDigits((string) count($due)) . ' لایسنس');
+            persianDigits((string) count($due)) . ' لایسنس' . ($sale ? ' · ' . persianDigits((string) BATCH_SALE_PERCENT) . '٪ تخفیف' : ''));
     }
 }
 
@@ -202,6 +227,102 @@ function planActive(array $wallet): bool
     return $wallet['plan_gb'] !== null && (int) $wallet['plan_expires'] > time();
 }
 
+/** Whole days until $time, counting a part of a day as one. */
+function daysLeft(int $time): int
+{
+    return max(0, (int) ceil(($time - time()) / 86400));
+}
+
+/** The start of today in Tehran. Iran has had no daylight saving since 1401. */
+function tehranToday(): int
+{
+    return intdiv(time() + 12600, 86400) * 86400 - 12600;
+}
+
+/** Courses close for the viewers from the day after the plan ended. A teacher who never had a plan keeps no videos here and is left alone. */
+function planClosesCourses(array $wallet): bool
+{
+    return !$wallet['exempt'] && $wallet['plan_expires'] !== null && (int) $wallet['plan_expires'] < tehranToday();
+}
+
+/** Whether a teacher's courses are closed for their viewers now. A plan that renews itself is renewed first, whoever comes in. */
+function teacherClosed(int $publisher): bool
+{
+    static $closed = [];
+    if (databaseUpgradeError()) return false; // viewers keep watching meanwhile
+    if (!isset($closed[$publisher])) {
+        $wallet = row('SELECT * FROM wallets WHERE publisher_id=?', [$publisher]);
+        if ($wallet && $wallet['auto_renew'] && planClosesCourses($wallet) && !$GLOBALS['db']->inTransaction()) {
+            renewPlan($publisher);
+            $wallet = wallet($publisher);
+        }
+        $closed[$publisher] = $wallet && planClosesCourses($wallet);
+    }
+    return $closed[$publisher];
+}
+
+function courseClosed(int $course): bool
+{
+    return teacherClosed((int) query('SELECT publisher_id FROM courses WHERE id=?', [$course])->fetchColumn());
+}
+
+/** When a course closes for its viewers unless the plan is renewed; null when it doesn't depend on one. */
+function coursesCloseAt(int $course): ?int
+{
+    if (databaseUpgradeError()) return null;
+    $wallet = row('SELECT w.exempt,w.plan_expires FROM wallets w JOIN courses c ON c.publisher_id=w.publisher_id WHERE c.id=?', [$course]);
+    return !$wallet || $wallet['exempt'] || $wallet['plan_expires'] === null ? null
+        : (intdiv((int) $wallet['plan_expires'] + 12600, 86400) + 1) * 86400 - 12600;
+}
+
+/** What a viewer reads about a closed course. It never mentions the teacher's plan. */
+const COURSE_CLOSED_MESSAGE = 'این دوره موقتاً غیرفعال است. لطفاً به پشتیبان دوره پیام بدهید.';
+
+const MINI_CLOSED_MESSAGE = 'این مینی‌دوره موقتاً غیرفعال است. بعداً دوباره سر بزنید.';
+
+/** Whether the plan this teacher has now is the free start. */
+function onTrial(array $wallet): bool
+{
+    return $wallet['trial_started_at'] !== null && (int) $wallet['plan_started'] === (int) $wallet['trial_started_at'];
+}
+
+/** A teacher who never had a plan may start free once, while the owner keeps that switch on. */
+function trialOffered(array $wallet): bool
+{
+    return !$wallet['exempt'] && $wallet['plan_gb'] === null && $wallet['trial_started_at'] === null && siteSetting('free_start', '1') === '1';
+}
+
+function startTrial(int $publisher): void
+{
+    transaction(function () use ($publisher): void {
+        if (!trialOffered(wallet($publisher, true))) throw new DomainException('شروع رایگان برای این حساب باز نیست.');
+        $now = time();
+        query('UPDATE wallets SET trial_started_at=?,plan_gb=?,plan_months=1,plan_paid=0,plan_started=?,plan_expires=?,auto_renew=0,free_licenses=free_licenses+? WHERE publisher_id=?',
+            [$now, TRIAL_GB, $now, $now + TRIAL_DAYS * 86400, TRIAL_LICENSES, $publisher]);
+        walletEntry($publisher, 0, 'trial', 'شروع رایگان: ' . persianDigits(TRIAL_GB . ' گیگابایت فضا برای ' . TRIAL_DAYS . ' روز و ' . TRIAL_LICENSES . ' لایسنس'));
+    });
+}
+
+/** Until the first money comes in, a free start can't be pushed into debt by extra devices. */
+function devicesHeld(int $publisher): bool
+{
+    if (databaseUpgradeError()) return false;
+    $wallet = wallet($publisher);
+    return !$wallet['exempt'] && $wallet['trial_started_at'] !== null &&
+        !row('SELECT 1 FROM wallet_entries WHERE publisher_id=? AND amount>0 LIMIT 1', [$publisher]);
+}
+
+function siteSetting(string $name, string $default): string
+{
+    $value = query('SELECT value FROM site_settings WHERE name=?', [$name])->fetchColumn();
+    return $value === false ? $default : (string) $value;
+}
+
+function saveSiteSetting(string $name, string $value): void
+{
+    query('INSERT INTO site_settings (name,value) VALUES (?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)', [$name, $value]);
+}
+
 /** Until when the videos of a plan that ended are kept for sure. */
 function planKeepUntil(array $wallet): int
 {
@@ -237,14 +358,14 @@ function requireStorage(int $publisher, int $bytes): void
     }
 }
 
-/** New licenses and mini courses need a running plan once the publisher keeps videos here. Buyers keep watching until the owner deletes the videos. */
+/** New licenses and mini courses need a running plan once the publisher keeps videos here or has had a plan. */
 function requirePlan(int $publisher, bool $always = false): void
 {
     $wallet = wallet($publisher);
-    if ($wallet['exempt'] || planActive($wallet) || (!$always && storageUsed($publisher)['videos'] === 0)) return;
+    if ($wallet['exempt'] || planActive($wallet) || (!$always && $wallet['plan_gb'] === null && storageUsed($publisher)['videos'] === 0)) return;
     throw new WalletException($wallet['plan_gb'] === null
         ? 'برای این کار یک پلن فضای فعال لازم است. از صفحهٔ «پلن فضا» انتخابش کنید.'
-        : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «پلن فضا» تمدیدش کنید تا ویدئوها هم حذف نشوند.');
+        : 'مهلت پلن فضای شما تمام شده است. از صفحهٔ «پلن فضا» تمدیدش کنید تا دوره‌ها برای خریدارها باز بماند.');
 }
 
 /** What is left of the running plan's price, returned to the wallet when another plan replaces it. */
@@ -448,11 +569,35 @@ function settleOpenPayments(array $config, ?int $publisher = null, int $limit = 
     }
 }
 
-/** Wallet work that nobody has to be on the page for: late payments and plans to renew. Runs from hls-cleanup.php. */
+/**
+ * Texts the teachers whose plan is about to end, once about a week before and once the day before. A plan that will renew
+ * itself needs no word. Runs every few minutes, sends only in the daytime, and tries again an hour later when a text fails.
+ */
+function planReminders(): void
+{
+    $clock = (time() + 12600) % 86400;
+    if (empty(smsSettings()['sms_plan_body_id']) || $clock < 9 * 3600 || $clock >= 21 * 3600 || $clock % 3600 >= 600) return;
+    $today = intdiv(time() + 12600, 86400);
+    foreach (query('SELECT w.*,p.name,p.mobile FROM wallets w JOIN publishers p ON p.id=w.publisher_id
+        WHERE w.exempt=0 AND p.blocked=0 AND w.plan_expires>? AND w.plan_expires<?', [time(), time() + 8 * 86400])->fetchAll() as $wallet) {
+        $price = planRenewPrice($wallet);
+        if ($wallet['auto_renew'] && $price !== null && (int) $wallet['balance'] >= $price) continue;
+        $days = intdiv((int) $wallet['plan_expires'] + 12600, 86400) - $today;
+        $stage = $days > 7 ? 0 : ($days > 1 ? 1 : 2);
+        $done = (int) $wallet['reminded_expires'] === (int) $wallet['plan_expires'] ? (int) $wallet['reminded_stage'] : 0;
+        if ($stage <= $done) continue;
+        $when = [0 => 'امروز', 1 => 'فردا'][$days] ?? persianDigits((string) $days) . ' روز دیگر';
+        if (sendNotice((string) $wallet['mobile'], 'sms_plan_body_id', [$wallet['name'], $when]) !== 'sent') continue;
+        query('UPDATE wallets SET reminded_expires=?,reminded_stage=? WHERE publisher_id=?', [$wallet['plan_expires'], $stage, $wallet['publisher_id']]);
+    }
+}
+
+/** Wallet work that nobody has to be on the page for: late payments, plans to renew and reminders. Runs from hls-cleanup.php. */
 function walletMaintenance(array $config): void
 {
     settleOpenPayments($config);
     foreach (query('SELECT publisher_id FROM wallets WHERE auto_renew=1 AND exempt=0 AND plan_expires<=?', [time()])->fetchAll(PDO::FETCH_COLUMN) as $publisher) {
         renewPlan((int) $publisher);
     }
+    planReminders();
 }

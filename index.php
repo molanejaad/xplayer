@@ -9,6 +9,7 @@ require __DIR__ . '/access.php';
 require __DIR__ . '/licenses.php';
 require __DIR__ . '/bulk-licenses.php';
 require __DIR__ . '/license-workbook.php';
+require __DIR__ . '/batch-issue.php';
 require_once __DIR__ . '/license-options.php';
 require __DIR__ . '/app-releases.php';
 require __DIR__ . '/announcements.php';
@@ -112,7 +113,10 @@ try {
         renewPlan($publisher);
     }
     if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['template'])) {
-        sendLicenseWorkbook();
+        sendWorkbook('videro-sample', [['نام', 'واترمارک', 'کلید قبلی (اختیاری)'], ['علی رضایی', '09123456789', '']]);
+    }
+    if ($page === 'license-bulk' && $publisher && $_SERVER['REQUEST_METHOD'] === 'GET' && is_string($_GET['keys'] ?? null)) {
+        sendBatchKeys($publisher, $_GET['keys']);
     }
     if ($page === 'cover') {
         // Course covers are public pictures, like a shop thumbnail.
@@ -193,7 +197,7 @@ try {
             $sentForm = $once;
         }
         if ($action === 'activate') {
-            activate(field('key', 128));
+            activate(field('key', 200));
             go('watch');
         }
         if ($action === 'exam_start' || $action === 'exam_submit') {
@@ -341,6 +345,12 @@ try {
                 [...range(0, 9), ...range(0, 9)])));
             header('Location: ' . startWalletPayment($config, $publisher, strlen($amount) > 12 ? 0 : (int) $amount), true, 303);
             exit;
+        }
+        if ($page === 'dashboard' && $action === 'trial_start') {
+            requireTerms($publisher);
+            startTrial($publisher);
+            $_SESSION['flash'] = 'شروع رایگان فعال شد. اولین دوره‌تان را بسازید و ویدئوهایش را آپلود کنید.';
+            go('dashboard');
         }
         if ($page === 'plan' && $action === 'wallet_plan') {
             $_SESSION['wallet_notice'] = ['success', buyPlan($publisher, (int) ($_POST['plan'] ?? 0), (int) ($_POST['months'] ?? 0), isset($_POST['auto_renew']))];
@@ -803,47 +813,30 @@ try {
             go('licenses');
         }
         if ($page === 'license-bulk') {
-            if ($action === 'batch_defaults') {
-                saveBatchDefaults($publisher);
-                unset($_SESSION['batch_preview']);
-                $_SESSION['batch_notice'] = 'تنظیمات پیش‌فرض ذخیره شد.';
+            $batch = $_SESSION['batch'] ?? null;
+            if (($batch['publisher'] ?? 0) !== $publisher) $batch = null;
+            if ($action === 'batch_reset') {
+                unset($_SESSION['batch']);
                 go('license-bulk');
             }
-            if ($action === 'batch_import' || $action === 'batch_preview') {
-                unset($_SESSION['batch_preview']);
-                if ($action === 'batch_import') {
-                    $rows = readLicenseWorkbook($_FILES['workbook'] ?? []);
-                } else {
-                    try {
-                        $rows = json_decode(field('bulk_rows', 180000), true, 16, JSON_THROW_ON_ERROR);
-                    } catch (JsonException $exception) {
-                        throw new DomainException('فهرست لایسنس‌ها معتبر نیست.');
-                    }
-                    if (!is_array($rows) || array_values($rows) !== $rows) {
-                        throw new DomainException('فهرست لایسنس‌ها معتبر نیست.');
-                    }
-                }
-                $preview = previewLicenseBatch($publisher, $rows);
-                if ($action === 'batch_preview') $preview['draft'] = $rows;
-                $_SESSION['batch_preview'] = $preview;
-                go('license-bulk#batch-preview');
+            if ($action === 'batch_start') {
+                $_SESSION['batch'] = batchStart($publisher, $_POST['courses'] ?? null, $_FILES['workbook'] ?? []);
+                go('license-bulk');
             }
-            if ($action === 'batch_confirm') {
-                $preview = $_SESSION['batch_preview'] ?? null;
-                if (!$preview || $preview['publisher'] !== $publisher || $preview['errors'] || !$preview['entries'] ||
-                    !hash_equals($preview['token'], field('preview_token', 48))) {
-                    throw new DomainException('پیش‌نمایش معتبری برای صدور وجود ندارد. دوباره پیش‌نمایش بگیرید.');
-                }
-                $limits = [
-                    'web' => batchInt($_POST['web_device_limit'] ?? null, 0, 9),
-                    'android' => batchInt($_POST['android_device_limit'] ?? null, 0, 9),
-                    'windows' => batchInt($_POST['windows_device_limit'] ?? null, 0, 9),
-                    'total' => batchInt($_POST['total_device_limit'] ?? null, 1, 9),
-                ];
-                $_SESSION['batch_results'] = ['publisher' => $publisher, 'entries' => issueLicenseBatch($publisher, $preview, $limits)];
-                unset($_SESSION['batch_preview']);
-                go('license-bulk#batch-results');
+            if ($action === 'batch_issue' && !$batch && preg_match('/\A[a-f0-9]{48}\z/', $token = field('batch', 48)) &&
+                row('SELECT 1 FROM license_batch_issues WHERE publisher_id=? AND token=?', [$publisher, $token])) {
+                go('license-bulk&batch=' . $token); // sent twice: the first one issued it
             }
+            if (!$batch) throw new DomainException('فایل اکسل را دوباره انتخاب کنید.');
+            if ($action === 'batch_answer') $_SESSION['batch'] = batchAnswer($batch);
+            if ($action === 'batch_fix') $_SESSION['batch'] = batchFix($batch);
+            if ($action === 'batch_issue') {
+                if (!$batch['ready'] || !hash_equals($batch['token'], field('batch', 48))) throw new DomainException('این صفحه قدیمی است. فایل اکسل را دوباره بررسی کنید.');
+                $token = issueBatch($publisher, $batch, (int) field('total', 20));
+                unset($_SESSION['batch']);
+                go('license-bulk&batch=' . $token);
+            }
+            if (in_array($action, ['batch_answer', 'batch_fix'], true)) go('license-bulk');
         }
         throw new DomainException('درخواست ناشناخته است.');
     }
@@ -1068,12 +1061,14 @@ try {
     if ($page === 'license-bulk') {
         $bulkCourses = batchCourses($publisher);
         $bulkDefaults = batchDefaults($publisher);
-        $bulkPreview = $_SESSION['batch_preview'] ?? null;
-        if (($bulkPreview['publisher'] ?? null) !== $publisher) $bulkPreview = null;
-        $storedResults = $_SESSION['batch_results'] ?? [];
-        $bulkResults = ($storedResults['publisher'] ?? null) === $publisher ? $storedResults['entries'] : [];
-        $batchNotice = $_SESSION['batch_notice'] ?? '';
-        unset($_SESSION['batch_results'], $_SESSION['batch_notice']);
+        $batch = $_SESSION['batch'] ?? null;
+        if (($batch['publisher'] ?? 0) !== $publisher || array_diff($batch['courses'], array_keys($bulkCourses))) $batch = null;
+        $batchDone = is_string($_GET['batch'] ?? null) ? batchKeys($publisher, $_GET['batch']) : null;
+        if ($batch && $batch['ready']) {
+            $batchBuyers = batchBuyers($batch);
+            $batchPlan = batchPlan($publisher, $batch, $batchBuyers['buyers']);
+        }
+        $batchHistory = $batch || $batchDone ? [] : batchHistory($publisher);
     }
     if ($page === 'licenses') {
         $licenseDefaults = batchDefaults($publisher);
@@ -1146,7 +1141,8 @@ try {
         $miniLessons = query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$mini['id']])->fetchAll();
         $id = $id ?: (int) ($miniLessons[0]['id'] ?? 0);
         $playing = $id ? freePlayback($id, $freeToken) : null;
-        $otherMinis = otherMiniCourses((int) $mini['id'], (int) $mini['publisher_id']);
+        $miniClosed = teacherClosed((int) $mini['publisher_id']);
+        $otherMinis = $miniClosed ? [] : otherMiniCourses((int) $mini['id'], (int) $mini['publisher_id']);
         $hasCourses = viewerLicenseIds(browserHash()) !== []; // a buyer who came from an announcement gets a way back
     }
     if ($page === 'watch') {
@@ -1159,6 +1155,7 @@ try {
             ? lessonWatermark($id) : null;
         $examState = $playing && $playing['kind'] === 'exam' ? examState($playing, $browser) : null;
         $activeCourseId = (int) ($playing['course_id'] ?? $_GET['course'] ?? 0);
+        if ($id && !$playing && lessonClosed($id)) $activeCourseId = (int) grantedLesson($id)['course_id'];
         $activeCourse = null;
         foreach ($watchCourses as $course) {
             if ($activeCourseId === (int) $course['id']) {

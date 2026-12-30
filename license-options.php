@@ -59,6 +59,36 @@ function licenseMarkTexts(int $license): array
     return json_decode(row('SELECT texts FROM license_watermarks WHERE license_id=?', [$license])['texts'] ?? '[]', true) ?: [];
 }
 
+/** A watermark text as it is compared: capital letters, Persian digits, spaces and invisible characters make no difference. */
+function markForm(string $text): string
+{
+    $text = strtr(strtolower(otpDigits($text)), ['ي' => 'ی', 'ك' => 'ک']);
+    return (string) preg_replace('/[\s\x{200b}-\x{200f}\x{202a}-\x{202e}\x{2066}-\x{2069}\x{feff}]+/u', '', $text);
+}
+
+/** Every watermark text this publisher's licenses have (test licenses that ran out aside): compared form => the license's title. */
+function usedMarks(int $publisher, int $except = 0): array
+{
+    $used = [];
+    foreach (query('SELECT n.label,w.texts FROM licenses n JOIN license_watermarks w ON w.license_id=n.id LEFT JOIN license_options o ON o.license_id=n.id
+        WHERE n.publisher_id=? AND n.id<>? AND (o.test_expires_at IS NULL OR o.test_expires_at>?)', [$publisher, $except, time()]) as $row) {
+        foreach (json_decode($row['texts'], true) ?: [] as $text) $used[markForm((string) $text)] ??= $row['label'];
+    }
+    return $used;
+}
+
+/** The text itself, or with #2, #3… after it when another license has it. Adds what it returns to $used. */
+function freeMark(string $text, array &$used): string
+{
+    $free = $text;
+    for ($number = 2; isset($used[markForm($free)]); $number++) {
+        preg_match('/\A.{0,170}/us', $text, $start);
+        $free = $start[0] . '#' . $number;
+    }
+    $used[markForm($free)] = '';
+    return $free;
+}
+
 /** The license form's options; with $locked the watermark was set earlier and nothing about it is read. */
 function readLicenseOptions(string $previousTags = '', bool $locked = false): array
 {
@@ -148,6 +178,14 @@ function saveLicenseOptions(int $publisher, int $id, array $settings): void
         [$id, $settings['tag'], $expires, $settings['offline_days']]);
     $mark = $settings['watermark'];
     if ($mark === null) return;
+    // A watermark points to one buyer. Of several texts one must be this license's own; the others may be a brand name.
+    $used = usedMarks($publisher, $id);
+    $shared = array_filter($mark['texts'], static fn (string $text): bool => isset($used[markForm($text)]));
+    if (count($shared) === count($mark['texts'])) {
+        $text = reset($shared);
+        throw new DomainException("واترمارک «\u{2068}$text\u{2069}» تکراری است و لایسنس «\u{2068}" . $used[markForm($text)] .
+            "\u{2069}» آن را دارد. واترمارک هر لایسنس باید مخصوص خودش باشد؛ آن را عوض کنید یا آخرش یک حرف یا علامت مثل # بگذارید.");
+    }
     query('UPDATE license_options SET watermark_options=? WHERE license_id=?', [json_encode($mark['appearance'], JSON_THROW_ON_ERROR), $id]);
     query('INSERT INTO license_watermarks (license_id,texts,interval_seconds) VALUES (?,?,?)
         ON DUPLICATE KEY UPDATE texts=VALUES(texts),interval_seconds=VALUES(interval_seconds)',

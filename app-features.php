@@ -22,12 +22,12 @@ function appAnnouncements(array $config, string $browser): array
 function appCourseExtras(array $course, string $browser, array $chats): array
 {
     if ($course['locked']) {
-        $mini = databaseUpgradeError() ? null : announcementMinis((int) $course['id'])[0] ?? null;
+        $mini = offeredMini((int) $course['id']);
         return ['locked' => true, 'mini' => $mini['free_token'] ?? null, 'messages' => null,
             'contact' => trim((string) $course['contact']) !== '' ? $course['contact'] : 'برای گرفتن این دوره با مدرس تماس بگیرید.'];
     }
     $chat = studentChat((int) $course['id'], $browser);
-    return ['locked' => false, 'mini' => null, 'contact' => $course['contact'],
+    return ['locked' => false, 'mini' => null, 'contact' => $course['closed'] ? COURSE_CLOSED_MESSAGE : $course['contact'],
         'messages' => $chat ? ['on' => (bool) $chat['messages'], 'fresh' => isset($chats[(int) $course['id']])] : null];
 }
 
@@ -37,6 +37,7 @@ function appMini(array $config, string $token): ?array
     $mini = $token === '' || databaseUpgradeError() ? null : row('SELECT h.*,c.title AS course_title,c.publisher_id,p.name AS teacher FROM chapters h
         JOIN courses c ON c.id=h.course_id JOIN publishers p ON p.id=c.publisher_id WHERE h.free_token=?', [$token]);
     if (!$mini) return null;
+    if (teacherClosed((int) $mini['publisher_id'])) throw new DomainException(MINI_CLOSED_MESSAGE);
     $lessons = array_map(static fn (array $lesson): array => ['id' => (int) $lesson['id'], 'title' => $lesson['title'],
         'description' => $lesson['description'], 'kind' => $lesson['kind'], 'allowed' => true],
         query('SELECT id,title,description,kind FROM lessons WHERE chapter_id=? ORDER BY position,id', [$mini['id']])->fetchAll());

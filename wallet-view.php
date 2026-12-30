@@ -13,7 +13,7 @@ $suggested = $need > 0 ? max(WALLET_MIN_CHARGE, $need) : 200000;
         <h2><?= $balance < 0 ? 'بدهی کیف پول' : 'موجودی' ?></h2>
         <b class="wallet-amount"><?= toman($balance) ?></b>
         <?php if ($balance < 0): ?>
-            <p>بدهی معمولاً از دستگاه‌های اضافه‌ای است که خریدارها فعال می‌کنند. خریدارها بدون مشکل تماشا می‌کنند؛ ولی برای ساخت لایسنس یا تمدید پلن، اول باید کیف پول را شارژ کنید. بدهی از همان شارژ کم می‌شود.</p>
+            <p>بدهی معمولاً از دستگاه‌های اضافه‌ای است که خریدارها فعال می‌کنند. این بدهی جلوی تماشای خریدارها را نمی‌گیرد؛ ولی برای ساخت لایسنس یا تمدید پلن، اول باید کیف پول را شارژ کنید. بدهی از همان شارژ کم می‌شود.</p>
         <?php endif; ?>
         <form method="post" class="stack" data-wallet-charge action="?page=wallet"><?php form('wallet_charge'); ?>
             <label>مبلغ شارژ (تومان) <small>حداقل <?= toman(WALLET_MIN_CHARGE) ?></small><input name="amount" inputmode="numeric" autocomplete="off" maxlength="20" required dir="ltr" value="<?= persianDigits(number_format($suggested, 0, '', '٬')) ?>" data-wallet-amount></label>

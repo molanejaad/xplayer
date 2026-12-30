@@ -10,7 +10,8 @@ function crmPlan(array $wallet): string
     if (!empty($wallet['exempt'])) return '<span class="badge">حساب رایگان</span>';
     if (($wallet['plan_gb'] ?? null) === null) return '<span class="muted">بدون پلن</span>';
     $left = daysLeft((int) $wallet['plan_expires']);
-    return fa((int) $wallet['plan_gb']) . ' گیگ <span class="badge ' . (!planActive($wallet) || $left <= 7 ? 'warn' : 'live') . '">' .
+    $trial = ($wallet['trial_started_at'] ?? null) !== null && onTrial($wallet) ? ' <span class="badge">شروع رایگان</span>' : '';
+    return fa((int) $wallet['plan_gb']) . ' گیگ' . $trial . ' <span class="badge ' . (!planActive($wallet) || $left <= 7 ? 'warn' : 'live') . '">' .
         (planActive($wallet) ? fa($left) . ' روز مانده' : 'تمام شده') . '</span>';
 }
 
@@ -117,7 +118,7 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
         <button type="button" class="accent" data-dialog-open="new-teacher"><?= icon('plus', 18) ?>مدرس جدید</button></div>
     <?php if ($purgeDue): ?><section class="card crm-purge" role="status">
         <h2><?= icon('alert', 20) ?>مهلت ویدئوهای <?= fa(count($purgeDue)) ?> مدرس تمام شده است</h2>
-        <p class="muted">بیشتر از <?= fa(PLAN_KEEP_DAYS) ?> روز از پایان پلنشان گذشته و تمدید نکرده‌اند. چیزی خودکار حذف نمی‌شود؛ برای حذف، مدرس را باز کنید.</p>
+        <p class="muted">بیشتر از <?= fa(PLAN_KEEP_DAYS) ?> روز از پایان پلنشان گذشته و تمدید نکرده‌اند. دوره‌هایشان برای خریدارها بسته است. چیزی خودکار حذف نمی‌شود؛ برای حذف، مدرس را باز کنید.</p>
         <ul class="wallet-entries"><?php foreach ($purgeDue as $item): ?>
             <li><span><b><?= e($item['name']) ?></b><small><?= fa((int) $item['videos']) ?> ویدئو · <?= gigabytes((int) $item['bytes']) ?> · پلن <?= fa(intdiv(time() - (int) $item['plan_expires'], 86400)) ?> روز پیش تمام شد</small></span><a class="button secondary small" href="?page=teacher&amp;id=<?= (int) $item['id'] ?>#videos">بررسی و حذف</a></li>
         <?php endforeach; ?></ul>
@@ -180,6 +181,9 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
         </section>
     </div>
     <section class="card"><h2>ماه به ماه</h2><?php crmMonthsTable($data['months']); ?></section>
+    <section class="card"><h2>شروع رایگان</h2><?php $trial = $data['trial']; ?>
+        <div class="row crm-setting"><div><b><?= $trial['on'] ? 'روشن است' : 'خاموش است' ?></b><p class="muted">هر مدرس تازه یک بار <?= fa(TRIAL_GB) ?> گیگابایت فضا و <?= fa(TRIAL_LICENSES) ?> لایسنس برای <?= fa(TRIAL_DAYS) ?> روز می‌گیرد. تا امروز <?= fa((int) $trial['started']) ?> مدرس فعالش کرده‌اند؛ <?= fa((int) $trial['running']) ?> نفر هنوز در آن هستند و <?= fa((int) $trial['bought']) ?> نفر پلن خریده‌اند. <a href="?page=teachers&amp;filter=trial">دیدن مدرس‌ها</a></p></div>
+            <form method="post"><?php form('site_free_start', ['on' => $trial['on'] ? '0' : '1']); ?><button class="secondary"><?= $trial['on'] ? 'خاموش شود' : 'روشن شود' ?></button></form></div></section>
 
 <?php elseif (in_array($page, ['tickets', 'ticket', 'contacts'], true)): ?>
     <?php require __DIR__ . '/crm-tickets-view.php'; ?>
@@ -230,7 +234,7 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
                 <div class="modal-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger"><?= icon('trash', 18) ?>حذف برای همیشه</button></div></form></dialog>
         <?php else: ?>
             <h2>پلن این مدرس تمام شده است</h2>
-            <p>ویدئوهایش تا <?= crmTime(planKeepUntil($wallet), false) ?> نگه داشته می‌شوند. اگر تا آن روز تمدید نکند، در «نمای کلی» به شما اعلام می‌شود تا خودتان دربارهٔ حذف تصمیم بگیرید.</p>
+            <p><?= planClosesCourses($wallet) ? 'دوره‌هایش الان برای خریدارها بسته است.' : 'اگر تمدید نکند، از فردا دوره‌هایش برای خریدارها بسته می‌شود.' ?> ویدئوهایش تا <?= crmTime(planKeepUntil($wallet), false) ?> نگه داشته می‌شوند. اگر تا آن روز تمدید نکند، در «نمای کلی» به شما اعلام می‌شود تا خودتان دربارهٔ حذف تصمیم بگیرید.</p>
         <?php endif; ?>
     </section><?php endif; ?>
     <div class="crm-forms">
@@ -248,7 +252,7 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
                     <label>مدت (ماه)<input name="months" type="number" min="1" max="36" value="3" required></label></div>
                 <p class="muted small-text">هزینه‌ای از کیف پول کم نمی‌شود. <?= $active ? 'اگر حجم همین ' . fa((int) $wallet['plan_gb']) . ' گیگابایت باشد، مدت به زمان فعلی اضافه می‌شود؛ حجم دیگر، از همین امروز جای پلن فعلی را می‌گیرد.' : 'از همین امروز شروع می‌شود.' ?></p>
                 <button class="accent">فعال کردن پلن</button></form>
-            <?php if ($active): ?><form method="post" data-confirm="پلن این مدرس همین حالا تمام شود؟ آپلود و ساخت لایسنس برایش بسته می‌شود."><?php form('teacher_plan_end', ['id' => $id]); ?><button class="danger small">پایان دادن به پلن</button></form><?php endif; ?>
+            <?php if ($active): ?><form method="post" data-confirm="پلن این مدرس همین حالا تمام شود؟ آپلود و ساخت لایسنس همین الان و دوره‌ها از فردا برای خریدارها بسته می‌شود."><?php form('teacher_plan_end', ['id' => $id]); ?><button class="danger small">پایان دادن به پلن</button></form><?php endif; ?>
         </section>
         <section class="card stack"><h2>لایسنس رایگان</h2>
             <form method="post" class="stack"><?php form('teacher_free_licenses', ['id' => $id]); ?>
@@ -278,10 +282,15 @@ $title = $user ? ($page === 'teacher' ? $data['teacher']['name'] : CRM_PAGES[$pa
         <section class="card"><h2>کارهای شما روی این حساب</h2><?php if (!$data['log']): ?><p class="muted">هنوز کاری ثبت نشده است.</p><?php else: ?><ul class="wallet-entries"><?php foreach ($data['log'] as $item): ?>
             <li><span><?= e($item['note']) ?><small><?= crmTime($item['created_at']) ?></small></span></li><?php endforeach; ?></ul><?php endif; ?></section>
     </div>
+    <section class="card stack"><h2>شروع رایگان و تخفیف اکسل</h2>
+        <div class="row crm-setting"><div><b>شروع رایگان</b><p class="muted"><?= $wallet['trial_started_at'] === null ? 'استفاده نکرده است.' : 'در ' . crmTime($wallet['trial_started_at'], false) . ' فعال کرده' . (onTrial($wallet) ? ($active ? ' و تا ' . crmTime($wallet['plan_expires'], false) . ' ادامه دارد.' : ' و در ' . crmTime($wallet['plan_expires'], false) . ' تمام شده است.') : ' و بعد از آن پلن دیگری گرفته است.') ?></p></div></div>
+        <div class="row crm-setting"><div><b>تخفیف <?= fa(BATCH_SALE_PERCENT) ?>٪ صدور با اکسل</b><p class="muted"><?php $started = $wallet['batch_sale_started']; ?><?= $started === null ? 'هنوز استفاده نکرده؛ ۲۴ ساعتش از اولین صدور شروع می‌شود.' : (batchSaleOpen($wallet) ? 'باز است تا ' . crmTime((int) $started + BATCH_SALE_SECONDS) . '.' : 'در ' . crmTime((int) $started + BATCH_SALE_SECONDS) . ' بسته شد.') ?><?php if ($data['batches']['licenses']): ?> با تخفیف <?= fa($data['batches']['licenses']) ?> لایسنس صادر کرده و <?= toman($data['batches']['discount']) ?> کمتر داده است.<?php endif; ?></p></div>
+            <?php if ($started !== null): ?><form method="post" data-confirm="تخفیف ۲۴ ساعته یک بار دیگر برای این مدرس باز شود؟"><?php form('teacher_batch_sale', ['id' => $id]); ?><button class="secondary">باز کردن دوباره</button></form><?php endif; ?></div>
+    </section>
     <section class="card stack"><h2>نوع حساب</h2>
         <div class="row crm-setting"><div><b><?= $wallet['exempt'] ? 'حساب رایگان' : 'حساب عادی' ?></b><p class="muted"><?= $wallet['exempt'] ? 'برای آپلود و لایسنس هزینه‌ای نمی‌دهد.' : 'مثل همهٔ مدرس‌ها، هزینه‌ها از کیف پولش کم می‌شود.' ?></p></div>
-            <form method="post" data-confirm="<?= $wallet['exempt'] ? ($active ? '' : 'این مدرس هنوز پلن فعال ندارد. ') . 'بعد از این، بدون پلن و موجودی کافی نمی‌تواند لایسنس بسازد؛ حتی از فروشگاه. عادی شود؟' : 'این حساب رایگان شود و دیگر هزینه‌ای ندهد؟' ?>"><?php form('teacher_exempt', ['id' => $id, 'exempt' => $wallet['exempt'] ? '0' : '1']); ?><button class="secondary"><?= $wallet['exempt'] ? 'عادی شود' : 'رایگان شود' ?></button></form></div>
-        <div class="row crm-setting"><div><b><?= $teacher['blocked'] ? 'پنل بسته است' : 'پنل باز است' ?></b><p class="muted">بستن حساب، ورود مدرس و صدور لایسنس از فروشگاهش را قطع می‌کند. خریدارهای قبلی همچنان تماشا می‌کنند.</p></div>
+            <form method="post" data-confirm="<?= $wallet['exempt'] ? ($active ? '' : 'این مدرس هنوز پلن فعال ندارد. ') . 'بعد از این، بدون پلن و موجودی کافی نمی‌تواند لایسنس بسازد؛ حتی از فروشگاه.' . (!$active && $wallet['plan_expires'] !== null ? ' چون پلنش تمام شده، دوره‌هایش هم برای خریدارها بسته می‌شود.' : '') . ' عادی شود؟' : 'این حساب رایگان شود و دیگر هزینه‌ای ندهد؟' ?>"><?php form('teacher_exempt', ['id' => $id, 'exempt' => $wallet['exempt'] ? '0' : '1']); ?><button class="secondary"><?= $wallet['exempt'] ? 'عادی شود' : 'رایگان شود' ?></button></form></div>
+        <div class="row crm-setting"><div><b><?= $teacher['blocked'] ? 'پنل بسته است' : 'پنل باز است' ?></b><p class="muted">بستن حساب، ورود مدرس و صدور لایسنس از فروشگاهش را قطع می‌کند. خریدارهای قبلی تا وقتی پلنش فعال است تماشا می‌کنند.</p></div>
             <form method="post" data-confirm="<?= $teacher['blocked'] ? 'پنل این مدرس دوباره باز شود؟' : 'پنل این مدرس بسته شود؟' ?>"><?php form('teacher_blocked', ['id' => $id, 'blocked' => $teacher['blocked'] ? '0' : '1']); ?><button class="<?= $teacher['blocked'] ? 'secondary' : 'danger' ?>"><?= $teacher['blocked'] ? 'باز کردن پنل' : 'بستن پنل' ?></button></form></div>
     </section>
     <dialog class="modal" id="profile-dialog"><form method="post" class="stack"><?php form('teacher_profile', ['id' => $id]); ?>

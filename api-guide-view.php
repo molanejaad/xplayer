@@ -39,7 +39,7 @@ function issueLicense(string $orderId, string $name, string $mobile, array $cour
     $result = videroRequest('POST', 'resource=licenses', [
         'order_id' => $orderId,
         'label' => $name,
-        'watermark' => $name . ' ' . $mobile,
+        'watermark' => $mobile,
         'courses' => array_map(fn ($id) => ['id' => (int) $id], $courseIds),
     ]);
     if ($result['status'] === 201 || $result['status'] === 200) {
@@ -108,7 +108,7 @@ CODE); ?>
 {
     "order_id": "shop-10542",
     "label": "علی رضایی",
-    "watermark": "علی رضایی 09121234567",
+    "watermark": "09121234567",
     "courses": [ { "id": 12 } ]
   }'
 CODE);
@@ -125,7 +125,7 @@ CODE); ?>
                 <tr><td><code dir="ltr">order_id</code><small>لازم</small></td><td>شمارهٔ سفارش فروشگاه، به صورت متن و تا ۱۲۸ نویسه. برای هر خرید فقط یک شماره.</td></tr>
                 <tr><td><code dir="ltr">label</code><small>لازم</small></td><td>نام خریدار یا عنوان لایسنس، تا ۱۸۰ حرف. مدرس لایسنس را با همین نام می‌بیند.</td></tr>
                 <tr><td><code dir="ltr">courses</code><small>لازم</small></td><td>دوره‌هایی که خریده شده‌اند. برای چند دوره: <code dir="ltr">[{"id":12},{"id":15}]</code>. هر دوره کامل باز می‌شود.</td></tr>
-                <tr><td><code dir="ltr">watermark</code></td><td>متنی که روی ویدئوی خریدار دیده می‌شود، از ۳ تا ۱۸۰ حرف؛ معمولاً نام و شمارهٔ او. بعد از ساخت لایسنس عوض نمی‌شود. اگر نفرستید، از <code dir="ltr">label</code> و <code dir="ltr">viewer_contact</code> ساخته می‌شود.</td></tr>
+                <tr><td><code dir="ltr">watermark</code></td><td>متنی که روی ویدئوی خریدار دیده می‌شود، از ۳ تا ۱۸۰ حرف؛ معمولاً شمارهٔ حساب کاربری او در سایت شما. واترمارک هر لایسنس مخصوص خودش است: اگر لایسنس دیگری همین را داشته باشد، ویدرو آخرش علامت می‌گذارد (مثل <code dir="ltr">09121234567#2</code>) و خطا نمی‌دهد. بعد از ساخت لایسنس عوض نمی‌شود. اگر نفرستید، از <code dir="ltr">label</code> و <code dir="ltr">viewer_contact</code> ساخته می‌شود.</td></tr>
                 <tr><td><code dir="ltr">viewer_contact</code></td><td>شماره یا ایمیل خریدار، فقط برای ساختن همان واترمارک.</td></tr>
                 <tr><td><code dir="ltr">device_limits</code></td><td>تعداد دستگاه در هر بستر، از ۰ تا ۹: <code dir="ltr">{"web":1,"android":1,"windows":1}</code>. هر کدام را نفرستید، از تنظیمات لایسنس‌های مدرس می‌آید.</td></tr>
                 <tr><td><code dir="ltr">total_device_limit</code></td><td>سقف کل دستگاه‌ها، از ۱ تا ۹. اگر نفرستید، از تنظیمات مدرس می‌آید.</td></tr>
@@ -174,6 +174,8 @@ CODE); ?>
             <li>فهرست <code dir="ltr">courses</code> جای فهرست قبلی را می‌گیرد؛ دوره‌ای که در آن نباشد، از خریدار گرفته می‌شود.</li>
             <li><code dir="ltr">order_id</code> و <code dir="ltr">watermark</code> را در ویرایش نفرستید.</li>
             <li>اگر <code dir="ltr">enabled</code> را نفرستید، لایسنس فعال می‌شود.</li>
+            <li>برای خاموش یا روشن کردن لایسنس (مثلاً بعد از لغو سفارش) فقط <code dir="ltr">{"enabled": false}</code> یا <code dir="ltr">{"enabled": true}</code> را بفرستید؛ چیز دیگری عوض نمی‌شود.</li>
+            <li><code dir="ltr">GET ?resource=account</code> نام حساب، لینک پلیر و اپ‌ها را می‌دهد و اگر پلن یا کیف پول جلوی ساخت لایسنس را بگیرد، دلیلش در <code dir="ltr">problem</code> هست.</li>
             <li>هر دورهٔ تازه‌ای که باز شود، هزینه‌اش از کیف پول مدرس کم می‌شود.</li>
         </ul>
     </section>

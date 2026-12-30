@@ -143,6 +143,8 @@ function icon(string $name, int $size = 20): string
         'folder' => '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
         'settings' => '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>',
         'alert' => '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+        'download' => '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+        'upload' => '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19h14"/>',
         'gift' => '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-1.5-3.5-6-4-6-1s4 1 6 1zm0 0c1.5-3.5 6-4 6-1s-4 1-6 1z"/>',
         'image' => '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/>',
         'sparkle' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
@@ -151,12 +153,6 @@ function icon(string $name, int $size = 20): string
         'chevron' => '<path d="m9 6 6 6-6 6"/>',
     ];
     return '<svg class="icon" aria-hidden="true" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' . ($paths[$name] ?? '') . '</svg>';
-}
-
-/** Whole days until $time, counting a part of a day as one. */
-function daysLeft(int $time): int
-{
-    return max(0, (int) ceil(($time - time()) / 86400));
 }
 
 function faDay(int $time): string
@@ -168,13 +164,46 @@ function faDay(int $time): string
 function planEndedText(array $wallet, bool $videos): string
 {
     if ($videos) {
-        return 'آپلود و ساخت لایسنس تا تمدید بسته است. ' . (planKeepUntil($wallet) > time()
-            ? 'ویدئوها و دسترسی خریدارهای قبلی تا ' . faDay(planKeepUntil($wallet)) . ' می‌مانند؛ بعد از آن ممکن است ویدئوها حذف شوند.'
+        return (planClosesCourses($wallet) ? 'دوره‌ها برای خریدارها بسته است و آپلود و ساخت لایسنس هم تا تمدید باز نمی‌شود. '
+            : 'آپلود و ساخت لایسنس بسته شد و از فردا دوره‌ها هم برای خریدارها بسته می‌شوند. ') . (planKeepUntil($wallet) > time()
+            ? 'ویدئوها تا ' . faDay(planKeepUntil($wallet)) . ' نگه داشته می‌شوند؛ بعد از آن ممکن است حذف شوند.'
             : 'مهلت نگهداری ویدئوها هم گذشته است و هر زمان ممکن است حذف شوند. برای نگه داشتنشان همین حالا تمدید کنید.');
     }
     return (int) ($wallet['videos_deleted_at'] ?? 0) > (int) $wallet['plan_expires']
         ? 'ویدئوهای شما در ' . faDay((int) $wallet['videos_deleted_at']) . ' به‌خاطر تمدید نشدن پلن حذف شدند. دوره‌ها و لایسنس‌ها سر جایشان هستند؛ بعد از خرید پلن می‌توانید ویدئوها را دوباره آپلود کنید.'
-        : 'آپلود تا تمدید بسته است.';
+        : (planClosesCourses($wallet) ? 'دوره‌ها برای خریدارها بسته است و آپلود هم تا تمدید باز نمی‌شود.' : 'از فردا دوره‌ها برای خریدارها بسته می‌شوند.');
+}
+
+/** The notice above every page of a teacher whose courses are closed, or will be tomorrow. */
+function planEndedNotice(int $publisher, array $wallet): string
+{
+    $buyers = (int) query('SELECT COUNT(*) FROM licenses WHERE publisher_id=? AND enabled=1', [$publisher])->fetchColumn();
+    $button = ' <a class="button accent small" href="?page=plan">' . (planRenewPrice($wallet) === null ? 'خرید پلن' : 'تمدید پلن') . '</a>';
+    $body = planClosesCourses($wallet)
+        ? '<b>پلن شما تمام شده و دوره‌هایتان ' . ($buyers ? 'برای ' . fa($buyers) . ' خریدار ' : '') . 'بسته است.</b> بعد از خرید پلن، همه‌چیز همان لحظه باز می‌شود؛ کلیدها و دستگاه‌های خریدارها عوض نمی‌شوند.'
+        : '<b>پلن شما امروز تمام شد.</b> اگر تمدید نشود، از فردا دوره‌هایتان ' . ($buyers ? 'برای ' . fa($buyers) . ' خریدار ' : 'برای خریدارها ') . 'بسته می‌شود.';
+    return '<div class="notice error plan-ended"><p>' . $body . '</p>' . $button . '</div>';
+}
+
+/** «شروع رایگان»: the offer for a teacher who never had a plan, or what is left of it while it runs. */
+function trialBox(int $publisher, array $wallet, array $used): void
+{
+    if (trialOffered($wallet)): ?>
+        <section class="card trial-box">
+            <span class="trial-icon"><?= icon('gift', 26) ?></span>
+            <div><h2>رایگان شروع کنید</h2><p><?= fa(TRIAL_GB) ?> گیگابایت فضا و <?= fa(TRIAL_LICENSES) ?> لایسنس، برای <?= fa(TRIAL_DAYS) ?> روز. چیزی از کیف پول کم نمی‌شود.</p></div>
+            <form method="post" action="?page=dashboard"><?php form('trial_start'); ?>
+                <?php if (termsAccepted($publisher) === null): ?><label class="check small-text"><input type="checkbox" name="terms" value="<?= TERMS_VERSION ?>" required> <span><a href="?page=terms" target="_blank" rel="noopener">قوانین ویدرو</a> را قبول دارم.</span></label><?php endif; ?>
+                <button class="accent">فعال کردن</button></form>
+        </section>
+    <?php elseif (onTrial($wallet) && planActive($wallet)): ?>
+        <section class="card trial-box">
+            <span class="trial-icon"><?= icon('gift', 26) ?></span>
+            <div><h2>شروع رایگان شما فعال است</h2><p><b><?= fa(daysLeft((int) $wallet['plan_expires'])) ?> روز</b> مانده · <b><?= fa((int) $wallet['free_licenses']) ?> لایسنس</b> مانده · <b><?= gigabytes(max(0, (int) $wallet['plan_gb'] * GIGABYTE - array_sum($used))) ?></b> جا</p>
+                <small class="muted">با خرید پلن، همهٔ دوره‌ها و لایسنس‌هایتان سر جایشان می‌مانند.<?php if (devicesHeld($publisher)): ?> تا اولین شارژ کیف پول، هر لایسنس حداکثر روی <?= fa(LICENSE_DEVICES) ?> دستگاه باز می‌شود.<?php endif; ?></small></div>
+            <a class="button secondary" href="?page=plan#plans">خرید پلن</a>
+        </section>
+    <?php endif;
 }
 
 /** The publisher's plan: size, time left and how full it is. $used comes from storageUsed(). */

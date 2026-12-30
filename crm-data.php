@@ -91,6 +91,8 @@ function crmOverview(): array
     }
     $now = time();
     return [
+        'trial' => ['on' => siteSetting('free_start', '1') === '1'] + row('SELECT COUNT(*) AS started,COALESCE(SUM(plan_started=trial_started_at AND plan_expires>?),0) AS running,
+            COALESCE(SUM(plan_paid>0),0) AS bought FROM wallets WHERE trial_started_at IS NOT NULL', [$now]),
         'trend' => $trend, 'kpi' => $kpi, 'months' => crmMonthly(),
         'totals' => row("SELECT
             (SELECT COUNT(*) FROM publishers) teachers,
@@ -166,7 +168,7 @@ function removePurgedFiles(array $config, array $sources): void
     }
 }
 
-const CRM_FILTERS = ['' => 'همه', 'plan' => 'پلن فعال', 'expiring' => 'پلن رو به پایان', 'expired' => 'پلن تمام‌شده', 'noplan' => 'بدون پلن',
+const CRM_FILTERS = ['' => 'همه', 'plan' => 'پلن فعال', 'expiring' => 'پلن رو به پایان', 'expired' => 'پلن تمام‌شده', 'noplan' => 'بدون پلن', 'trial' => 'شروع رایگان',
     'debt' => 'بدهکار', 'exempt' => 'حساب رایگان', 'blocked' => 'غیرفعال'];
 
 function crmTeachers(): array
@@ -177,7 +179,7 @@ function crmTeachers(): array
     $now = time();
     [$where, $values] = match ($filter) {
         'plan' => ['w.plan_expires>?', [$now]], 'expiring' => ['w.plan_expires BETWEEN ? AND ?', [$now, $now + 7 * 86400]],
-        'expired' => ['w.plan_expires<=?', [$now]], 'noplan' => ['w.plan_gb IS NULL', []], 'debt' => ['w.balance<0', []],
+        'expired' => ['w.plan_expires<=?', [$now]], 'noplan' => ['w.plan_gb IS NULL', []], 'trial' => ['w.trial_started_at IS NOT NULL', []], 'debt' => ['w.balance<0', []],
         'exempt' => ['w.exempt=1', []], 'blocked' => ['p.blocked=1', []], default => ['1=1', []],
     };
     if ($search !== '') {
@@ -188,7 +190,7 @@ function crmTeachers(): array
         $where .= $mobile ? ' AND (p.name LIKE ? OR p.mobile LIKE ?)' : ' AND p.name LIKE ?';
         array_push($values, $like($search), ...($mobile ? [$like($digits)] : []));
     }
-    $rows = query("SELECT p.id,p.name,p.mobile,p.blocked,w.balance,w.exempt,w.plan_gb,w.plan_expires,w.free_licenses,
+    $rows = query("SELECT p.id,p.name,p.mobile,p.blocked,w.balance,w.exempt,w.plan_gb,w.plan_expires,w.plan_started,w.trial_started_at,w.free_licenses,
         (SELECT COUNT(*) FROM licenses n WHERE n.publisher_id=p.id) licenses,
         (SELECT COALESCE(SUM(l.size_bytes),0) FROM lessons l JOIN chapters h ON h.id=l.chapter_id JOIN courses c ON c.id=h.course_id
             WHERE c.publisher_id=p.id AND l.kind='upload' AND (l.video_status IS NULL OR l.video_status<>'failed')) bytes,
@@ -196,6 +198,16 @@ function crmTeachers(): array
         FROM publishers p LEFT JOIN wallets w ON w.publisher_id=p.id WHERE $where ORDER BY p.id DESC LIMIT " . (CRM_ROWS + 1) . ' OFFSET ' . ($number - 1) * CRM_ROWS, $values)->fetchAll();
     return ['rows' => array_slice($rows, 0, CRM_ROWS), 'more' => count($rows) > CRM_ROWS, 'number' => $number, 'search' => $search, 'filter' => $filter,
         'count' => (int) query("SELECT COUNT(*) FROM publishers p LEFT JOIN wallets w ON w.publisher_id=p.id WHERE $where", $values)->fetchColumn()];
+}
+
+/** What a teacher issued from Excel files with the discount: licenses and the money it saved them. */
+function crmBatches(int $publisher): array
+{
+    $rows = query('SELECT license_ids,discount FROM license_batch_issues WHERE publisher_id=? AND discount>0', [$publisher])->fetchAll();
+    return ['licenses' => array_sum(array_map(static function (array $row): int {
+        $ids = json_decode($row['license_ids'], true) ?: [];
+        return count($ids['new'] ?? []) + count($ids['added'] ?? []);
+    }, $rows)), 'discount' => (int) array_sum(array_column($rows, 'discount'))];
 }
 
 function crmTeacher(int $id): ?array
@@ -206,6 +218,7 @@ function crmTeacher(int $id): ?array
     $entries = query('SELECT * FROM wallet_entries WHERE publisher_id=? ORDER BY id DESC LIMIT ' . (CRM_ROWS + 1) . ' OFFSET ' . ($number - 1) * CRM_ROWS, [$id])->fetchAll();
     return [
         'purge' => crmPurgeDue($id)[0] ?? null,
+        'batches' => crmBatches($id),
         'terms' => query('SELECT MAX(accepted_at) FROM terms_acceptances WHERE publisher_id=?', [$id])->fetchColumn(),
         'teacher' => $teacher, 'wallet' => wallet($id), 'used' => storageUsed($id), 'number' => $number,
         'entries' => array_slice($entries, 0, CRM_ROWS), 'more' => count($entries) > CRM_ROWS,

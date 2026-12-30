@@ -261,7 +261,8 @@ function newMiniToken(): string
 /** A lesson of a free mini course, for anyone who has the link. */
 function freePlayback(int $id, string $token): ?array
 {
-    return row('SELECT l.*,h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE l.id=? AND h.free_token=?', [$id, $token]);
+    $lesson = row('SELECT l.*,h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE l.id=? AND h.free_token=?', [$id, $token]);
+    return $lesson && !courseClosed((int) $lesson['course_id']) ? $lesson : null;
 }
 
 /** The teacher's other mini courses that a visitor can watch now, newest first. The teacher can keep one out of this list. */
@@ -628,6 +629,18 @@ function claimLegacyAndroid(string $browser): void
     });
 }
 
+/** Keys of other platforms are kept only as a hash. Their letters mean the same in either case. */
+function oldKeyHash(string $key): string
+{
+    return hash('sha256', ctype_xdigit($key) ? strtolower($key) : $key);
+}
+
+/** The license a buyer's key from another platform was moved to, or 0. */
+function oldKeyLicense(string $key): int
+{
+    return (int) query('SELECT license_id FROM license_old_keys WHERE key_hash=?', [oldKeyHash($key)])->fetchColumn();
+}
+
 function activate(string $key): void
 {
     $browser = browserHash();
@@ -637,10 +650,15 @@ function activate(string $key): void
     $platform = viewerPlatform();
     $name = PLATFORM_LABELS[$platform];
     transaction(function () use ($key, $browser, $platform, $name) {
-        $license = row('SELECT n.* FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id
-            WHERE n.key_hash=? AND n.enabled=1 AND (o.test_expires_at IS NULL OR o.test_expires_at>UNIX_TIMESTAMP()) FOR UPDATE',
-            [hash('sha256', $key)]);
+        $current = 'SELECT n.* FROM licenses n LEFT JOIN license_options o ON o.license_id=n.id
+            WHERE n.enabled=1 AND (o.test_expires_at IS NULL OR o.test_expires_at>UNIX_TIMESTAMP())';
+        $license = row($current . ' AND n.key_hash=? FOR UPDATE', [hash('sha256', $key)]);
+        $moved = $license || databaseUpgradeError() ? false : oldKeyLicense($key);
+        if ($moved) $license = row($current . ' AND n.id=? FOR UPDATE', [$moved]);
         if (!$license) {
+            if (!$moved && preg_match('/\A[0-9a-f]{100,200}\z/i', $key)) { // how another platform's keys look
+                throw new DomainException('این کلید هنوز به ویدرو منتقل نشده است. به پشتیبان دوره‌تان پیام بدهید.');
+            }
             throw new DomainException('کلید معتبر یا فعال نیست.');
         }
         $id = (int) $license['id'];
@@ -660,7 +678,9 @@ function activate(string $key): void
                 [$id, $browser])->rowCount() > 0) {
             return;
         }
-        if (totalActivationCount($id) >= max(1, (int) $license['total_device_limit'])) {
+        $total = max(1, (int) $license['total_device_limit']);
+        if ($total > LICENSE_DEVICES && devicesHeld((int) $license['publisher_id'])) $total = LICENSE_DEVICES;
+        if (totalActivationCount($id) >= $total) {
             throw new DomainException('این کلید به سقف کل دستگاه‌هایش رسیده و روی دستگاه دیگری فعال است.');
         }
         query('INSERT INTO activations (license_id,browser_hash,platform) VALUES (?,?,?)', [$id, $browser, $platform]);

@@ -375,7 +375,7 @@ function textEditor(string $value = ''): void
 function lockedCourseOffer(array $course): void
 {
     global $config;
-    $mini = databaseUpgradeError() ? null : announcementMinis((int) $course['id'])[0] ?? null;
+    $mini = offeredMini((int) $course['id']);
     ?>
     <div class="locked-offer">
         <p><?= trim((string) $course['contact']) !== '' ? '<bdi>' . e($course['contact']) . '</bdi>' : 'برای گرفتن این دوره با مدرس تماس بگیرید.' ?></p>
@@ -394,9 +394,10 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
         <?php if (!$watchCourses): ?><p class="playlist-empty">پس از فعال‌سازی کلید، دوره‌ها اینجا نمایش داده می‌شوند.</p><?php endif; ?>
         <div class="playlist-scroll" data-playlist-scroll>
         <?php foreach ($watchCourses as $course): ?>
-            <details class="watch-course<?= $course['locked'] ? ' locked' : '' ?>" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
-                <summary><?php if ($course['locked']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>هنوز ندارید</small><?php else: ?><?= e($course['title']) ?><?php if (isset($chats[(int) $course['id']]) || array_intersect_key($fresh, array_flip(array_map('intval', array_merge(...array_map(static fn (array $chapter): array => array_column($chapter['lessons'], 'id'), array_values($course['chapters']))))))): ?><b class="answer-tag">جواب تازه</b><?php endif; ?><?php endif; ?></summary>
+            <details class="watch-course<?= $course['locked'] || $course['closed'] ? ' locked' : '' ?>" data-course="<?= (int) $course['id'] ?>"<?= $activeCourseId === (int) $course['id'] ? ' open' : '' ?>>
+                <summary><?php if ($course['locked']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>هنوز ندارید</small><?php elseif ($course['closed']): ?><?= icon('lock', 15) ?><span><?= e($course['title']) ?></span><small>موقتاً غیرفعال</small><?php else: ?><?= e($course['title']) ?><?php if (isset($chats[(int) $course['id']]) || array_intersect_key($fresh, array_flip(array_map('intval', array_merge(...array_map(static fn (array $chapter): array => array_column($chapter['lessons'], 'id'), array_values($course['chapters']))))))): ?><b class="answer-tag">جواب تازه</b><?php endif; ?><?php endif; ?></summary>
                 <?php if ($course['locked']) lockedCourseOffer($course); ?>
+                <?php if ($course['closed']): ?><div class="locked-offer"><p><?= COURSE_CLOSED_MESSAGE ?></p></div><?php endif; ?>
                 <a class="course-info" href="?page=watch&amp;course=<?= (int) $course['id'] ?>#lesson">دربارهٔ دوره</a>
                 <?php foreach ($course['chapters'] as $chapterIndex => $chapter): ?>
                     <details class="watch-chapter" data-chapter="<?= (int) $chapter['id'] ?>"<?= (int) ($playing['chapter_id'] ?? 0) === (int) $chapter['id'] ? ' open' : '' ?>>
@@ -413,8 +414,9 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
                             <?php else: ?>
                                 <details class="watch-locked" data-locked="<?= $lessonId ?>">
                                     <summary><span class="watch-num"><?= icon('lock', 13) ?></span><span class="watch-title"><?= e($lesson['title']) ?></span></summary>
-                                    <?php if ($lesson['description']) echo lessonAbout($lesson['description']); ?>
-                                    <?php if (!empty($lesson['exam_lock'])): ?><p>این قسمت بعد از قبولی در آزمون «<?= e($lesson['exam_lock']) ?>» باز می‌شود.</p>
+                                    <?php if ($lesson['description'] && !$course['closed']) echo lessonAbout($lesson['description']); ?>
+                                    <?php if ($course['closed']): ?><p><?= COURSE_CLOSED_MESSAGE ?></p>
+                                    <?php elseif (!empty($lesson['exam_lock'])): ?><p>این قسمت بعد از قبولی در آزمون «<?= e($lesson['exam_lock']) ?>» باز می‌شود.</p>
                                     <?php else: ?><p><?= $course['contact'] !== '' ? '<bdi>' . e($course['contact']) . '</bdi>' : 'این قسمت در لایسنس شما باز نیست.' ?></p><?php endif; ?>
                                 </details>
                             <?php endif; ?>
@@ -429,7 +431,7 @@ function watchCatalog(array $watchCourses, array $allowed, ?array $playing, int 
             <form method="post" action="?page=watch" class="stack">
                 <?php form('activate'); ?>
                 <label class="visually-hidden" for="activation-key">کلید لایسنس</label>
-                <input id="activation-key" name="key" dir="ltr" required maxlength="128" spellcheck="false" autocomplete="off" placeholder="XP-…">
+                <input id="activation-key" name="key" dir="ltr" required maxlength="200" spellcheck="false" autocomplete="off" placeholder="XP-…">
                 <button class="accent block">فعال‌سازی</button>
             </form>
         </details>
@@ -545,12 +547,13 @@ if ($page === 'courses') {
         <main class="content">
             <?php if ($error): ?><p role="alert" class="notice error"><?= e($error) ?></p><?php endif; ?>
             <?php if (isset($walletShortage) && $page !== 'wallet'): ?><p><a class="button accent" href="<?= $walletShortage ? '?page=wallet&amp;need=' . $walletShortage : '?page=plan' ?>"><?= icon($walletShortage ? 'wallet' : 'folder', 18) ?><?= $walletShortage ? 'شارژ کیف پول' : 'رفتن به پلن فضا' ?></a></p><?php endif; ?>
-            <?php if (!empty($wallet) && !$wallet['exempt'] && $page !== 'wallet' && !isset($walletShortage)):
+            <?php $planEnded = !empty($wallet) && !$wallet['exempt'] && $wallet['plan_gb'] !== null && !planActive($wallet);
+            if ($planEnded && $page !== 'plan') echo planEndedNotice($publisher, $wallet);
+            if (!empty($wallet) && !$wallet['exempt'] && !$planEnded && $page !== 'wallet' && !isset($walletShortage)):
                 $walletPage = (int) $wallet['balance'] < 0 ? 'wallet' : 'plan';
                 $walletWarning = $walletPage === 'wallet' ? 'کیف پول شما ' . toman((int) $wallet['balance']) . ' بدهی دارد. برای ساخت لایسنس یا تمدید پلن، اول شارژش کنید.'
-                    : ($wallet['plan_gb'] !== null && !planActive($wallet) ? 'مهلت پلن فضای شما تمام شده است. ' . planEndedText($wallet, storageUsed($publisher)['videos'] > 0)
                     : (planActive($wallet) && (int) $wallet['plan_expires'] < time() + 7 * 86400 && (!$wallet['auto_renew'] || (int) $wallet['balance'] < (planRenewPrice($wallet) ?? PHP_INT_MAX))
-                        ? 'پلن فضای شما تا چند روز دیگر تمام می‌شود. برای قطع نشدن آپلود و ساخت لایسنس تمدیدش کنید.' : ''));
+                        ? 'پلن فضای شما تا چند روز دیگر تمام می‌شود. اگر تمدید نشود، دوره‌هایتان برای خریدارها بسته می‌شود.' : '');
                 if ($walletWarning !== '' && $walletPage !== $page): ?><p class="notice wallet-warning"><?= $walletWarning ?> <a href="?page=<?= $walletPage ?>"><?= $walletPage === 'wallet' ? 'کیف پول' : 'پلن فضا' ?></a></p><?php endif; endif; ?>
 <?php elseif ($layout === 'player'): ?>
 <header class="player-top">
@@ -670,8 +673,8 @@ if ($page === 'courses') {
                     ['users', 'مدیریت خریداران', 'همهٔ لایسنس‌ها را با جست‌وجو، تگ رنگی و وضعیت دستگاه‌ها یک‌جا ببین و ویرایش کن.'],
                     ['book', 'چند دوره با یک کلید', 'خریداری که چند دوره خریده، همه را با یک کد لایسنس می‌بیند.'],
                     ['trend', 'آمار تماشا', 'لایسنس‌های جدید، دستگاه‌ها، بازدید و ساعت تماشای هر دوره و قسمت را در داشبورد ببین.'],
-                    ['layers', 'صدور دسته‌ای', 'تا صد لایسنس را یک‌جا یا با فایل اکسل بساز.'],
-                    ['plug', 'اتصال به فروشگاه', 'بعد از خرید در سایتت، لایسنس خودکار ساخته و برای مشتری فرستاده می‌شود.'],
+                    ['layers', 'صدور دسته‌ای', 'فایل اکسل خریدارهایت را بده؛ برای همه یک‌جا لایسنس ساخته می‌شود، حتی از پلتفرم‌های دیگر.'],
+                    ['plug', 'اتصال به فروشگاه', 'بعد از خرید در سایتت، لایسنس خودکار ساخته و برای مشتری فرستاده می‌شود. افزونهٔ وردپرس و ووکامرس هم آماده است.'],
                     ['globe', 'وب، اندروید و ویندوز', 'خریدار هر جا راحت‌تر است تماشا می‌کند؛ در مرورگر یا با نرم‌افزار ویدرو روی ویندوز و اندروید.'],
                 ] as [$iconName, $heading, $text]): ?>
                     <article class="feature"><span class="feature-icon"><?= icon($iconName, 22) ?></span><h3><?= $heading ?></h3><p><?= $text ?></p></article>
@@ -779,6 +782,7 @@ if ($page === 'courses') {
         </div>
     </div>
     <?php if ($flash !== ''): ?><p class="notice success" role="status"><?= e($flash) ?></p><?php endif; ?>
+    <?php trialBox($publisher, $wallet, $walletUsed); ?>
     <?php $planRunning = planActive($wallet); $usedBytes = array_sum($walletUsed); $free = (bool) $wallet['exempt']; ?>
     <div class="account-row">
         <a class="card account-card<?= $wallet['balance'] < 0 ? ' alarm' : '' ?>" href="?page=wallet">
@@ -1245,21 +1249,36 @@ if ($page === 'courses') {
         <section class="notice success stack">
             <b><?= icon('check', 18) ?> کلید جدید ساخته شد</b>
             <div class="copy-field"><input id="publisher-api-token" dir="ltr" readonly value="<?= e($newApiKey) ?>"><button type="button" class="secondary" data-copy="publisher-api-token"><?= icon('copy', 16) ?>کپی</button></div>
-            <p>این کلید فقط همین یک بار نمایش داده می‌شود. آن را در تنظیمات سرور فروشگاه ذخیره کنید.</p>
+            <p>این کلید فقط همین یک بار نمایش داده می‌شود. آن را در تنظیمات افزونهٔ وردپرس بگذارید یا به برنامه‌نویس فروشگاه بدهید.</p>
             <span id="copy-status" role="status"></span>
         </section>
     <?php endif; ?>
     <section class="card stack narrow-card">
-        <div class="api-status"><span class="dot<?= $apiKey ? ' on' : '' ?>"></span><h2><?= $apiKey ? 'کلید API فعال است' : 'کلید API ندارید' ?></h2><?php if ($apiKey): ?><code dir="ltr"><?= e($apiKey['prefix']) ?>…</code><?php endif; ?></div>
+        <div class="api-status"><span class="dot<?= $apiKey ? ' on' : '' ?>"></span><h2><?= $apiKey ? 'کلید اتصال فعال است' : 'هنوز کلید اتصال نساخته‌اید' ?></h2><?php if ($apiKey): ?><code dir="ltr"><?= e($apiKey['prefix']) ?>…</code><?php endif; ?></div>
         <div class="actions">
-            <form method="post"<?= $apiKey ? ' data-confirm="کلید فعلی باطل شود و کلید تازه صادر شود؟"' : '' ?>>
+            <form method="post"<?= $apiKey ? ' data-confirm="کلید فعلی باطل شود و کلید تازه صادر شود؟ تا کلید تازه را در سایتتان نگذارید، خریدهای جدید لایسنس نمی‌گیرند."' : '' ?>>
                 <?php form('rotate_api_key'); ?>
-                <button class="accent"><?= $apiKey ? 'ساخت کلید جدید' : 'ساخت کلید API' ?></button>
+                <button class="<?= $apiKey ? 'secondary' : 'accent' ?>"><?= $apiKey ? 'ساخت کلید جدید' : 'ساخت کلید اتصال' ?></button>
             </form>
             <?php if ($apiKey): ?>
-                <form method="post" data-confirm="کلید API فعلی باطل شود؟"><?php form('revoke_api_key'); ?><button class="danger">ابطال کلید</button></form>
+                <form method="post" data-confirm="کلید اتصال فعلی باطل شود؟ بعد از آن، خریدهای سایتتان لایسنس نمی‌گیرند."><?php form('revoke_api_key'); ?><button class="danger">ابطال کلید</button></form>
             <?php endif; ?>
         </div>
+    </section>
+    <section class="card stack narrow-card shop-plugin" aria-labelledby="shop-plugin-title">
+        <h2 id="shop-plugin-title">سایت شما با وردپرس و ووکامرس است؟</h2>
+        <p>این افزونه را نصب کنید؛ برنامه‌نویس لازم نیست. بعد از هر خرید، کلید دوره همان لحظه به خریدار نشان داده و ایمیل می‌شود.</p>
+        <ol>
+            <li>افزونه را دانلود کنید و در وردپرس از «افزونه‌ها ← افزودن ← بارگذاری افزونه» نصب و فعالش کنید.</li>
+            <li>بالای همین صفحه کلید اتصال بسازید و کپی کنید.</li>
+            <li>در وردپرس «ووکامرس ← ویدرو» را باز کنید، کلید را بگذارید و «ذخیره و تست اتصال» را بزنید.</li>
+            <li>هر محصول را باز کنید و دورهٔ ویدروی آن را تیک بزنید.</li>
+        </ol>
+        <div class="actions"><a class="button accent" href="<?= e(assetUrl('videro-wordpress.zip')) ?>" download="videro-woocommerce.zip"><?= icon('download', 18) ?>دانلود افزونه</a></div>
+        <p class="muted">هر خرید یک لایسنس تازه با واترمارک خودش می‌سازد. واترمارک به‌طور پیش‌فرض شمارهٔ موبایل حساب خریدار در سایت شماست و در تنظیمات افزونه عوض می‌شود.</p>
+    </section>
+    <section class="card stack narrow-card" aria-labelledby="shop-api-title">
+        <h2 id="shop-api-title">سایت شما چیز دیگری است؟</h2>
         <div class="api-endpoints">
             <div><small>فهرست دوره‌ها</small><code dir="ltr">GET /api.php?resource=courses</code></div>
             <div><small>صدور لایسنس</small><code dir="ltr">POST /api.php?resource=licenses</code></div>
@@ -1558,7 +1577,7 @@ if ($page === 'courses') {
                 <section class="card form-section" data-mark-editor>
                     <h2><span class="step">۳</span>واترمارک</h2>
                     <p class="notice"><?= icon('lock', 16) ?> متن و ظاهر واترمارک را با دقت وارد کنید؛ بعد از ذخیره قفل می‌شود و دیگر قابل تغییر نیست.</p>
-                    <label>متن واترمارک<input name="marks[0][text]" required minlength="3" maxlength="180" autocomplete="off" value="<?= e($licenseMarkTexts[0] ?? '') ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"><small>روی ویدئو، هر چند ثانیه یک‌جا، نشان داده می‌شود. دست‌کم ۳ حرف.</small></label>
+                    <label>متن واترمارک<input name="marks[0][text]" required minlength="3" maxlength="180" autocomplete="off" value="<?= e($licenseMarkTexts[0] ?? '') ?>" data-mark-text placeholder="مثلاً نام و شمارهٔ خریدار"><small>روی ویدئو، هر چند ثانیه یک‌جا، نشان داده می‌شود. دست‌کم ۳ حرف. هر لایسنس واترمارک مخصوص خودش را می‌خواهد؛ تکراری قبول نمی‌شود.</small></label>
                     <details class="mark-settings">
                         <summary><?= icon('settings', 16) ?>تنظیمات واترمارک<?php if (count($licenseMarkTexts) > 1): ?> <small>(<?= fa(count($licenseMarkTexts) - 1) ?> متن دیگر)</small><?php endif; ?></summary>
                         <div class="stack mark-settings-body">
@@ -1636,6 +1655,8 @@ if ($page === 'courses') {
                         <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
                     </div>
                 <?php endif; ?>
+            <?php elseif (!empty($activeCourse['closed'])): ?>
+                <div class="card player-placeholder"><span class="placeholder-icon"><?= icon('lock', 30) ?></span><p class="eyebrow"><?= e($activeCourse['title']) ?></p><h1>این دوره موقتاً غیرفعال است</h1><p>لطفاً به پشتیبان دوره پیام بدهید.</p></div>
             <?php elseif ($id): ?>
                 <div class="card player-placeholder"><span class="placeholder-icon"><?= icon('lock', 30) ?></span><h1>این قسمت برای شما باز نیست</h1><p>برای دسترسی، با مدرس دوره تماس بگیرید.</p></div>
             <?php elseif ($activeCourse): ?>
@@ -1665,7 +1686,9 @@ if ($page === 'courses') {
 <?php elseif ($page === 'free'): ?>
     <div class="watch-grid free-grid">
         <section id="lesson" class="player">
-            <?php if (!$playing): ?>
+            <?php if ($miniClosed): ?>
+                <div class="card player-placeholder"><span class="placeholder-icon"><?= icon('lock', 30) ?></span><p class="eyebrow"><?= e($mini['title']) ?></p><h1>این مینی‌دوره موقتاً غیرفعال است</h1><p>بعداً دوباره سر بزنید.</p></div>
+            <?php elseif (!$playing): ?>
                 <div class="card player-placeholder"><span class="placeholder-icon brand"><img src="assets/videro-mark.png" alt="" width="36" height="54"></span><h1><?= e($mini['title']) ?></h1><p>این مینی‌دوره هنوز قسمتی ندارد.</p></div>
             <?php elseif ($playing['kind'] === 'text'): ?>
                 <div class="card reading-card">
@@ -1692,11 +1715,11 @@ if ($page === 'courses') {
                     <?php if ($playing['kind'] === 'upload' && hlsAsset($playing['source'])): ?><p role="status" data-hls-message></p><?php endif; ?>
                 </div>
             <?php endif; ?>
-            <?php if ($mini['free_button_url'] !== null): ?>
+            <?php if ($mini['free_button_url'] !== null && !$miniClosed): ?>
                 <a class="button accent mini-cta" href="<?= e($mini['free_button_url']) ?>" target="_blank" rel="noopener"><?= e($mini['free_button_label']) ?></a>
             <?php endif; ?>
         </section>
-        <aside class="playlist" aria-label="قسمت‌های مینی‌دوره">
+        <?php if (!$miniClosed): ?><aside class="playlist" aria-label="قسمت‌های مینی‌دوره">
             <div class="playlist-head"><h2><?= e($mini['title']) ?></h2></div>
             <div class="playlist-scroll" data-playlist-scroll>
             <?php $number = 0; foreach ($miniLessons as $lesson): $lessonId = (int) $lesson['id']; $number++; ?>
@@ -1707,7 +1730,7 @@ if ($page === 'courses') {
                 </a>
             <?php endforeach; ?>
             </div>
-        </aside>
+        </aside><?php endif; ?>
         <?php if ($otherMinis): $otherCount = count($otherMinis); ?>
             <button type="button" class="other-minis" data-dialog-open="other-minis" aria-haspopup="dialog">
                 <span class="other-minis-covers" aria-hidden="true"><?php foreach (array_slice($otherMinis, 0, 3) as $other) echo courseCover($config, ['id' => $other['course_id'], 'title' => $other['course_title']], 'tiny'); ?></span>

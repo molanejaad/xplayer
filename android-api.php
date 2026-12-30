@@ -43,7 +43,7 @@ try {
     if ($action === 'activate' && $method === 'POST') {
         $body = json_decode(file_get_contents('php://input', false, null, 0, 2048), true);
         $key = $body['key'] ?? null;
-        if (!is_string($key) || strlen($key) > 160 || trim($key) === '') {
+        if (!is_string($key) || strlen($key) > 200 || trim($key) === '') {
             androidResponse(['error' => 'کلید لایسنس را وارد کنید.'], 400);
         }
         activate(trim($key));
@@ -94,7 +94,7 @@ try {
                     // A lesson behind a required exam the viewer has not passed explains why it is closed.
                     $lessons[] = [
                         'id' => (int) $lesson['id'], 'title' => $lesson['title'],
-                        'description' => !empty($lesson['exam_lock']) ? 'این قسمت بعد از قبولی در آزمون «' . $lesson['exam_lock'] . '» باز می‌شود.' : $lesson['description'],
+                        'description' => $course['closed'] ? '' : (!empty($lesson['exam_lock']) ? 'این قسمت بعد از قبولی در آزمون «' . $lesson['exam_lock'] . '» باز می‌شود.' : $lesson['description']),
                         'kind' => $lesson['kind'], 'allowed' => $open = !empty($allowed[$lesson['id']]['can_play']),
                         'questions' => $open && !databaseUpgradeError() && lessonTakesQuestions($lesson), 'fresh' => $open && isset($fresh[(int) $lesson['id']]),
                     ];
@@ -102,7 +102,9 @@ try {
                 $chapters[] = ['id' => (int) $chapter['id'], 'title' => $chapter['title'], 'lessons' => $lessons];
             }
             $courses[] = [
-                'id' => (int) $course['id'], 'title' => $course['title'], 'description' => $course['description'],
+                'id' => (int) $course['id'], 'title' => $course['title'],
+                // The apps show this on the course page and 'contact' (appCourseExtras) on a closed lesson.
+                'description' => $course['closed'] ? COURSE_CLOSED_MESSAGE : $course['description'],
                 'support' => $course['support'] ?? '', 'cover' => coverUrl($config, (int) $course['id']), 'chapters' => $chapters,
             ] + appCourseExtras($course, $browser, $chats);
         }
@@ -112,7 +114,11 @@ try {
     $lessonId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $free = freeTokenParam(); // a lesson of a free mini course needs its link, not a license
     $lesson = $lessonId ? ($free !== '' ? freePlayback($lessonId, $free) : playback($lessonId)) : null;
-    if (!$lesson) androidResponse(['error' => $free !== '' ? 'این مینی‌دوره دیگر در دسترس نیست.' : 'دسترسی این جلسه فعال نیست.'], 403);
+    if (!$lesson) {
+        $closed = $lessonId && !databaseUpgradeError() && lessonClosed($lessonId, $free);
+        androidResponse(['error' => $free !== '' ? ($closed ? MINI_CLOSED_MESSAGE : 'این مینی‌دوره دیگر در دسترس نیست.')
+            : ($closed ? COURSE_CLOSED_MESSAGE : 'دسترسی این جلسه فعال نیست.')], 403);
+    }
     $type = $lesson['kind'];
     if ($type === 'exam') androidResponse(examPayload($lesson, $browser));
     if ($type === 'text') androidResponse(['kind' => 'text', 'body' => lessonText($lesson['source'])]);
@@ -130,6 +136,9 @@ try {
             if ($days > 0 && empty($lesson['test_expires_at'])) {
                 $response['offline_checked_at'] = time();
                 $response['offline_until'] = $response['offline_checked_at'] + $days * 86400;
+                // Saved videos stop when the course itself would.
+                $closes = coursesCloseAt((int) $lesson['course_id']);
+                if ($closes !== null) $response['offline_until'] = max($response['offline_checked_at'], min($response['offline_until'], $closes));
             }
         }
         androidResponse($response);

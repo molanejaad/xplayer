@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/license-options.php';
 
-const LICENSE_BATCH_LIMIT = 100;
-
 function batchDefaults(int $publisher): array
 {
     $current = row('SELECT * FROM publisher_license_defaults WHERE publisher_id=?', [$publisher]) ?? ['web_device_limit' => 1, 'android_device_limit' => 1, 'windows_device_limit' => 1, 'total_device_limit' => 3,
@@ -44,14 +42,18 @@ function saveLicenseDefaults(int $publisher): void
             json_encode($appearance, JSON_THROW_ON_ERROR), (int) isset($_POST['show_other_courses'])]);
 }
 
-/** A new license, from the panel, a batch or the shop API, starts with the default offline days and watermark look. */
-function applyLicenseDefaults(int $id, array $defaults): void
+/** The watermark look a new license starts with, as license_options keeps it. */
+function defaultMarkOptions(array $defaults): string
 {
     $look = $defaults['appearance'];
+    return json_encode(['positions' => $look['positions'], 'margin' => $look['margin'], 'styles' => array_fill(0, 5, $look['style'])], JSON_THROW_ON_ERROR);
+}
+
+/** A new license, from the panel or the shop API, starts with the default offline days and watermark look. Batches do the same in batch-issue.php. */
+function applyLicenseDefaults(int $id, array $defaults): void
+{
     query('INSERT INTO license_options (license_id,offline_days,watermark_options) VALUES (?,?,?)',
-        [$id, (int) $defaults['offline_days'], json_encode([
-            'positions' => $look['positions'], 'margin' => $look['margin'], 'styles' => array_fill(0, 5, $look['style']),
-        ], JSON_THROW_ON_ERROR)]);
+        [$id, (int) $defaults['offline_days'], defaultMarkOptions($defaults)]);
 }
 
 function batchInt(mixed $value, int $min, int $max): int
@@ -63,22 +65,6 @@ function batchInt(mixed $value, int $min, int $max): int
     return $valid;
 }
 
-function saveBatchDefaults(int $publisher): void
-{
-    $web = batchInt($_POST['web_device_limit'] ?? null, 0, 9);
-    $android = batchInt($_POST['android_device_limit'] ?? null, 0, 9);
-    $windows = batchInt($_POST['windows_device_limit'] ?? null, 0, 9);
-    $total = batchInt($_POST['total_device_limit'] ?? null, 1, 9);
-    // The licenses page saves only the device settings; the watermark interval stays as it was.
-    $interval = isset($_POST['watermark_interval']) ? batchInt($_POST['watermark_interval'], 5, 120)
-        : (int) batchDefaults($publisher)['watermark_interval'];
-    query('INSERT INTO publisher_license_defaults (publisher_id,device_limit,web_device_limit,android_device_limit,windows_device_limit,total_device_limit,enabled,watermark_interval)
-        VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE device_limit=VALUES(device_limit),web_device_limit=VALUES(web_device_limit),
-        android_device_limit=VALUES(android_device_limit),windows_device_limit=VALUES(windows_device_limit),
-        total_device_limit=VALUES(total_device_limit),enabled=VALUES(enabled),watermark_interval=VALUES(watermark_interval)',
-        [$publisher, max(1, $web), $web, $android, $windows, $total, (int) isset($_POST['enabled']), $interval]);
-}
-
 function batchCourses(int $publisher): array
 {
     return query('SELECT id,title FROM courses WHERE publisher_id=? ORDER BY title,id', [$publisher])->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -87,132 +73,6 @@ function batchCourses(int $publisher): array
 function batchSplit(string $value): array
 {
     return preg_split('/\s*[,،]\s*/u', trim($value), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-}
-
-function previewLicenseBatch(int $publisher, array $rows): array
-{
-    if (!$rows || count($rows) > LICENSE_BATCH_LIMIT) {
-        throw new DomainException('بین ۱ تا ۱۰۰ لایسنس وارد کنید.');
-    }
-    $catalog = batchCourses($publisher);
-    $defaults = batchDefaults($publisher);
-    $entries = [];
-    $errors = [];
-    foreach ($rows as $offset => $entry) {
-        if (!is_array($entry)) {
-            $errors[] = 'یکی از ردیف‌ها معتبر نیست.';
-            continue;
-        }
-        $number = (int) ($entry['row'] ?? ($offset + 1));
-        try {
-            $identifiers = is_string($entry['course'] ?? null) ? batchSplit($entry['course']) : ($entry['course'] ?? []);
-            $identifiers = licenseIds($identifiers);
-            foreach ($identifiers as $id) {
-                if (!isset($catalog[$id])) {
-                    throw new DomainException('شناسهٔ یکی از دوره‌ها در حساب شما وجود ندارد.');
-                }
-            }
-            $texts = $entry['watermark'] ?? [];
-            $texts = is_string($texts) ? [$texts] : $texts;
-            if (!is_array($texts) || count($texts) > 1) {
-                throw new DomainException('یک متن واترمارک تصویری وارد کنید.');
-            }
-            $watermarks = [];
-            foreach ($texts as $text) {
-                if (!is_string($text) || strlen($text) > 720 || preg_match_all('/./us', $text) > 180) {
-                    throw new DomainException('متن واترمارک حداکثر ۱۸۰ حرف است.');
-                }
-                if (trim($text) !== '') $watermarks[] = trim($text);
-            }
-            // Every license carries a watermark, so a screen recording can be traced to its buyer.
-            if (!$watermarks || preg_match_all('/\S/u', $watermarks[0]) < 3) {
-                throw new DomainException('متن واترمارک را بنویسید؛ دست‌کم ۳ حرف، مثلاً نام و شمارهٔ خریدار.');
-            }
-            if (!is_string($entry['voice'] ?? '')) {
-                throw new DomainException('کد واترمارک صوتی را به صورت متن وارد کنید.');
-            }
-            $voice = trim($entry['voice'] ?? '');
-            if ($voice !== '' && !preg_match('/\A[0-9]{10}\z/', $voice)) {
-                throw new DomainException('کد واترمارک صوتی باید ۱۰ رقم انگلیسی باشد.');
-            }
-            $input = normalizeLicense([
-                'label' => $entry['name'] ?? '',
-                'device_limits' => platformLimits($defaults),
-                'enabled' => (bool) $defaults['enabled'],
-                'courses' => array_map(static fn(int $id): array => ['id' => $id, 'mode' => 'full'], $identifiers),
-            ]);
-            $entries[] = [
-                'row' => $number, 'input' => $input, 'course_titles' => array_map(static fn(int $id) => $catalog[$id], $identifiers),
-                'watermark' => $watermarks, 'voice' => $voice === '' ? null : $voice,
-            ];
-        } catch (DomainException $error) {
-            $errors[] = "ردیف $number: " . $error->getMessage();
-        }
-    }
-    return [
-        'publisher' => $publisher, 'token' => bin2hex(random_bytes(24)), 'entries' => $entries,
-        'errors' => $errors, 'interval' => (int) $defaults['watermark_interval'],
-    ];
-}
-
-/** What issuing the whole previewed batch costs. */
-/** What a batch takes from the wallet; the first $free licenses come from the publisher's free ones. */
-function batchCost(array $preview, int $free): int
-{
-    return array_sum(array_map(static fn(array $entry): int => newLicenseCost(array_column($entry['input']['courses'], 'id')),
-        array_slice($preview['entries'], $free)));
-}
-
-function issueLicenseBatch(int $publisher, array $preview, array $limits): array
-{
-    return transaction(function () use ($publisher, $preview, $limits): array {
-        $reference = [$publisher, $preview['token']];
-        query("INSERT INTO license_batch_issues (publisher_id,token,license_ids) VALUES (?,?,'[]')
-            ON DUPLICATE KEY UPDATE token=VALUES(token)", $reference);
-        $previous = query('SELECT license_ids FROM license_batch_issues WHERE publisher_id=? AND token=? FOR UPDATE',
-            $reference)->fetchColumn();
-        $ids = json_decode($previous, true, 16, JSON_THROW_ON_ERROR);
-        if ($ids) {
-            $results = [];
-            foreach ($ids as $id) {
-                $license = owned('license', $id, $publisher);
-                $key = licenseKey($license['public_id']);
-                if (!hash_equals($license['key_hash'], hash('sha256', $key))) {
-                    throw new DomainException('کلید یکی از لایسنس‌ها تغییر کرده است. آن را از فهرست لایسنس‌ها کپی کنید.');
-                }
-                $results[] = ['name' => $license['label'], 'key' => $key, 'id' => $id];
-            }
-            return $results;
-        }
-        $courseIds = [];
-        foreach ($preview['entries'] as $entry) {
-            foreach ($entry['input']['courses'] as $course) $courseIds[$course['id']] = $course['id'];
-        }
-        ksort($courseIds, SORT_NUMERIC);
-        foreach ($courseIds as $course) {
-            if (!row('SELECT id FROM courses WHERE id=? AND publisher_id=? FOR UPDATE', [$course, $publisher])) {
-                throw new DomainException('یکی از دوره‌های پیش‌نمایش دیگر در دسترس نیست.');
-            }
-        }
-        requireBalance($publisher, batchCost($preview, (int) wallet($publisher, true)['free_licenses']));
-        $results = [];
-        foreach ($preview['entries'] as $entry) {
-            $entry['input']['device_limits'] = array_intersect_key($limits, PLATFORM_LABELS);
-            $entry['input']['total_device_limit'] = $limits['total'];
-            $issued = writeLicense($publisher, 0, $entry['input']);
-            if ($entry['watermark'] || $entry['voice'] !== null) {
-                query('INSERT INTO license_watermarks (license_id,texts,voice,interval_seconds) VALUES (?,?,?,?)',
-                    [$issued['id'], json_encode(array_slice($entry['watermark'], 0, 1), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                        $entry['voice'], $preview['interval']]);
-            }
-            $results[] = [
-                'name' => $entry['input']['label'], 'key' => $issued['key'], 'id' => $issued['id'],
-            ];
-        }
-        query('UPDATE license_batch_issues SET license_ids=? WHERE publisher_id=? AND token=?',
-            [json_encode(array_column($results, 'id'), JSON_THROW_ON_ERROR), ...$reference]);
-        return $results;
-    });
 }
 
 function lessonWatermark(int $lesson): ?array

@@ -3,6 +3,9 @@ declare(strict_types=1);
 require __DIR__ . '/app.php';
 require __DIR__ . '/licenses.php';
 require __DIR__ . '/bulk-licenses.php';
+require __DIR__ . '/otp.php';
+require __DIR__ . '/access.php';
+require_once __DIR__ . '/license-options.php';
 
 function apiResponse(array $body, int $status = 200): never
 {
@@ -32,16 +35,21 @@ function apiBuyerWatermark(array $input, mixed $order): string
     return trim($cut[0]);
 }
 
-/** Every license from the shop carries a watermark, set once: a later request may repeat the same text ($sent) but not change it. */
+/**
+ * Every license from the shop carries a watermark of its own, set once: a later request may repeat the same text ($sent) but not
+ * change it. A text another license has gets #2, #3… after it, so a buyer's second purchase never stops.
+ */
 function apiSaveWatermark(int $publisher, int $license, string $text, bool $sent): void
 {
     $texts = licenseMarkTexts($license);
     if ($texts) {
-        if ($sent && $texts[0] !== $text) {
+        if ($sent && $texts[0] !== $text && !preg_match('/\A#\d+\z/', str_starts_with($texts[0], $text) ? substr($texts[0], strlen($text)) : '')) {
             throw new DomainException('واترمارک بعد از ساخت لایسنس قابل تغییر نیست. فیلد watermark را از درخواست ویرایش بردارید.');
         }
         return;
     }
+    $used = usedMarks($publisher, $license);
+    $text = freeMark($text, $used);
     query('INSERT INTO license_watermarks (license_id,texts,interval_seconds) VALUES (?,?,?) ON DUPLICATE KEY UPDATE texts=VALUES(texts)',
         [$license, json_encode([$text], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             (int) batchDefaults($publisher)['watermark_interval']]);
@@ -101,6 +109,32 @@ function apiCourses(int $publisher): array
     return array_values($courses);
 }
 
+/** Who the key belongs to, what a buyer needs besides the key, and what stops or will soon stop new licenses. */
+function apiAccount(int $publisher, array $config): array
+{
+    $wallet = wallet($publisher);
+    $problem = $warning = null;
+    try {
+        requirePlan($publisher);
+    } catch (WalletException $exception) {
+        $problem = $exception->getMessage();
+    }
+    if (!$wallet['exempt']) {
+        $licenses = (int) $wallet['free_licenses'] + max(0, intdiv((int) $wallet['balance'], LICENSE_FEE));
+        if ($problem === null && $licenses === 0) $problem = 'موجودی کیف پول ویدرو برای ساخت لایسنس کافی نیست. آن را شارژ کنید.';
+        if ($problem === null && $licenses < 10) $warning = 'موجودی کیف پول ویدرو فقط برای چند لایسنس دیگر کافی است.';
+        if ($problem === null && planActive($wallet) && !$wallet['auto_renew'] && daysLeft((int) $wallet['plan_expires']) <= 7) {
+            $warning = 'پلن فضای ویدرو تا ' . persianDigits((string) daysLeft((int) $wallet['plan_expires'])) . ' روز دیگر تمام می‌شود.';
+        }
+    }
+    $site = ($config['site_origin'] ?? null) ?: 'https://videro.ir';
+    return [
+        'name' => (string) query('SELECT name FROM publishers WHERE id=?', [$publisher])->fetchColumn(),
+        'problem' => $problem, 'warning' => $warning, 'panel_url' => $site . '/?page=wallet',
+        'links' => ['web' => (playerOrigin($config) ?? 'https://app.videro.ir') . '/', 'apps' => $site . '/?page=home#downloads'],
+    ];
+}
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -132,10 +166,13 @@ try {
     $method = $_SERVER['REQUEST_METHOD'];
     $resource = $_GET['resource'] ?? '';
     $reference = $_GET['id'] ?? null;
+    if ($resource === 'account' && $method === 'GET') {
+        apiResponse(apiAccount($publisher, $config));
+    }
     if ($resource === 'courses' && $method === 'GET') {
         apiResponse(['courses' => apiCourses($publisher)]);
     }
-    if ($resource !== 'licenses' && $resource !== 'courses') {
+    if (!in_array($resource, ['licenses', 'courses', 'account'], true)) {
         apiResponse(['error' => 'resource_not_found'], 404);
     }
     if ($resource === 'licenses' && $method === 'GET') {
@@ -161,7 +198,7 @@ try {
         ]);
     }
     if ($resource !== 'licenses' || !in_array($method, ['POST', 'PUT'], true)) {
-        header('Allow: ' . ($resource === 'courses' ? 'GET' : 'GET, POST, PUT'));
+        header('Allow: ' . ($resource !== 'licenses' ? 'GET' : 'GET, POST, PUT'));
         apiResponse(['error' => 'method_not_allowed'], 405);
     }
     if ($method === 'PUT' && $reference === null) {
@@ -177,6 +214,12 @@ try {
     $payload = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
     if (!is_array($payload)) {
         apiResponse(['error' => 'invalid_json'], 400);
+    }
+    if ($reference !== null && array_keys($payload) === ['enabled']) { // only switches the license on or off
+        if (!is_bool($payload['enabled'])) throw new DomainException('مقدار enabled باید true یا false باشد.');
+        $license = apiLicense($publisher, $reference);
+        query('UPDATE licenses SET enabled=? WHERE id=?', [(int) $payload['enabled'], $license['id']]);
+        apiResponse(['id' => $license['public_id'], 'enabled' => $payload['enabled']]);
     }
     // Keep the normalized legacy field in the order fingerprint for existing integrations.
     $input = normalizeLicense($payload, true);
@@ -196,11 +239,11 @@ try {
         $input['device_limits'] = [];
     }
     $result = transaction(function () use ($publisher, $hash, $id, $order, $fingerprint, $input, $watermark) {
-        if (!row('SELECT publisher_id FROM publisher_api_keys WHERE publisher_id=? AND token_hash=? FOR UPDATE', [$publisher, $hash])) {
+        if (!row('SELECT k.publisher_id FROM publisher_api_keys k JOIN publishers p ON p.id=k.publisher_id WHERE k.publisher_id=? AND k.token_hash=? FOR UPDATE', [$publisher, $hash])) {
             return ['status' => 401, 'body' => ['error' => 'invalid_api_key']];
         }
         if (!$id) {
-            $previous = row('SELECT o.request_hash,n.public_id,n.key_hash,n.copy_ready FROM api_license_orders o
+            $previous = row('SELECT o.request_hash,n.id,n.public_id,n.key_hash,n.copy_ready FROM api_license_orders o
                 JOIN licenses n ON n.id=o.license_id WHERE o.publisher_id=? AND o.order_id=?', [$publisher, $order]);
             if ($previous) {
                 if (!hash_equals($previous['request_hash'], $fingerprint)) {
@@ -208,6 +251,7 @@ try {
                 }
                 return ['status' => 200, 'body' => [
                     'id' => $previous['public_id'], 'key' => apiLicenseKey($previous), 'replayed' => true,
+                    'watermark' => licenseMarkTexts((int) $previous['id'])[0] ?? null,
                 ]];
             }
         }
@@ -218,7 +262,8 @@ try {
                 [$publisher, $order, $fingerprint, $issued['id']]);
         }
         $key = $issued['key'] ?? apiLicenseKey(row('SELECT public_id,key_hash,copy_ready FROM licenses WHERE id=?', [$issued['id']]));
-        return ['status' => $id ? 200 : 201, 'body' => ['id' => $issued['public_id'], 'key' => $key, 'replayed' => false]];
+        return ['status' => $id ? 200 : 201, 'body' => ['id' => $issued['public_id'], 'key' => $key, 'replayed' => false,
+            'watermark' => licenseMarkTexts((int) $issued['id'])[0] ?? null]];
     });
     apiResponse($result['body'], $result['status']);
 } catch (JsonException $exception) {

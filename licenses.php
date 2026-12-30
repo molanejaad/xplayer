@@ -351,12 +351,21 @@ const VIEWER_LICENSE_CURRENT = '(o.test_expires_at IS NULL OR o.test_expires_at>
 function playback(int $id): ?array
 {
     $lesson = grantedLesson($id);
+    if ($lesson && courseClosed((int) $lesson['course_id'])) return null;
     // A required exam the viewer has not passed yet keeps the rest of the course closed, on every platform.
     if ($lesson && examGatedCourse((int) $lesson['course_id']) &&
         !empty(viewerLessonAccess(browserHash())[$id]['exam_lock'])) {
         return null;
     }
     return $lesson;
+}
+
+/** Whether a lesson this viewer could otherwise open is shut because the teacher's plan ended; $free names its mini course. */
+function lessonClosed(int $id, string $free = ''): bool
+{
+    $course = $free !== '' ? query('SELECT h.course_id FROM lessons l JOIN chapters h ON h.id=l.chapter_id WHERE l.id=? AND h.free_token=?', [$id, $free])->fetchColumn()
+        : grantedLesson($id)['course_id'] ?? 0;
+    return $course && courseClosed((int) $course);
 }
 
 function grantedLesson(int $id): ?array
@@ -368,7 +377,7 @@ function grantedLesson(int $id): ?array
 
 function viewerLessonAccess(string $browser): array
 {
-    $access = query('SELECT l.id,MAX(' . VIEWER_CAN_PLAY . ") AS can_play,
+    $access = query('SELECT l.id,MAX(h.course_id) AS course_id,MAX(' . VIEWER_CAN_PLAY . ") AS can_play,
         MAX(COALESCE(lv.visibility='locked',lc.locked_visibility='show')) AS show_locked" .
         VIEWER_LESSON_GRANTS . ' WHERE a.browser_hash=? AND ' . platformAccessSql() . ' AND ' .
         VIEWER_LICENSE_CURRENT . ' GROUP BY l.id', [$browser])->fetchAll(PDO::FETCH_UNIQUE);
@@ -376,6 +385,12 @@ function viewerLessonAccess(string $browser): array
     foreach (examLocks($browser, $playable) as $lesson => $exam) {
         $access[$lesson] = ['can_play' => 0, 'show_locked' => 1, 'exam_lock' => $exam];
     }
+    $closed = [];
+    foreach ($access as &$grant) {
+        // Still listed, so the viewer sees that nothing was lost.
+        if ($grant['can_play'] && ($closed[$grant['course_id']] ??= courseClosed((int) $grant['course_id']))) $grant = ['can_play' => 0, 'show_locked' => 1];
+    }
+    unset($grant);
     return $access;
 }
 
@@ -394,6 +409,7 @@ function viewerCourses(string $browser, array $access): array
         [$browser])->fetchAll(PDO::FETCH_COLUMN);
     foreach ($courses as &$course) {
         $course['locked'] = !in_array($course['id'], $open); // only shown: the viewer doesn't have this course
+        $course['closed'] = !$course['locked'] && teacherClosed((int) $course['publisher_id']); // the teacher's plan ended
         $chapters = query('SELECT * FROM chapters WHERE course_id=? AND free_token IS NULL ORDER BY position,id', [$course['id']])->fetchAll();
         $course['chapters'] = [];
         foreach ($chapters as $chapter) {
@@ -401,7 +417,7 @@ function viewerCourses(string $browser, array $access): array
                 [$chapter['id']])->fetchAll();
             $chapter['lessons'] = array_values(array_filter($lessons, static fn(array $lesson): bool =>
                 !empty($access[$lesson['id']]['can_play']) || !empty($access[$lesson['id']]['show_locked'])));
-            foreach ($chapter['lessons'] as &$lesson) $lesson['exam_lock'] = $access[$lesson['id']]['exam_lock'] ?? null;
+            foreach ($chapter['lessons'] as &$lesson) $lesson['exam_lock'] = $course['closed'] ? null : $access[$lesson['id']]['exam_lock'] ?? null;
             unset($lesson);
             if ($chapter['lessons'] || (!$lessons && $course['show_locked'])) $course['chapters'][] = $chapter;
         }

@@ -1567,54 +1567,6 @@ for (const button of document.querySelectorAll('[data-otp-resend]')) {
     timer = setInterval(update, 1000);
     update();
 }
-const bulkManual = document.querySelector('[data-batch-manual]');
-if (bulkManual) {
-    const container = bulkManual.querySelector('[data-batch-rows]');
-    const rowTemplate = bulkManual.querySelector('[data-batch-template]');
-    const data = bulkManual.querySelector('[data-batch-data]');
-    const add = bulkManual.querySelector('[data-batch-add]');
-    const limit = Number(bulkManual.dataset.batchLimit);
-
-    function numberRows() {
-        Array.from(container.children).forEach((row, index) => {
-            row.querySelector('[data-batch-row-title]').textContent = 'لایسنس ' + (index + 1);
-            row.querySelector('[data-batch-remove]').disabled = container.children.length === 1;
-        });
-        add.disabled = container.children.length >= limit;
-    }
-
-    function addRow(values = {}) {
-        const row = rowTemplate.content.firstElementChild.cloneNode(true);
-        const chosen = Array.isArray(values.course) ? values.course.map(String) : [];
-        row.querySelector('[data-batch-name]').value = values.name ?? '';
-        row.querySelector('[data-batch-voice]').value = values.voice ?? '';
-        row.querySelector('[data-batch-watermark]').value =
-            (Array.isArray(values.watermark) ? values.watermark[0] : values.watermark) ?? '';
-        for (const option of row.querySelector('[data-batch-course]').options) {
-            option.selected = chosen.includes(option.value);
-        }
-        row.querySelector('[data-batch-remove]').addEventListener('click', () => {
-            row.remove();
-            numberRows();
-        });
-        container.append(row);
-        numberRows();
-    }
-
-    const draft = JSON.parse(data.value);
-    if (draft.length) draft.forEach(addRow);
-    else addRow();
-    add.addEventListener('click', () => addRow());
-    bulkManual.addEventListener('submit', () => {
-        data.value = JSON.stringify(Array.from(container.children, row => ({
-            name: row.querySelector('[data-batch-name]').value,
-            course: Array.from(row.querySelector('[data-batch-course]').selectedOptions, option => option.value),
-            watermark: row.querySelector('[data-batch-watermark]').value.trim(),
-            voice: row.querySelector('[data-batch-voice]').value
-        })));
-    });
-}
-
 // Text of this page that ends up beside a watermark text, pasted by accident (seen in Chrome and on iPhones):
 // three words in a row from the form's own labels and hints, or one of its labels glued to the next.
 const MARK_PAGE_WORDS = ['وزن قلم', 'رنگ دورخط', 'حذف این متن', 'جای نمایش روی ویدئو', 'تنظیمات واترمارک'];

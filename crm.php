@@ -250,6 +250,15 @@ function crmAction(array $config, array $user, string $action, int $id): never
         });
         crmGo("teacher&id=$id", $notice . ' · مدرس با همین شماره و کد پیامکی وارد پنلش می‌شود.');
     }
+    if ($action === 'site_free_start') {
+        $on = ($_POST['on'] ?? '') === '1';
+        $notice = $on ? 'شروع رایگان برای مدرس‌های تازه روشن شد.' : 'شروع رایگان خاموش شد. کسانی که قبلاً فعالش کرده‌اند تا آخر زمانشان دارند.';
+        transaction(function () use ($on, $notice): void {
+            saveSiteSetting('free_start', $on ? '1' : '0');
+            crmLog(null, $notice);
+        });
+        crmGo('overview', $notice);
+    }
     if (str_starts_with($action, 'ticket_') || str_starts_with($action, 'contact_')) crmGo(...crmTicketAction($config, $action, $id));
     $teacher = row('SELECT id,name,mobile,blocked FROM publishers WHERE id=?', [$id]);
     if (!$teacher) throw new DomainException('این مدرس پیدا نشد.');
@@ -286,6 +295,9 @@ function crmAction(array $config, array $user, string $action, int $id): never
                 $count = crmNumber('free_licenses', 1000000, 'لایسنس رایگان');
                 query('UPDATE wallets SET free_licenses=? WHERE publisher_id=?', [$count, $id]);
                 return 'لایسنس رایگان باقی‌مانده: ' . fa($count);
+            case 'teacher_batch_sale':
+                query('UPDATE wallets SET batch_sale_started=NULL WHERE publisher_id=?', [$id]);
+                return 'تخفیف صدور با اکسل دوباره باز شد؛ ۲۴ ساعتش از صدور بعدی شروع می‌شود.';
             case 'teacher_exempt':
                 $exempt = ($_POST['exempt'] ?? '') === '1';
                 query('UPDATE wallets SET exempt=? WHERE publisher_id=?', [(int) $exempt, $id]);

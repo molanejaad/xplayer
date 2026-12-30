@@ -27,6 +27,12 @@ function announcementMinis(int $course): array
         GROUP BY h.id,h.title,h.free_token,h.free_outline,h.free_announce ORDER BY h.free_announce,h.id", [$course])->fetchAll();
 }
 
+/** The mini course a viewer is offered beside a course they don't have. */
+function offeredMini(int $course): ?array
+{
+    return databaseUpgradeError() || courseClosed($course) ? null : announcementMinis($course)[0] ?? null;
+}
+
 /** What the window shows for a course and one of its mini courses. The outline is the written one, else the course's own chapters. */
 function announcementContent(array $course, array $mini, array $minis): array
 {
@@ -119,6 +125,7 @@ function viewerAnnouncements(string $browser): array
         if (!$course['show_outline']) $item['outline'] = [];
         return $item;
     };
+    $rows = array_filter($rows, static fn (array $course): bool => !teacherClosed((int) $course['publisher_id']));
     $window = null;
     $bar = [];
     $today = announcementDay(time());

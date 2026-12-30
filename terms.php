@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 // The rules a publisher accepts before charging the wallet, also open to everyone at ?page=terms.
 // After a change that matters, raise TERMS_VERSION and TERMS_DATE: each publisher is asked again at the next charge.
-const TERMS_VERSION = 1;
-const TERMS_DATE = '۵ دی ۱۴۰۵';
+const TERMS_VERSION = 2;
+const TERMS_DATE = '۹ دی ۱۴۰۵';
 
 /** When this publisher accepted the present rules, or null. */
 function termsAccepted(int $publisher): ?int
@@ -13,12 +13,12 @@ function termsAccepted(int $publisher): ?int
     return $time === false ? null : (int) $time;
 }
 
-/** Stops a charge until the rules are accepted. The form sends the version it showed, so an old open page can't accept new rules. */
+/** Stops a charge or the free start until the rules are accepted. The form sends the version it showed, so an old open page can't accept new rules. */
 function requireTerms(int $publisher): void
 {
     if (termsAccepted($publisher) !== null) return;
     if (($_POST['terms'] ?? '') !== (string) TERMS_VERSION) {
-        throw new DomainException('برای شارژ کیف پول، اول قوانین ویدرو را بخوانید و تیک قبول کردنش را بزنید.');
+        throw new DomainException('اول قوانین ویدرو را بخوانید و تیک قبول کردنش را بزنید.');
     }
     query('INSERT IGNORE INTO terms_acceptances (publisher_id,version,accepted_at,ip) VALUES (?,?,?,?)',
         [$publisher, TERMS_VERSION, time(), substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45)]);
@@ -57,25 +57,34 @@ function termsText(): void
 <h3>۴. پلن فضا و نگهداری ویدئوها</h3>
 <ul>
     <li>بعد از پایان پلن، آپلود و ساخت لایسنس تا تمدید بسته می‌شود.</li>
-    <li>ویدئوها و دسترسی خریدارهای قبلی تا <b><?= $keep ?> روز</b> بعد از پایان پلن باقی می‌مانند. بعد از آن ویدرو می‌تواند ویدئوها را حذف کند و خریدارها دیگر نمی‌توانند آن‌ها را ببینند. ویدئوی حذف‌شده برنمی‌گردد. تاریخ پایان این مهلت در پنل نوشته می‌شود.</li>
+    <li><b>از روز بعد از پایان پلن، دوره‌ها و مینی‌دوره‌های شما برای خریدارها هم موقتاً بسته می‌شود.</b> خریدارها پیامی می‌بینند که به پشتیبان دوره پیام بدهند. جواب دادن به آن‌ها با شماست. با تمدید پلن، همه‌چیز همان لحظه با همان کلیدها باز می‌شود.</li>
+    <li>ویدئوها تا <b><?= $keep ?> روز</b> بعد از پایان پلن نگه داشته می‌شوند. بعد از آن ویدرو می‌تواند آن‌ها را حذف کند. ویدئوی حذف‌شده برنمی‌گردد. تاریخ پایان این مهلت در پنل نوشته می‌شود.</li>
     <li>حجم ویدئویی که خودتان حذف می‌کنید تا <?= $hold ?> روز جزو فضای مصرف‌شده حساب می‌شود.</li>
     <li>همیشه یک نسخهٔ اصلی از ویدئوهایتان نزد خودتان نگه دارید.</li>
 </ul>
 
-<h3>۵. محافظت از ویدئو</h3>
+<h3>۵. شروع رایگان و تخفیف‌ها</h3>
+<ul>
+    <li>شروع رایگان برای هر مدرس یک بار است و <?= fa(TRIAL_DAYS) ?> روز طول می‌کشد. بعد از آن، قانون پایان پلن برایش اجرا می‌شود. ساختن چند حساب برای گرفتن دوبارهٔ آن مجاز نیست.</li>
+    <li>تا اولین شارژ کیف پول، هر لایسنس حداکثر روی <?= fa(LICENSE_DEVICES) ?> دستگاه باز می‌شود.</li>
+    <li>تخفیف <?= fa(BATCH_SALE_PERCENT) ?>٪ صدور با اکسل برای هر مدرس یک بار است و <?= fa(intdiv(BATCH_SALE_SECONDS, 3600)) ?> ساعت بعد از اولین صدور پولی بسته می‌شود.</li>
+    <li>خریدارهایی را که از پلتفرم دیگری می‌آورید باید خودتان به آن‌ها دوره فروخته باشید و اجازهٔ وارد کردن اطلاعاتشان را داشته باشید.</li>
+</ul>
+
+<h3>۶. محافظت از ویدئو</h3>
 <ul>
     <li>برنامهٔ ویندوز و اندروید جلوی ضبط صفحه را می‌گیرند. در پلیر وب این امکان نیست.</li>
-    <li>هیچ روشی کپی را صددرصد غیرممکن نمی‌کند؛ مثلاً با گوشی دیگری می‌شود از صفحه فیلم گرفت. برای همین در واترمارک، شمارهٔ موبایل واقعی خریدار را بنویسید.</li>
+    <li>هیچ روشی کپی را صددرصد غیرممکن نمی‌کند؛ مثلاً با گوشی دیگری می‌شود از صفحه فیلم گرفت. برای همین در واترمارک چیزی بنویسید که خریدار را با آن پیدا کنید؛ مثل شمارهٔ موبایل یا کد خودتان.</li>
     <li>نگهداری از فایل اصلی، دسترسی پنل و کلید API با شماست.</li>
 </ul>
 
-<h3>۶. دستگاه‌ها و قطعی</h3>
+<h3>۷. دستگاه‌ها و قطعی</h3>
 <ul>
     <li>ویندوز ۱۰ نسخهٔ ۲۰۰۴ به بالا (۶۴ بیتی)، اندروید ۸ به بالا، یا مرورگر به‌روز لازم است.</li>
     <li>ویدرو برای رفع مشکل تلاش می‌کند، ولی کار کردن روی همهٔ دستگاه‌ها یا نبودن قطعی اینترنت و سرور را تضمین نمی‌کند.</li>
 </ul>
 
-<h3>۷. تغییر قوانین</h3>
+<h3>۸. تغییر قوانین</h3>
 <p>اگر تغییر مهمی بدهیم، موقع شارژ بعدی دوباره از شما تأیید می‌گیریم.</p>
 <?php
 }
