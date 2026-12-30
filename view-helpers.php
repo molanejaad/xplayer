@@ -14,6 +14,38 @@ function fa(int|string $value): string
     return strtr((string) $value, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']);
 }
 
+/** The length of one video, as a player shows it: ۱۲:۰۵ or ۱:۰۲:۰۵. */
+function videoLength(int $seconds): string
+{
+    $hours = intdiv($seconds, 3600);
+    return fa($hours ? sprintf('%d:%02d:%02d', $hours, intdiv($seconds, 60) % 60, $seconds % 60) : sprintf('%d:%02d', intdiv($seconds, 60), $seconds % 60));
+}
+
+/** The length of many videos together: «۲ ساعت و ۵ دقیقه». */
+function totalLength(int $seconds): string
+{
+    $minutes = max(1, (int) round($seconds / 60));
+    return implode(' و ', array_filter([
+        $minutes >= 60 ? fa(intdiv($minutes, 60)) . ' ساعت' : '',
+        $minutes % 60 ? fa($minutes % 60) . ' دقیقه' : '',
+    ]));
+}
+
+function videoSize(int $bytes): string
+{
+    $megabytes = max(1, (int) round($bytes / 1048576));
+    return $megabytes < 1024 ? fa($megabytes) . ' مگابایت' : gigabytes($bytes);
+}
+
+/** Total length and size of the videos among these lessons, as texts to show; nothing for what isn't known. */
+function videoTotals(array $lessons): array
+{
+    $videos = array_filter($lessons, fn ($lesson) => $lesson['kind'] === 'upload' && $lesson['video_status'] !== 'failed');
+    $seconds = (int) array_sum(array_column($videos, 'duration_seconds'));
+    $bytes = (int) array_sum(array_column($videos, 'size_bytes'));
+    return ['length' => $seconds ? totalLength($seconds) : '', 'size' => $bytes ? videoSize($bytes) : ''];
+}
+
 function sparkline(array $values): string
 {
     $max = max(1, ...$values);

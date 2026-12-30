@@ -341,7 +341,7 @@ function catalog(int $publisher): array
     foreach ($courses as &$course) {
         $chapters = query('SELECT * FROM chapters WHERE course_id=? ORDER BY position,id', [$course['id']])->fetchAll();
         foreach ($chapters as &$chapter) {
-            $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,video_status,CASE WHEN kind IN ('text','exam') THEN source END AS body,
+            $chapter['lessons'] = query("SELECT id,title,description,kind,position,duration_seconds,size_bytes,video_status,CASE WHEN kind IN ('text','exam') THEN source END AS body,
                 (kind='upload' AND source LIKE 'hls:%') AS is_hls,
                 (SELECT COUNT(*) FROM license_lessons t WHERE t.lesson_id=lessons.id) AS ticked,
                 questions,(SELECT COUNT(*) FROM lesson_questions q WHERE q.lesson_id=lessons.id) AS asked

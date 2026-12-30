@@ -958,7 +958,7 @@ if ($page === 'courses') {
     <div class="page-head">
         <div class="course-title-head">
             <?= courseCover($config, $course, 'small') ?>
-            <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس<?= empty($courseLocked[$courseId]) ? '' : ' با دسترسی · ' . fa((int) $courseLocked[$courseId]) . ' لایسنس فقط نمایش' ?></p></div>
+            <div><h1><?= e($course['title']) ?></h1><p><?= fa(count($course['chapters'])) ?> فصل · <?= fa($lessonCount) ?> قسمت<?php foreach (array_filter(videoTotals(array_merge(...array_column($course['chapters'], 'lessons')))) as $total) echo ' · ', $total; ?> · <?= fa((int) ($courseLicenses[$courseId] ?? 0)) ?> لایسنس<?= empty($courseLocked[$courseId]) ? '' : ' با دسترسی · ' . fa((int) $courseLocked[$courseId]) . ' لایسنس فقط نمایش' ?></p></div>
         </div>
         <div class="actions">
             <?php if (count($course['chapters']) > 1): ?><button type="button" class="reorder-start quiet" data-reorder-start="curriculum"><?= icon('move', 18) ?>جابه‌جایی فصل‌ها</button><?php endif; ?>
@@ -1010,11 +1010,12 @@ if ($page === 'courses') {
         $miniFull = $isMini && count($chapter['lessons']) >= MINI_LESSON_LIMIT;
         $miniUsed = $isMini ? array_sum(array_map(fn ($item) => (int) ($item['duration_seconds'] ?? 0), $chapter['lessons'])) : 0;
         $miniOutline = $isMini ? miniOutline($chapter['free_outline']) : [];
+        $chapterLength = $isMini ? '' : videoTotals($chapter['lessons'])['length'];
         if (!$isMini) $chapterNumber++; ?>
         <section class="chapter-block<?= $isMini ? ' mini-block' : '' ?>" id="<?= $isMini ? $miniAnchor : 'chapter-' . $chapterId ?>" data-reorder<?= $isMini ? '' : ' data-reorder-item="' . $chapterId . '"' ?>>
             <header class="chapter-head">
                 <span class="chapter-num"><?= $isMini ? icon('gift', 18) : fa($chapterNumber) ?></span>
-                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? ($miniAnchor === 'mini-announce' ? 'مینی‌دورهٔ مخصوص اعلان · ' : 'مینی‌دورهٔ رایگان · ') . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' ?></small></div>
+                <div class="chapter-title"><h2><?= e($chapter['title']) ?></h2><small><?= $isMini ? ($miniAnchor === 'mini-announce' ? 'مینی‌دورهٔ مخصوص اعلان · ' : 'مینی‌دورهٔ رایگان · ') . fa(count($chapter['lessons'])) . ' از ' . fa(MINI_LESSON_LIMIT) . ' قسمت · ' . faMinutes(min($miniUsed, MINI_MAX_SECONDS)) . ' از ۶۰ دقیقه' : fa(count($chapter['lessons'])) . ' قسمت' . ($chapterLength !== '' ? ' · ' . $chapterLength : '') ?></small></div>
                 <div class="chapter-tools">
                     <?php if (!$miniFull): ?><button type="button" class="lesson-add-button" data-dialog-open="add-lesson-<?= $chapterId ?>"><?= icon('plus', 16) ?>افزودن قسمت</button><?php endif; ?>
                     <?php if ($isMini && count($chapter['lessons']) > 1): ?><button type="button" class="reorder-start" data-reorder-start="<?= $miniAnchor ?>"><?= icon('move', 16) ?>جابه‌جایی قسمت‌ها</button><?php endif; ?>
@@ -1055,7 +1056,7 @@ if ($page === 'courses') {
                     <li class="lesson-row" id="lesson-<?= $lessonId ?>" data-reorder-item="<?= $lessonId ?>"<?= $isMini ? '' : ' data-ticked="' . (int) $lesson['ticked'] . '"' ?>>
                         <span class="lesson-kind kind-<?= e($lesson['kind']) ?>"><?= lessonIcon($lesson['kind']) ?></span>
                         <span class="lesson-name"><?= e($lesson['title']) ?>
-                            <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن', 'exam' => 'آزمون · ' . fa(count(examData($lesson['body'])['questions'])) . ' سؤال'][$lesson['kind']] ?? '' ?><?= $lesson['questions'] ? ' · سؤال و جواب' : '' ?></small></span>
+                            <small><?= ['upload' => 'ویدئو', 'video' => 'ویدئو (لینک قدیمی)', 'link' => 'لینک', 'text' => 'متن', 'exam' => 'آزمون · ' . fa(count(examData($lesson['body'])['questions'])) . ' سؤال'][$lesson['kind']] ?? '' ?><?php if ($lesson['kind'] === 'upload' && $lesson['video_status'] !== 'failed') echo $lesson['duration_seconds'] ? ' · ' . videoLength((int) $lesson['duration_seconds']) : '', $lesson['size_bytes'] ? ' · ' . videoSize((int) $lesson['size_bytes']) : ''; ?><?= $lesson['questions'] ? ' · سؤال و جواب' : '' ?></small></span>
                         <?php if ($lesson['is_hls'] && $lesson['video_status'] !== 'ready'): ?><span class="badge" role="status" data-hls-status="<?= $lessonId ?>"></span><?php endif; ?>
                         <button type="button" class="icon-button" data-dialog-open="lesson-<?= $lessonId ?>" title="ویرایش" aria-label="ویرایش <?= e($lesson['title']) ?>"><?= icon('edit', 18) ?></button>
                         <dialog class="modal<?= in_array($lesson['kind'], ['text', 'exam'], true) ? ' wide' : '' ?>" id="lesson-<?= $lessonId ?>-dialog">

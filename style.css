@@ -524,6 +524,11 @@ a.download-card:hover { border-color: var(--navy-100); transform: translateY(-2p
 .lesson-name { display: grid; flex: 1; min-width: 0; font-weight: 600; line-height: 1.55; }
 .lesson-name small { color: var(--muted); font-weight: 400; }
 .lesson-row .badge:empty { display: none; }
+@media (max-width: 860px) {
+    /* The state of a video being prepared goes on a line of its own, under the lesson's name. */
+    .lesson-row { flex-wrap: wrap; }
+    .lesson-row > .badge { order: 1; max-width: calc(100% - 50px); margin-inline-start: 50px; white-space: normal; }
+}
 .lesson-add { padding: 6px 0 0; }
 
 /* Modals */
